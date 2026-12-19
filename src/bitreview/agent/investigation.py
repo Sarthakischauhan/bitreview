@@ -3,7 +3,8 @@
 import json
 import re
 
-from bitreview.agent import review
+from bitreview.agent import session
+from bitreview.agent.findings import locations, publishable, summarize
 from bitreview.agent.prompts import INVESTIGATE, PLAN, VERIFY
 
 FOCUS = {"correctness", "regression", "concurrency", "performance", "api", "tests"}
@@ -128,13 +129,13 @@ async def investigate(model, pr, data, anchors, make):
     sessions = []
 
     async def call(system, payload, tools, stage):
-        record = await review.session(model, system, payload, tools, LIMITS[stage], stage)
+        record = await session.complete(model, system, payload, tools, LIMITS[stage], stage)
         sessions.append(record)
         return parse(record["output_text"])
 
     plan = check_plan(await call(PLAN, data, (), "plan"))
     rejected, reads, candidates, supported = [], set(), [], []
-    report = dict(summary=review.summarize(plan["intent"]), comments=[], rejected=rejected)
+    report = dict(summary=summarize(plan["intent"]), comments=[], rejected=rejected)
 
     def reject(c, verdict, reason):
         c = c if isinstance(c, dict) else {}
@@ -189,8 +190,8 @@ async def investigate(model, pr, data, anchors, make):
     ranked = sorted(
         best.values(), key=lambda c: (c["severity"] != "high", -len(c["evidence"]))
     )[:3]
-    report["comments"] = review.publishable(
-        [dict(c, body=render(c)) for c in ranked], pr, anchors, review.locations(ranked)
+    report["comments"] = publishable(
+        [dict(c, body=render(c)) for c in ranked], pr, anchors, locations(ranked)
     )
     report.setdefault("investigated", [])
     report["coverage"] = dict(

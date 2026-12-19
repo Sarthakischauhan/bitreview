@@ -110,3 +110,26 @@ class Boundaries(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cycles(unittest.TestCase):
+    def test_no_import_cycles(self):
+        graph = {
+            name: {targets(t, a) for t, a, _ in imports if not t.startswith("relative")} & set(modules())
+            for name, imports in modules().items()
+        }
+        state = {}
+
+        def visit(name, trail):
+            if state.get(name) == "open":
+                self.fail("import cycle: " + " -> ".join(trail + [name]))
+            if state.get(name) == "done":
+                return
+            state[name] = "open"
+            for target in sorted(graph[name]):
+                if target != name and not name.startswith(target + "."):
+                    visit(target, trail + [name])
+            state[name] = "done"
+
+        for name in sorted(graph):
+            visit(name, [])
