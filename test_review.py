@@ -193,10 +193,13 @@ class Tests(unittest.TestCase):
         self.compared = compared
         return posts
 
-    def state(self):
+    def state(self, sha=None):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.execute("create table done(id text primary key)")
+        if sha:
+            db.execute("create table reviewed(path text primary key, sha text)")
+            db.execute("insert into reviewed values ('True:/pulls/1', ?)", (sha,))
         return db
 
     def test_paused(self):
@@ -206,6 +209,30 @@ class Tests(unittest.TestCase):
         said.append(dict(id=2, body="/bitreview", author_association="MEMBER"))
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_incremental(self):
+        two = files + [dict(files[0], filename="b.py")]
+        ahead = {"status": "ahead", "files": [{"filename": "b.py"}, {"filename": "c"}]}
+        db = self.state("0123456789")
+        posts = self.bot(db, head="def", compare=ahead, changed=two)
+        self.assertEqual(self.compared, ["/compare/0123456789...def"])
+        sent = self.review.call_args.args[1]
+        self.assertEqual([f["filename"] for f in sent], ["b.py"])
+        self.assertIn("incremental since 0123456", posts[0][1]["body"])
+        self.assertEqual(db.execute("select sha from reviewed").fetchone(), ("def",))
+        forced = dict(ahead, status="diverged")
+        for diff, said in [(forced, []), (ahead, ["/bitreview full"])]:
+            issue = [dict(id=1, body=b, author_association="OWNER") for b in said]
+            posts = self.bot(self.state("0"), "def", issue, compare=diff, changed=two)
+            self.assertEqual(len(self.review.call_args.args[1]), 2)
+            self.assertNotIn("incremental", posts[0][1]["body"])
+
+    def test_repeated_inline(self):
+        mine = dict(finding, user={"login": "app[bot]"})
+        posts = self.bot(self.state(), inline=[mine])
+        self.assertEqual(posts[0][1]["comments"], [])
+        posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
+        self.assertEqual(posts[0][1]["comments"], [finding])
 
     def test_help(self):
         db = self.state()

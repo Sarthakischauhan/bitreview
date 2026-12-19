@@ -103,7 +103,9 @@ async def process(api, db, path, pr, publish):
             db.execute("insert or ignore into done values (?)", (key,))
         return
     files = list(pages(api, path + "/files"))
-    batches, skipped, excluded = select(files, config)
+    state = f"{publish}:{path}"
+    scope, since = incremental(api, db, root, state, sha, files, fresh and full)
+    batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     db.execute("create table if not exists attempts(id text primary key, n integer)")
     with db:
@@ -124,6 +126,8 @@ async def process(api, db, path, pr, publish):
         report = await review(pr, batch)
         summaries.append("- " + report["summary"])
         comments.extend(report["comments"])
+    if publish and comments:
+        comments = unseen(api, path, comments)
     comments.sort(key=lambda c: not c["body"].startswith("**High**"))
     comments = comments[: config.get("max_comments", 5)]
     current = api.get(path).raise_for_status().json()
@@ -131,6 +135,8 @@ async def process(api, db, path, pr, publish):
         return
     skipped += max(0, current.get("changed_files", len(files)) - len(files))
     coverage = f"{sum(map(len, batches))} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    if since:
+        coverage += f" · incremental since {since[:7]}"
     if publish and (batches or skipped):
         api.post(
             path + "/reviews",
@@ -152,6 +158,7 @@ async def process(api, db, path, pr, publish):
     with db:
         db.execute("insert into done values (?)", (key,))
         db.execute("insert or ignore into done values (?)", (run_id,))
+        db.execute("insert or replace into reviewed values (?,?)", (state, sha))
 
 
 HELP = """Bitreview commands, posted as a whole top-level PR comment:
@@ -169,6 +176,30 @@ def answer(api, db, thread, helps):
         api.post(thread, json={"body": HELP}).raise_for_status()
         with db:
             db.executemany("insert into helped values (?)", [(i,) for i in pending])
+
+
+def incremental(api, db, root, key, sha, files, full):
+    db.execute("create table if not exists reviewed (path text primary key, sha text)")
+    row = db.execute("select sha from reviewed where path=?", (key,)).fetchone()
+    if full or not row:
+        return files, None
+    try:
+        compare = api.get(f"{root}/compare/{row[0]}...{sha}").raise_for_status().json()
+    except httpx.HTTPError:
+        return files, None
+    names = {f["filename"] for f in compare.get("files", [])}
+    if compare.get("status") != "ahead" or len(names) >= 300:
+        return files, None
+    return [f for f in files if f["filename"] in names], row[0]
+
+
+def unseen(api, path, comments):
+    posted = {
+        (c["path"], c.get("line"), c["body"])
+        for c in pages(api, path + "/comments")
+        if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
+    }
+    return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
 
 
 async def scan(api, db):
