@@ -165,6 +165,8 @@ class Tests(unittest.TestCase):
             if req.method == "POST":
                 posts.append((path, json.loads(req.content)))
                 return httpx.Response(201, json={})
+            if path.endswith("/reactions"):
+                return httpx.Response(200, json=[])
             if path.endswith("/comments"):
                 listed = issue if "issues" in path else inline
                 return httpx.Response(200, json=list(listed))
