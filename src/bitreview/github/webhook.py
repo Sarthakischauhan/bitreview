@@ -10,9 +10,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
+from bitreview.contract import TRUSTED
 from bitreview.github import pipeline
 
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
 jobs = queue.Queue()
 queued = set()

@@ -3,8 +3,9 @@ import re
 
 import httpx
 
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
-DISMISS = re.compile(r"not an issue|false positive|won'?t fix|ignore", re.I)
+from bitreview.contract import DISMISS, TRUSTED
+
+DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
 ACCEPT = {"+1", "heart", "hooray"}
 
@@ -32,7 +33,7 @@ def learn(api, db, root, path, pages):
             if (
                 c.get("in_reply_to_id") in mine
                 and c.get("author_association") in TRUSTED
-                and DISMISS.search(c.get("body") or "")
+                and DISMISSED.search(c.get("body") or "")
             ):
                 verdicts[c["in_reply_to_id"]] = "rejected"
         for id in mine.keys() - verdicts.keys():

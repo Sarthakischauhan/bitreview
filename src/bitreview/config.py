@@ -2,6 +2,8 @@ import base64
 import json
 from fnmatch import fnmatchcase
 
+from bitreview.contract import TRUSTED
+
 KEYS = {
     "rules",
     "exclude",
@@ -60,9 +62,6 @@ def batch_rules(config, batch):
         if any(fnmatchcase(name, scoped["path"]) for name in names)
         for rule in scoped["rules"]
     ]
-
-
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
 def commands(comments):

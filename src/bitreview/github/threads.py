@@ -3,8 +3,8 @@ import re
 
 import httpx
 
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
-DISMISS = {"not an issue", "false positive", "won't fix", "wont fix", "ignore"}
+from bitreview.contract import DISMISS, TRUSTED
+
 FALLBACK = "I couldn't produce a safe answer for this thread."
 
 
