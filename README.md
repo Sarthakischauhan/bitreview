@@ -1,0 +1,53 @@
+# Bitreview
+
+Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places up to five severity-ranked comments on added lines. It never approves, requests changes, merges or executes PR code.
+
+## Use it
+
+Open a PR or push a commit. Bitreview scans one installation every three minutes after the previous scan finishes. It includes existing open PRs by every author and waits for drafts to become ready. For a fresh review of the same commit, post a new top-level PR comment containing only `/bitreview`. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Multiple requests between scans coalesce.
+
+Configure each repository with an optional `.bitreview.json` on its base branch.
+
+```json
+{
+  "automatic": true,
+  "exclude": ["generated/*", "*.lock", "vendor/*"],
+  "rules": [
+    "Flag handlers that acknowledge a job before its database transaction commits.",
+    "Flag changes to public event names without a compatibility alias."
+  ]
+}
+```
+
+Set automatic to false for command-only reviews. Exclusions use case-sensitive Python fnmatch patterns against repository-relative paths. A star also matches slashes. Configuration is limited to 12 KB. A malformed policy stops the review.
+
+## Run with Docker Compose
+
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=false&pull_requests=write&contents=read&public=false). Disable webhooks. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on selected repositories. Get the installation ID from the installation settings URL.
+2. Generate a private key in App settings. Save it locally as `app.pem` alongside compose.yaml. Grant the worker UID 10001 read access. Keep the key and .env outside version control.
+3. Create a local .env with your actual IDs, slug and API key.
+
+```dotenv
+APP_ID=123
+INSTALLATION_ID=456
+BOT_LOGIN=bitreview-sc[bot]
+OPENAI_API_KEY=replace-me
+REVIEW_MODEL=openai:gpt-5.4-mini
+PUBLISH=false
+```
+
+4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. Keep the host awake. No inbound ports are required. Run one worker and preserve the state volume.
+5. Set PUBLISH=true and run `docker compose up -d` to process eligible heads again and post COMMENT reviews. Stop with `docker compose down`.
+
+**Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
+
+## Review limits
+
+- Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
+- A separate Symphony session challenges candidates using the same model. Findings must point to proposed added lines. This is model verification without test execution or full repository indexing.
+- SQLite tracks completed heads and limits review attempts to three per head, mode and command. A new command allows another attempt. New commits trigger a full review and may repeat feedback. Base-only changes do not trigger review.
+- The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
+
+## Development
+
+In a Python 3.12 virtual environment install the dependencies from both Dockerfile stages, then run `python -m unittest -v`. Tests use mocked GitHub and model responses. No keys required.
