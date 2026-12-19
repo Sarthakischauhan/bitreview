@@ -62,16 +62,24 @@ def batch_rules(config, batch):
     ]
 
 
-def command(comments):
-    return max(
-        (
-            c["id"]
-            for c in comments
-            if c.get("author_association") in {"OWNER", "MEMBER", "COLLABORATOR"}
-            and (c.get("body") or "").strip() == "/bitreview"
-        ),
-        default=0,
-    )
+TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def commands(comments):
+    """Latest review request id, full flag, pause state and help comment ids."""
+    request, full, paused, helps = 0, False, False, []
+    for c in sorted(comments, key=lambda c: c["id"]):
+        words = (c.get("body") or "").split()
+        if c.get("author_association") not in TRUSTED or words[:1] != ["/bitreview"]:
+            continue
+        kind = " ".join(words[1:]) or "review"
+        if kind in ("review", "full"):
+            request, full = c["id"], kind == "full"
+        elif kind in ("pause", "resume"):
+            paused = kind == "pause"
+        elif kind == "help":
+            helps.append(c["id"])
+    return request, full, paused, helps
 
 
 def select(files, config):

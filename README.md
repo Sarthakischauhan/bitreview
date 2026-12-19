@@ -6,7 +6,12 @@ See the [review roadmap](PLAN.md) for planned features, evaluation criteria and 
 
 ## Use it
 
-Open a PR or push a commit. Bitreview scans every repository of every app installation three minutes after the previous scan finishes. It includes existing open PRs by every author and waits for drafts to become ready. For a fresh review of the same commit, post a new top-level PR comment containing only `/bitreview`. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Multiple requests between scans coalesce.
+Open a PR or push a commit. Bitreview scans every repository of every app installation three minutes after the previous scan finishes. It includes existing open PRs by every author and waits for drafts to become ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Multiple requests between scans coalesce.
+
+- `/bitreview` or `/bitreview review` reviews now, also again on the same commit.
+- `/bitreview full` reviews the whole PR diff now.
+- `/bitreview pause` and `/bitreview resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
+- `/bitreview help` gets one reply listing the commands when PUBLISH=true.
 
 Configure each repository with an optional `.bitreview.json` on its base branch.
 
@@ -57,7 +62,7 @@ PUBLISH=false
 
 - Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
 - A separate Symphony session challenges candidates using the same model. Findings must point to proposed added lines. This is model verification without test execution or full repository indexing.
-- SQLite tracks completed heads and limits review attempts to three per head, mode and command. A new command allows another attempt. New commits trigger a full review and may repeat feedback. Base-only changes do not trigger review.
+- SQLite tracks completed heads and limits review attempts to three per head, mode and command. A new command allows another attempt. New commits trigger a full review and may repeat feedback. SQLite also stores answered help comments. Base-only changes do not trigger review.
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

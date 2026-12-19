@@ -11,7 +11,7 @@ from policy import (
     GUIDANCE,
     base_context,
     batch_rules,
-    command,
+    commands,
     guidance,
     select,
     settings,
@@ -80,15 +80,18 @@ async def process(api, db, path, pr, publish):
         return
     sha = pr["head"]["sha"]
     root, number = path.rsplit("/pulls/", 1)
-    request = command(pages(api, root + "/issues/" + number + "/comments"))
+    thread = root + "/issues/" + number + "/comments"
+    request, full, paused, helps = commands(pages(api, thread))
+    if publish:
+        answer(api, db, thread, helps)
     key = f"{publish}:{path}:{sha}:{request}"
     if db.execute("select 1 from done where id=?", (key,)).fetchone():
         return
     config = settings(api, root, pr["base"]["sha"])
     run_id = f"manual:{publish}:{path}:{request}"
-    if not config.get("automatic", True) and (
-        not request or db.execute("select 1 from done where id=?", (run_id,)).fetchone()
-    ):
+    served = db.execute("select 1 from done where id=?", (run_id,)).fetchone()
+    fresh = request and not served
+    if (paused or not config.get("automatic", True)) and not fresh:
         return
     marker = f"<!-- bitreview:{sha}:{request} -->"
     if publish and any(
@@ -149,6 +152,23 @@ async def process(api, db, path, pr, publish):
     with db:
         db.execute("insert into done values (?)", (key,))
         db.execute("insert or ignore into done values (?)", (run_id,))
+
+
+HELP = """Bitreview commands, posted as a whole top-level PR comment:
+- `/bitreview` or `/bitreview review`: review commits added since the last review now
+- `/bitreview full`: review the whole PR diff now
+- `/bitreview pause` and `/bitreview resume`: stop or restart automatic reviews
+- `/bitreview help`: show this list"""
+
+
+def answer(api, db, thread, helps):
+    db.execute("create table if not exists helped (id integer primary key)")
+    seen = "select 1 from helped where id=?"
+    pending = [i for i in helps if not db.execute(seen, (i,)).fetchone()]
+    if pending:
+        api.post(thread, json={"body": HELP}).raise_for_status()
+        with db:
+            db.executemany("insert into helped values (?)", [(i,) for i in pending])
 
 
 async def scan(api, db):

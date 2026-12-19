@@ -156,6 +156,68 @@ class Tests(unittest.TestCase):
     def test_dry(self):
         self.assertEqual(len(self.simulate("abc", False)), 0)
 
+    def bot(self, db, head="abc", issue=(), inline=(), compare=None, changed=files):
+        posts, compared = [], []
+
+        def handle(req):
+            path = req.url.path
+            if req.method == "POST":
+                posts.append((path, json.loads(req.content)))
+                return httpx.Response(201, json={})
+            if path.endswith("/comments"):
+                listed = issue if "issues" in path else inline
+                return httpx.Response(200, json=list(listed))
+            if "/compare/" in path:
+                compared.append(path)
+                return httpx.Response(200 if compare else 404, json=compare)
+            if "/contents/" in path:
+                return httpx.Response(404)
+            if path.endswith("/files"):
+                return httpx.Response(200, json=changed)
+            if path.endswith("/reviews"):
+                return httpx.Response(200, json=[])
+            return httpx.Response(200, json=dict(pr, head={"sha": head}))
+
+        with (
+            httpx.Client(
+                base_url="https://example.org", transport=httpx.MockTransport(handle)
+            ) as api,
+            patch.dict(os.environ, BOT_LOGIN="app[bot]"),
+            patch(
+                "worker.review",
+                return_value={"summary": "Change", "comments": [finding]},
+            ) as self.review,
+        ):
+            current = dict(pr, head={"sha": head})
+            asyncio.run(worker.process(api, db, "/pulls/1", current, True))
+        self.compared = compared
+        return posts
+
+    def state(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table done(id text primary key)")
+        return db
+
+    def test_paused(self):
+        db = self.state()
+        said = [dict(id=1, body="/bitreview pause", author_association="OWNER")]
+        self.assertEqual(self.bot(db, issue=said), [])
+        said.append(dict(id=2, body="/bitreview", author_association="MEMBER"))
+        self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
+        self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_help(self):
+        db = self.state()
+        said = [
+            dict(id=1, body="/bitreview help", author_association="OWNER"),
+            dict(id=2, body="/bitreview help", author_association="NONE"),
+        ]
+        posts = self.bot(db, issue=said) + self.bot(db, issue=said)
+        replies = [body for path, body in posts if "issues" in path]
+        self.assertEqual(len(replies), 1)
+        self.assertIn("/bitreview pause", replies[0]["body"])
+
     def sweep(self, allow="", broken=()):
         scanned = []
 
@@ -295,20 +357,27 @@ class PolicyTests(unittest.TestCase):
             ],
         )
 
-    def test_command(self):
-        from policy import command
+    def test_commands(self):
+        from policy import commands
 
+        said = lambda *bodies, who="OWNER": [
+            dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
+        ]
+        self.assertEqual(commands(said("/bitreview review ")), (1, False, False, []))
+        self.assertEqual(commands(said("/bitreview full", "x")), (1, True, False, []))
         self.assertEqual(
-            command(
-                [
-                    dict(id=i, body="/bitreview", author_association=a)
-                    for i, a in enumerate(
-                        ["OWNER", "COLLABORATOR", "NONE", "CONTRIBUTOR"], 1
-                    )
-                ]
-            ),
-            2,
+            commands(said("/bitreview pause", "/bitreview full", "/bitreview resume")),
+            (2, True, False, []),
         )
+        self.assertEqual(
+            commands(said("/bitreview", "/bitreview pause", "/bitreview help")),
+            (1, False, True, [3]),
+        )
+        self.assertEqual(
+            commands(said("/bitreview", "/bitreview pause", who="CONTRIBUTOR")),
+            (0, False, False, []),
+        )
+        self.assertEqual(commands(said("/bitreview x", "/bitreviewx"))[0], 0)
 
     def test_exclusions_and_budget(self):
         from policy import select
