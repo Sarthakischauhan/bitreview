@@ -3,7 +3,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir httpx==0.28.1
 FROM base AS agent
 RUN pip install --no-cache-dir symphony-harness==0.0.17 symphony-core==0.0.13 fastapi==0.141.1 uvicorn==0.52.1
-COPY agent.py reviewer.py ./
+COPY agent.py cassette.py reviewer.py ./
 USER 10001
 CMD ["uvicorn","agent:app","--host","0.0.0.0","--no-access-log"]
 FROM base AS worker

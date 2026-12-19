@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !agent.py
+!cassette.py
 !chat.py
 !worker.py
 !webhook.py
