@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 import os
 import sqlite3
 import unittest
@@ -81,7 +83,31 @@ class Tests(unittest.TestCase):
             self.suggest(dict(finding, start_line=4, suggestion="x\ny")), plain
         )
 
-    def simulate(self, sha, publish):
+    def test_min_severity(self):
+        high = dict(finding, line=4, severity="high")
+        changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
+        with patch(
+            "reviewer.ask",
+            side_effect=[
+                {"summary": "Change", "findings": [finding, high]},
+                {"findings": [finding, high]},
+            ],
+        ):
+            result = TestClient(agent.app).post(
+                "/review", json=dict(pr, files=changed, min_severity="high")
+            )
+        self.assertEqual([c["line"] for c in result.json()["comments"]], [4])
+
+    def test_max_comments(self):
+        scoped = [{"path": "*.py", "rules": ["Py."]}]
+        config = {"max_comments": 1, "min_severity": "high", "path_rules": scoped}
+        posts = self.simulate("abc", True, config, 3)
+        self.assertEqual(len(json.loads(posts[0].content)["comments"]), 1)
+        sent = self.review.call_args.args[0]
+        self.assertEqual((sent["rules"], sent["guidance"]), (["Py."], {}))
+        self.assertEqual(sent["min_severity"], "high")
+
+    def simulate(self, sha, publish, config=None, found=1):
         posts = []
 
         def handle(req):
@@ -90,7 +116,9 @@ class Tests(unittest.TestCase):
                 return httpx.Response(201, json={})
             if req.url.path.endswith("/comments"):
                 return httpx.Response(200, json=[])
-            if req.url.path.endswith(".bitreview.json"):
+            if req.url.path.endswith(".bitreview.json") and config:
+                return httpx.Response(200, json=encode(json.dumps(config).encode()))
+            if "/contents/" in req.url.path:
                 return httpx.Response(404)
             if req.url.path.endswith("/files"):
                 return httpx.Response(200, json=files)
@@ -107,22 +135,22 @@ class Tests(unittest.TestCase):
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
                 "worker.review",
-                return_value={"summary": "Change", "comments": [finding]},
-            ),
+                return_value={"summary": "Change", "comments": [finding] * found},
+            ) as self.review,
         ):
             for _ in range(2):
                 asyncio.run(worker.process(api, db, "/pulls/1", pr, publish))
         db.close()
-        return len(posts)
+        return posts
 
     def test_duplicate(self):
-        self.assertEqual(self.simulate("abc", True), 1)
+        self.assertEqual(len(self.simulate("abc", True)), 1)
 
     def test_stale(self):
-        self.assertEqual(self.simulate("def", True), 0)
+        self.assertEqual(len(self.simulate("def", True)), 0)
 
     def test_dry(self):
-        self.assertEqual(self.simulate("abc", False), 0)
+        self.assertEqual(len(self.simulate("abc", False)), 0)
 
     def sweep(self, allow="", broken=()):
         scanned = []
@@ -163,7 +191,106 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.sweep(broken=("t1",)), ["t3"])
 
 
+
+def encode(content):
+    return {
+        "content": base64.b64encode(content).decode(),
+        "size": len(content),
+        "type": "file",
+        "encoding": "base64",
+    }
+
+
+def load(config):
+    from policy import settings
+
+    content = json.dumps(config).encode()
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=encode(content)))
+    with httpx.Client(base_url="https://example.org", transport=transport) as api:
+        return settings(api, "/repo", "base")
+
+
 class PolicyTests(unittest.TestCase):
+    def test_new_keys(self):
+        good = {
+            "path_rules": [{"path": "api/*", "rules": ["Check auth."]}],
+            "guidance": [],
+            "min_severity": "high",
+            "max_comments": 10,
+        }
+        self.assertEqual(load(good), good)
+        for bad in [
+            {"path_rules": {"path": "x", "rules": []}},
+            {"path_rules": [{"path": "x"}]},
+            {"path_rules": [{"path": "x", "rules": [1]}]},
+            {"path_rules": [{"path": "x", "rules": [], "extra": 1}]},
+            {"path_rules": [{"path": "x", "rules": []}] * 31},
+            {"guidance": "AGENTS.md"},
+            {"guidance": [1]},
+            {"guidance": ["x"] * 11},
+            {"min_severity": "low"},
+            {"min_severity": ["high"]},
+            {"max_comments": 0},
+            {"max_comments": 11},
+            {"max_comments": True},
+            {"max_comments": "5"},
+            {"other": 1},
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                load(bad)
+
+    def test_path_rules(self):
+        from policy import batch_rules
+
+        config = {
+            "rules": ["Base."],
+            "path_rules": [
+                {"path": "api/*", "rules": ["Auth."]},
+                {"path": "*.sql", "rules": ["Index.", "Lock."]},
+            ],
+        }
+        batch = lambda *names: [dict(filename=n) for n in names]
+        self.assertEqual(batch_rules(config, batch("api/v/x")), ["Base.", "Auth."])
+        self.assertEqual(batch_rules(config, batch("docs/a.md")), ["Base."])
+        self.assertEqual(
+            batch_rules(config, batch("m/1.sql", "api/a")),
+            ["Base.", "Auth.", "Index.", "Lock."],
+        )
+        self.assertEqual(batch_rules({}, batch("a")), [])
+
+    def test_guidance(self):
+        from policy import guidance
+
+        requested = []
+
+        def handle(req):
+            requested.append(req.url.path)
+            if req.url.path.endswith("AGENTS.md"):
+                return httpx.Response(200, json=encode(b"a" * 6000))
+            if req.url.path.endswith("docs/RULES.md"):
+                return httpx.Response(200, json=encode(b"b" * 6000))
+            return httpx.Response(404)
+
+        with httpx.Client(
+            base_url="https://example.org", transport=httpx.MockTransport(handle)
+        ) as api:
+            found = guidance(
+                api,
+                "/repo",
+                "base",
+                ["../secret", "/etc/x", "AGENTS.md", "CLAUDE.md", "docs/RULES.md", "Z"],
+            )
+        self.assertEqual(list(found), ["AGENTS.md", "docs/RULES.md"])
+        self.assertEqual(sum(map(len, found.values())), 8000)
+        self.assertEqual(
+            requested,
+            [
+                "/repo/contents/AGENTS.md",
+                "/repo/contents/CLAUDE.md",
+                "/repo/contents/docs/RULES.md",
+            ],
+        )
+
     def test_command(self):
         from policy import command
 

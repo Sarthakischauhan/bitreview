@@ -2,6 +2,17 @@ import base64
 import json
 from fnmatch import fnmatchcase
 
+KEYS = {
+    "rules",
+    "exclude",
+    "automatic",
+    "path_rules",
+    "guidance",
+    "min_severity",
+    "max_comments",
+}
+GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
+
 
 def settings(api, root, sha):
     response = api.get(root + "/contents/.bitreview.json", params={"ref": sha})
@@ -11,15 +22,44 @@ def settings(api, root, sha):
     if content["size"] > 12000:
         raise ValueError("Oversized policy")
     config = json.loads(base64.b64decode(content["content"]))
-    if not isinstance(config, dict) or set(config) - {"rules", "exclude", "automatic"}:
+    if not isinstance(config, dict) or set(config) - KEYS:
         raise ValueError("Unknown policy")
-    for name in ("rules", "exclude"):
-        values = config.get(name, [])
-        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+    for name in ("rules", "exclude", "guidance"):
+        if not strings(config.get(name, [])):
             raise ValueError(name)
+    if len(config.get("guidance", [])) > 10:
+        raise ValueError("guidance")
+    scoped = config.get("path_rules", [])
+    if not isinstance(scoped, list) or len(scoped) > 30 or not all(
+        isinstance(r, dict)
+        and set(r) == {"path", "rules"}
+        and isinstance(r["path"], str)
+        and strings(r["rules"])
+        for r in scoped
+    ):
+        raise ValueError("path_rules")
     if type(config.get("automatic", True)) is not bool:
         raise ValueError("automatic")
+    if config.get("min_severity", "medium") not in ("medium", "high"):
+        raise ValueError("min_severity")
+    limit = config.get("max_comments", 5)
+    if type(limit) is not int or not 1 <= limit <= 10:
+        raise ValueError("max_comments")
     return config
+
+
+def strings(values):
+    return isinstance(values, list) and all(isinstance(v, str) for v in values)
+
+
+def batch_rules(config, batch):
+    names = [file["filename"] for file in batch]
+    return config.get("rules", []) + [
+        rule
+        for scoped in config.get("path_rules", [])
+        if any(fnmatchcase(name, scoped["path"]) for name in names)
+        for rule in scoped["rules"]
+    ]
 
 
 def command(comments):
@@ -58,27 +98,44 @@ def select(files, config):
     return batches, skipped, excluded
 
 
+def read(api, root, sha, path):
+    from urllib.parse import quote
+
+    if any(part in {"", ".", ".."} for part in path.split("/")):
+        return None
+    response = api.get(root + "/contents/" + quote(path, safe="/"), params={"ref": sha})
+    if response.status_code == 404:
+        return None
+    item = response.raise_for_status().json()
+    if item.get("type") != "file" or item.get("encoding") != "base64":
+        return None
+    return base64.b64decode(item["content"]).decode(errors="replace")
+
+
+def guidance(api, root, sha, paths):
+    found = {}
+    budget = 8000
+    for path in paths:
+        text = read(api, root, sha, path) if budget > 0 else None
+        if text:
+            found[path] = text[:budget]
+            budget -= len(found[path])
+    return found
+
+
 def base_context(api, root, sha, batch):
     import re
-    from urllib.parse import quote
 
     context = {}
     for file in batch[:5]:
         path = file["filename"]
-        if any(part in {"", ".", ".."} for part in path.split("/")):
-            continue
         match = re.search(r"^@@ -(\d+)", file["patch"], re.M)
         if not match or int(match[1]) == 0:
             continue
-        response = api.get(
-            root + "/contents/" + quote(path, safe="/"), params={"ref": sha}
-        )
-        if response.status_code == 404:
+        text = read(api, root, sha, path)
+        if text is None:
             continue
-        item = response.raise_for_status().json()
-        if item.get("type") != "file" or item.get("encoding") != "base64":
-            continue
-        lines = base64.b64decode(item["content"]).decode(errors="replace").splitlines()
+        lines = text.splitlines()
         start = max(0, int(match[1]) - 41)
         context[path] = {
             "start": start + 1,

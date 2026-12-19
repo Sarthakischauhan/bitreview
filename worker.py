@@ -7,7 +7,15 @@ from pathlib import Path
 import httpx
 import jwt
 
-from policy import base_context, command, select, settings
+from policy import (
+    GUIDANCE,
+    base_context,
+    batch_rules,
+    command,
+    guidance,
+    select,
+    settings,
+)
 
 
 async def review(pr, files):
@@ -19,6 +27,8 @@ async def review(pr, files):
                 "body": pr.get("body"),
                 "files": files,
                 "rules": pr["rules"],
+                "guidance": pr["guidance"],
+                "min_severity": pr["min_severity"],
                 "base_context": pr["base_context"],
             },
         )
@@ -91,7 +101,7 @@ async def process(api, db, path, pr, publish):
         return
     files = list(pages(api, path + "/files"))
     batches, skipped, excluded = select(files, config)
-    pr = dict(pr, rules=config.get("rules", []))
+    pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     db.execute("create table if not exists attempts(id text primary key, n integer)")
     with db:
         if not db.execute(
@@ -102,13 +112,17 @@ async def process(api, db, path, pr, publish):
             return
     comments = []
     summaries = []
+    if batches:
+        paths = config.get("guidance", GUIDANCE)
+        pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
     for batch in batches:
+        pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
         report = await review(pr, batch)
         summaries.append("- " + report["summary"])
         comments.extend(report["comments"])
     comments.sort(key=lambda c: not c["body"].startswith("**High**"))
-    comments = comments[:5]
+    comments = comments[: config.get("max_comments", 5)]
     current = api.get(path).raise_for_status().json()
     if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
         return
