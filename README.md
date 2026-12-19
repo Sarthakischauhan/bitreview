@@ -48,6 +48,7 @@ PUBLISH=false
 - Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
 - A separate Symphony session challenges candidates using the same model. Findings must point to proposed added lines. This is model verification without test execution or full repository indexing.
 - SQLite tracks completed heads and limits review attempts to three per head, mode and command. A new command allows another attempt. New commits trigger a full review and may repeat feedback. Base-only changes do not trigger review.
+- Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Development

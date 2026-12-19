@@ -51,6 +51,36 @@ class Tests(unittest.TestCase):
                 [],
             )
 
+    def suggest(self, *found):
+        diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
+        with patch(
+            "reviewer.ask",
+            side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
+        ):
+            return (
+                TestClient(agent.app)
+                .post("/review", json=dict(pr, files=diff))
+                .json()["comments"]
+            )
+
+    def test_suggestions(self):
+        body = "**Medium** · Invalid return"
+        fence = body + "\n\n```suggestion\n{}\n```"
+        self.assertEqual(
+            self.suggest(dict(finding, suggestion="return 1")),
+            [dict(finding, side="RIGHT", body=fence.format("return 1"))],
+        )
+        ranged = dict(finding, line=6, start_line=5)
+        self.assertEqual(
+            self.suggest(dict(ranged, suggestion="a\nb")),
+            [dict(ranged, start_side="RIGHT", side="RIGHT", body=fence.format("a\nb"))],
+        )
+        plain = [dict(finding, side="RIGHT", body=body)]
+        self.assertEqual(self.suggest(dict(finding, suggestion="```\nx")), plain)
+        self.assertEqual(
+            self.suggest(dict(finding, start_line=4, suggestion="x\ny")), plain
+        )
+
     def simulate(self, sha, publish):
         posts = []
 
