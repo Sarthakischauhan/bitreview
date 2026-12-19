@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -11,6 +13,7 @@ from fastapi.testclient import TestClient
 
 import agent
 import chat
+import webhook
 import worker
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -248,43 +251,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(replies), 1)
         self.assertIn("/bitreview pause", replies[0]["body"])
 
-    def sweep(self, allow="", broken=()):
-        scanned = []
+    def handle(self, job, allow=""):
+        seen = []
 
-        def handle(req):
-            auth = req.headers["Authorization"].split()[1]
-            if req.url.path == "/app/installations":
-                self.assertEqual(auth, "jwt")
-                if req.url.params["page"] == "1":
-                    return httpx.Response(
-                        200,
-                        json=[{"id": 1}, {"id": 2, "suspended_at": "2026-01-01"}],
-                        headers={"Link": '<https://api.github.com/x?page=2>; rel="next"'},
-                    )
-                return httpx.Response(200, json=[{"id": 3}])
+        def respond(req):
+            seen.append((req.method, req.url.path, req.headers["Authorization"]))
             if req.method == "POST":
-                token = "t" + req.url.path.split("/")[3]
-                return httpx.Response(201, json={"token": token})
-            if auth in broken:
-                return httpx.Response(500)
-            scanned.append(auth)
-            return httpx.Response(200, json={"repositories": []})
+                return httpx.Response(201, json={"token": "t1"})
+            return httpx.Response(200, json=dict(pr, number=7))
 
         with (
             patch("worker.app_token", return_value="jwt"),
-            patch.dict(os.environ, INSTALLATION_ID=allow),
+            patch("worker.process") as process,
+            patch("chat.answer") as answer,
+            patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
-            asyncio.run(worker.sweep(None, httpx.MockTransport(handle)))
-        return scanned
+            asyncio.run(worker.handle(None, job, httpx.MockTransport(respond)))
+        return seen, process, answer
 
-    def test_installations_skip_suspended(self):
-        self.assertEqual(self.sweep(), ["t1", "t3"])
+    def test_handle_review(self):
+        seen, process, answer = self.handle((1, "o/r", 7, "review"))
+        self.assertEqual(
+            seen,
+            [
+                ("POST", "/app/installations/1/access_tokens", "Bearer jwt"),
+                ("GET", "/repos/o/r/pulls/7", "Bearer t1"),
+            ],
+        )
+        self.assertEqual(process.call_args.args[2:], ("/repos/o/r/pulls/7", dict(pr, number=7), True))
+        answer.assert_not_called()
+
+    def test_handle_chat(self):
+        _, process, answer = self.handle((1, "o/r", 7, "chat"))
+        process.assert_not_called()
+        self.assertEqual(answer.call_args.args[2], "/repos/o/r/pulls/7")
 
     def test_allowlist(self):
-        self.assertEqual(self.sweep(allow="3, 2"), ["t3"])
-
-    def test_installation_error(self):
-        self.assertEqual(self.sweep(broken=("t1",)), ["t3"])
+        seen, process, _ = self.handle((1, "o/r", 7, "review"), allow="3, 2")
+        self.assertEqual((seen, process.called), ([], False))
 
 
 class ChatTests(unittest.TestCase):
@@ -541,3 +545,55 @@ class PolicyTests(unittest.TestCase):
             ]
         )
         self.assertEqual(anchors, {("x", 4), ("x", 20)})
+
+
+class WebhookTests(unittest.TestCase):
+    base = {"installation": {"id": 1}, "repository": {"full_name": "o/r"}}
+
+    def post(self, event, payload, secret="s", sign="s"):
+        body = json.dumps(payload).encode()
+        digest = hmac.new(sign.encode(), body, hashlib.sha256).hexdigest()
+        headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
+        with (
+            patch.dict(os.environ, WEBHOOK_SECRET=secret),
+            patch("webhook.enqueue") as enqueue,
+        ):
+            response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
+        return response.status_code, [c.args[0] for c in enqueue.call_args_list]
+
+    def test_signature(self):
+        opened = dict(self.base, action="opened", pull_request={"number": 7})
+        self.assertEqual(self.post("pull_request", opened), (202, [(1, "o/r", 7, "review")]))
+        self.assertEqual(self.post("pull_request", opened, sign="x"), (401, []))
+        self.assertEqual(self.post("ping", {"zen": "hi"}), (202, []))
+
+    def test_route(self):
+        route = webhook.route
+        pr_event = lambda action: dict(self.base, action=action, pull_request={"number": 7})
+        self.assertEqual(route("pull_request", pr_event("synchronize"))[3], "review")
+        self.assertIsNone(route("pull_request", pr_event("closed")))
+        self.assertIsNone(route("pull_request", dict(pr_event("opened"), installation=None)))
+        comment = {"body": "/bitreview full", "author_association": "MEMBER", "user": {"type": "User"}}
+        issue = dict(self.base, action="created", issue={"number": 7, "pull_request": {}}, comment=comment)
+        self.assertEqual(route("issue_comment", issue), (1, "o/r", 7, "review"))
+        outsider = dict(comment, author_association="NONE")
+        self.assertIsNone(route("issue_comment", dict(issue, comment=outsider)))
+        self.assertIsNone(route("issue_comment", dict(issue, issue={"number": 7})))
+        chatter = dict(comment, body="why?", in_reply_to_id=3)
+        reply = dict(self.base, action="created", pull_request={"number": 7}, comment=chatter)
+        self.assertEqual(route("pull_request_review_comment", reply)[3], "chat")
+        bot = dict(chatter, user={"type": "Bot"})
+        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=bot)))
+        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=comment)))
+
+    def test_coalesce(self):
+        job = (1, "o/r", 7, "review")
+        webhook.queued.clear()
+        while not webhook.jobs.empty():
+            webhook.jobs.get()
+        webhook.enqueue(job)
+        webhook.enqueue(job)
+        self.assertEqual(webhook.jobs.qsize(), 1)
+        webhook.jobs.get()
+        webhook.queued.clear()
+

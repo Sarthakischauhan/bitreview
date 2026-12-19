@@ -7,7 +7,8 @@ COPY agent.py reviewer.py ./
 USER 10001
 CMD ["uvicorn","agent:app","--host","0.0.0.0","--no-access-log"]
 FROM base AS worker
-RUN pip install --no-cache-dir 'PyJWT[crypto]==2.13.0' && mkdir /state && chown 10001 /state
-COPY chat.py learning.py policy.py worker.py ./
+RUN pip install --no-cache-dir 'PyJWT[crypto]==2.13.0' fastapi==0.141.1 uvicorn==0.52.1 && mkdir /state && chown 10001 /state
+COPY chat.py learning.py policy.py webhook.py worker.py ./
 USER 10001
-CMD ["python","worker.py"]
+EXPOSE 8080
+CMD ["uvicorn","webhook:app","--host","0.0.0.0","--port","8080","--no-access-log"]

@@ -1,6 +1,4 @@
-import asyncio
 import os
-import sqlite3
 import time
 from pathlib import Path
 
@@ -57,12 +55,10 @@ def client(token, transport=None):
     )
 
 
-def installations(app):
+def allowed(installation):
     ids = os.getenv("INSTALLATION_ID", "").split(",")
     allow = {int(i) for i in ids if i.strip()}
-    for item in pages(app, "/app/installations"):
-        if not item.get("suspended_at") and (not allow or item["id"] in allow):
-            yield item["id"]
+    return not allow or installation in allow
 
 
 def pages(api, path, field=None):
@@ -206,57 +202,22 @@ def unseen(api, path, comments):
     return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
 
 
-async def scan(api, db):
-    for repo in pages(api, "/installation/repositories", "repositories"):
-        root = "/repos/" + repo["full_name"] + "/pulls"
-        try:
-            for pr in pages(api, root):
-                path = root + "/" + str(pr["number"])
-                try:
-                    await process(
-                        api,
-                        db,
-                        path,
-                        pr,
-                        os.getenv("PUBLISH") == "true",
-                    )
-                except Exception as error:
-                    print(path, type(error).__name__, flush=True)
-                try:
-                    comments = pages(api, path + "/comments")
-                    publish = os.getenv("PUBLISH") == "true"
-                    await chat.answer(api, db, path, pr, publish, comments)
-                except Exception as error:
-                    print(path, "chat", type(error).__name__, flush=True)
-        except httpx.HTTPError as error:
-            print(root, type(error).__name__, flush=True)
-
-
-async def sweep(db, transport=None):
+def installation_client(installation, transport=None):
     with client(app_token(), transport) as app:
-        for id in list(installations(app)):
-            try:
-                response = app.post(
-                    f"/app/installations/{id}/access_tokens",
-                    headers={"Authorization": "Bearer " + app_token()},
-                )
-                token = response.raise_for_status().json()["token"]
-                with client(token, transport) as api:
-                    await scan(api, db)
-            except httpx.HTTPError as error:
-                print("installation", id, type(error).__name__, flush=True)
+        response = app.post(f"/app/installations/{installation}/access_tokens")
+        token = response.raise_for_status().json()["token"]
+    return client(token, transport)
 
 
-async def main():
-    db = sqlite3.connect(os.getenv("STATE_DB", "reviews.sqlite3"))
-    db.execute("create table if not exists done (id text primary key)")
-    while True:
-        try:
-            await sweep(db)
-        except httpx.HTTPError as error:
-            print("GitHub", type(error).__name__, flush=True)
-        await asyncio.sleep(180)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+async def handle(db, job, transport=None):
+    installation, repo, number, kind = job
+    if not allowed(installation):
+        return
+    publish = os.getenv("PUBLISH") == "true"
+    path = f"/repos/{repo}/pulls/{number}"
+    with installation_client(installation, transport) as api:
+        pr = api.get(path).raise_for_status().json()
+        if kind == "review":
+            await process(api, db, path, pr, publish)
+        else:
+            await chat.answer(api, db, path, pr, publish, pages(api, path + "/comments"))

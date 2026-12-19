@@ -6,7 +6,7 @@ See the [review roadmap](PLAN.md) for planned features, evaluation criteria and 
 
 ## Use it
 
-Open a PR or push a commit. Bitreview scans every repository of every app installation three minutes after the previous scan finishes. It includes existing open PRs by every author and waits for drafts to become ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Multiple requests between scans coalesce.
+Open a PR or push a commit. Bitreview runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/bitreview` command or a reply to a Bitreview comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
 
 - `/bitreview` or `/bitreview review` reviews now. On an already reviewed commit it reviews the whole PR again.
 - `/bitreview full` reviews the whole PR diff now.
@@ -15,7 +15,7 @@ Open a PR or push a commit. Bitreview scans every repository of every app instal
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Bitreview does not repeat an identical inline comment on the same line.
 
-**Ask questions** — Reply to any Bitreview review comment to ask about it. On the next scan the reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per scan. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
+**Ask questions** — Reply to any Bitreview review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
 Configure each repository with an optional `.bitreview.json` on its base branch.
 
@@ -49,20 +49,21 @@ Before each review Bitreview reads feedback on its own inline comments in that P
 
 ## Run with Docker Compose
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=false&pull_requests=write&contents=read&public=false). Disable webhooks. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on any accounts and repositories you want reviewed. Suspended installations are skipped.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=true&pull_requests=write&contents=read&public=false). Activate webhooks with your public URL ending in `/webhook` and a random secret. Subscribe to Pull request, Issue comment and Pull request review comment events. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on any accounts and repositories you want reviewed. Suspended installations are skipped.
 2. Generate a private key in App settings. Save it locally as `app.pem` alongside compose.yaml. Grant the worker UID 10001 read access. Keep the key and .env outside version control.
 3. Create a local .env with your actual app ID, slug and API key. Optionally set INSTALLATION_ID to a comma-separated allowlist of installation IDs. Leave it unset to review all installations.
 
 ```dotenv
 APP_ID=123
 BOT_LOGIN=bitreview-sc[bot]
+WEBHOOK_SECRET=the-secret-from-step-1
 OPENAI_API_KEY=replace-me
 REVIEW_MODEL=openai:gpt-5.4-mini
 PUBLISH=false
 ```
 
-4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. Keep the host awake. No inbound ports are required. Run one worker and preserve the state volume.
-5. Set PUBLISH=true and run `docker compose up -d` to process eligible heads again and post COMMENT reviews. Stop with `docker compose down`.
+4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. The worker listens on 127.0.0.1:8080. Put a TLS reverse proxy or tunnel in front of it so GitHub can reach `/webhook`. Run one worker and preserve the state volume. Use Redeliver in the app's Advanced settings to replay a missed event.
+5. Set PUBLISH=true and run `docker compose up -d` to post COMMENT reviews on the next event. Stop with `docker compose down`.
 
 **Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
 

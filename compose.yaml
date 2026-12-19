@@ -13,6 +13,8 @@ services:
       target: worker
     restart: unless-stopped
     depends_on: [agent]
+    ports:
+      - 127.0.0.1:8080:8080
     volumes:
       - state:/state
       - ./app.pem:/run/app.pem:ro
@@ -21,6 +23,7 @@ services:
       APP_ID: ${APP_ID:?required}
       INSTALLATION_ID: ${INSTALLATION_ID:-}
       BOT_LOGIN: ${BOT_LOGIN:?required}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
       PUBLISH: ${PUBLISH:-false}
 volumes:
   state:
