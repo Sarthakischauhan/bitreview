@@ -1,0 +1,164 @@
+import asyncio
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+import httpx
+import jwt
+
+from policy import base_context, command, select, settings
+
+
+async def review(pr, files):
+    async with httpx.AsyncClient(timeout=260) as client:
+        response = await client.post(
+            "http://agent:8000/review",
+            json={
+                "title": pr["title"],
+                "body": pr.get("body"),
+                "files": files,
+                "rules": pr["rules"],
+                "base_context": pr["base_context"],
+            },
+        )
+        return response.raise_for_status().json()
+
+
+def installation():
+    now = int(time.time())
+    key = Path("/run/app.pem").read_text()
+    token = jwt.encode(
+        dict(iat=now - 60, exp=now + 540, iss=os.environ["APP_ID"]),
+        key,
+        algorithm="RS256",
+    )
+    url = f"https://api.github.com/app/installations/{int(os.environ['INSTALLATION_ID'])}/access_tokens"
+    response = httpx.post(url, headers={"Authorization": "Bearer " + token}, timeout=20)
+    access = response.raise_for_status().json()["token"]
+    return httpx.Client(
+        base_url="https://api.github.com",
+        headers={"Authorization": "Bearer " + access},
+        timeout=30,
+    )
+
+
+def pages(api, path, field=None):
+    page = 1
+    while True:
+        response = api.get(
+            path, params=dict(per_page=100, page=page)
+        ).raise_for_status()
+        data = response.json()
+        yield from data[field] if field else data
+        if "next" not in response.links:
+            break
+        page += 1
+
+
+async def process(api, db, path, pr, publish):
+    if pr["draft"]:
+        return
+    sha = pr["head"]["sha"]
+    root, number = path.rsplit("/pulls/", 1)
+    request = command(pages(api, root + "/issues/" + number + "/comments"))
+    key = f"{publish}:{path}:{sha}:{request}"
+    if db.execute("select 1 from done where id=?", (key,)).fetchone():
+        return
+    config = settings(api, root, pr["base"]["sha"])
+    run_id = f"manual:{publish}:{path}:{request}"
+    if not config.get("automatic", True) and (
+        not request or db.execute("select 1 from done where id=?", (run_id,)).fetchone()
+    ):
+        return
+    marker = f"<!-- bitreview:{sha}:{request} -->"
+    if publish and any(
+        (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
+        and marker in (r["body"] or "")
+        for r in pages(api, path + "/reviews")
+    ):
+        with db:
+            db.execute("insert or ignore into done values (?)", (key,))
+        return
+    files = list(pages(api, path + "/files"))
+    batches, skipped, excluded = select(files, config)
+    pr = dict(pr, rules=config.get("rules", []))
+    db.execute("create table if not exists attempts(id text primary key, n integer)")
+    with db:
+        if not db.execute(
+            "insert into attempts values (?,1) on conflict(id) do update set n=n+1 where n<3",
+            (key,),
+        ).rowcount:
+            print(path, "retry limit reached", flush=True)
+            return
+    comments = []
+    summaries = []
+    for batch in batches:
+        pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
+        report = await review(pr, batch)
+        summaries.append("- " + report["summary"])
+        comments.extend(report["comments"])
+    comments.sort(key=lambda c: not c["body"].startswith("**High**"))
+    comments = comments[:5]
+    current = api.get(path).raise_for_status().json()
+    if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
+        return
+    skipped += max(0, current.get("changed_files", len(files)) - len(files))
+    coverage = f"{sum(map(len, batches))} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    if publish and (batches or skipped):
+        api.post(
+            path + "/reviews",
+            json=dict(
+                commit_id=sha,
+                event="COMMENT",
+                body="\n".join([marker, "## Bitreview", coverage, "", *summaries]),
+                comments=comments,
+            ),
+        ).raise_for_status()
+    print(
+        path,
+        sha[:8],
+        len(comments),
+        "findings",
+        "live" if publish else "dry run",
+        flush=True,
+    )
+    with db:
+        db.execute("insert into done values (?)", (key,))
+        db.execute("insert or ignore into done values (?)", (run_id,))
+
+
+async def scan(api, db):
+    for repo in pages(api, "/installation/repositories", "repositories"):
+        root = "/repos/" + repo["full_name"] + "/pulls"
+        try:
+            for pr in pages(api, root):
+                path = root + "/" + str(pr["number"])
+                try:
+                    await process(
+                        api,
+                        db,
+                        path,
+                        pr,
+                        os.getenv("PUBLISH") == "true",
+                    )
+                except Exception as error:
+                    print(path, type(error).__name__, flush=True)
+        except httpx.HTTPError as error:
+            print(root, type(error).__name__, flush=True)
+
+
+async def main():
+    db = sqlite3.connect(os.getenv("STATE_DB", "reviews.sqlite3"))
+    db.execute("create table if not exists done (id text primary key)")
+    while True:
+        try:
+            with installation() as api:
+                await scan(api, db)
+        except httpx.HTTPError as error:
+            print("GitHub", type(error).__name__, flush=True)
+        await asyncio.sleep(180)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
