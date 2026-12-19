@@ -87,6 +87,19 @@ REPO_TOOLS=false
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
+## Evaluation
+
+`eval/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [eval/README.md](eval/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
+
+```sh
+python eval/replay.py --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
+python eval/replay.py --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
+python eval/replay.py --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
+python eval/compare.py eval/results/diff.json eval/results/tools.json
+```
+
+Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
+
 ## Development
 
 In a Python 3.12 virtual environment install the dependencies from both Dockerfile stages, then run `python -m unittest -v`. Tests use mocked GitHub and model responses. No keys required.
