@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitreview"
+version = "0.1.0"
+description = "Self-hosted GitHub pull request reviews"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["httpx==0.28.1"]
+
+[project.optional-dependencies]
+agent = [
+    "symphony-harness==0.0.17",
+    "symphony-core==0.0.13",
+    "fastapi==0.141.1",
+    "uvicorn==0.52.1",
+]
+worker = [
+    "PyJWT[crypto]==2.13.0",
+    "fastapi==0.141.1",
+    "uvicorn==0.52.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

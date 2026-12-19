@@ -1,0 +1,23 @@
+{
+ "id": "ts-pure-refactor",
+ "title": "Extract lineTotal in cart pricing",
+ "body": "Refactor only. Totals are computed in the same order, so results do not change.",
+ "source": "handmade",
+ "split": "heldout",
+ "base": {
+  "src/pricing.ts": "export interface Item {\n  price: number;\n  quantity: number;\n  taxable: boolean;\n}\n\nexport function cartTotal(items: Item[], taxRate: number): number {\n  let subtotal = 0;\n  let taxable = 0;\n  for (const item of items) {\n    subtotal += item.price * item.quantity;\n    if (item.taxable) {\n      taxable += item.price * item.quantity;\n    }\n  }\n  return Math.round((subtotal + taxable * taxRate) * 100) / 100;\n}\n"
+ },
+ "head": {
+  "src/pricing.ts": "export interface Item {\n  price: number;\n  quantity: number;\n  taxable: boolean;\n}\n\nfunction lineTotal(item: Item): number {\n  return item.price * item.quantity;\n}\n\nexport function cartTotal(items: Item[], taxRate: number): number {\n  const subtotal = items.reduce((sum, item) => sum + lineTotal(item), 0);\n  const taxable = items\n    .filter((item) => item.taxable)\n    .reduce((sum, item) => sum + lineTotal(item), 0);\n  return Math.round((subtotal + taxable * taxRate) * 100) / 100;\n}\n"
+ },
+ "common": {
+  "tests/pricing.test.ts": "import { cartTotal } from \"../src/pricing\";\n\ntest(\"taxes only taxable items\", () => {\n  const items = [\n    { price: 10, quantity: 2, taxable: true },\n    { price: 5, quantity: 1, taxable: false },\n  ];\n  expect(cartTotal(items, 0.1)).toBe(27);\n});\n"
+ },
+ "history": [],
+ "defects": [],
+ "tags": [
+  "typescript",
+  "clean",
+  "refactor"
+ ]
+}

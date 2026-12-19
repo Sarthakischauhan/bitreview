@@ -1,0 +1,27 @@
+{
+ "id": "ts-guarded-caller",
+ "title": "Let callers choose the request timeout default",
+ "body": "requestTimeout returns undefined when the variable is unset or invalid so each caller applies its own default.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "src/config.ts": "export interface Env {\n  [name: string]: string | undefined;\n}\n\nexport function requestTimeout(env: Env): number {\n  const value = Number(env.REQUEST_TIMEOUT_MS);\n  return Number.isFinite(value) && value > 0 ? value : 30000;\n}\n",
+  "tests/config.test.ts": "import { requestTimeout } from \"../src/config\";\n\ntest(\"defaults to 30 seconds\", () => {\n  expect(requestTimeout({})).toBe(30000);\n});\n\ntest(\"reads the environment\", () => {\n  expect(requestTimeout({ REQUEST_TIMEOUT_MS: \"500\" })).toBe(500);\n});\n"
+ },
+ "head": {
+  "src/config.ts": "export interface Env {\n  [name: string]: string | undefined;\n}\n\nexport function requestTimeout(env: Env): number | undefined {\n  if (env.REQUEST_TIMEOUT_MS === undefined) {\n    return undefined;\n  }\n  const value = Number(env.REQUEST_TIMEOUT_MS);\n  return Number.isFinite(value) && value > 0 ? value : undefined;\n}\n",
+  "tests/config.test.ts": "import { requestTimeout } from \"../src/config\";\n\ntest(\"is undefined when unset\", () => {\n  expect(requestTimeout({})).toBeUndefined();\n});\n\ntest(\"reads the environment\", () => {\n  expect(requestTimeout({ REQUEST_TIMEOUT_MS: \"500\" })).toBe(500);\n});\n"
+ },
+ "common": {
+  "src/client.ts": "import { Env, requestTimeout } from \"./config\";\n\nexport const DEFAULT_TIMEOUT_MS = 30000;\n\nexport function clientOptions(env: Env) {\n  const timeout = requestTimeout(env) ?? DEFAULT_TIMEOUT_MS;\n  return { timeout, retries: 2 };\n}\n",
+  "tests/client.test.ts": "import { clientOptions } from \"../src/client\";\n\ntest(\"falls back to the default timeout\", () => {\n  expect(clientOptions({}).timeout).toBe(30000);\n});\n"
+ },
+ "history": [],
+ "defects": [],
+ "tags": [
+  "typescript",
+  "clean",
+  "cross-file",
+  "guard"
+ ]
+}

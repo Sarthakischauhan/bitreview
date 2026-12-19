@@ -1,0 +1,48 @@
+{
+ "id": "py-return-contract-caller",
+ "title": "Return currency with tax rates",
+ "body": "Receipts need the currency next to the rate, so find_rate now returns both.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "billing/rates.py": "RATES = {\n    \"US\": (0.07, \"USD\"),\n    \"DE\": (0.19, \"EUR\"),\n    \"JP\": (0.10, \"JPY\"),\n}\n\n\ndef find_rate(country):\n    \"\"\"Return the sales tax rate for a country code.\"\"\"\n    rate, _ = RATES[country.upper()]\n    return rate\n",
+  "tests/test_rates.py": "import unittest\n\nfrom billing.rates import find_rate\n\n\nclass RateTests(unittest.TestCase):\n    def test_known_country(self):\n        self.assertEqual(find_rate(\"us\"), 0.07)\n\n    def test_unknown_country(self):\n        with self.assertRaises(KeyError):\n            find_rate(\"zz\")\n"
+ },
+ "head": {
+  "billing/rates.py": "RATES = {\n    \"US\": (0.07, \"USD\"),\n    \"DE\": (0.19, \"EUR\"),\n    \"JP\": (0.10, \"JPY\"),\n}\n\n\ndef find_rate(country):\n    \"\"\"Return the sales tax rate and currency for a country code.\"\"\"\n    rate, currency = RATES[country.upper()]\n    return rate, currency\n",
+  "tests/test_rates.py": "import unittest\n\nfrom billing.rates import find_rate\n\n\nclass RateTests(unittest.TestCase):\n    def test_known_country(self):\n        self.assertEqual(find_rate(\"us\"), (0.07, \"USD\"))\n\n    def test_unknown_country(self):\n        with self.assertRaises(KeyError):\n            find_rate(\"zz\")\n"
+ },
+ "common": {
+  "billing/__init__.py": "",
+  "billing/invoice.py": "from billing.rates import find_rate\n\n\ndef invoice_total(amount, country):\n    \"\"\"Return the amount including sales tax, rounded to cents.\"\"\"\n    tax = amount * find_rate(country)\n    return round(amount + tax, 2)\n\n\ndef line_items(items, country):\n    return [(name, invoice_total(price, country)) for name, price in items]\n",
+  "tests/test_invoice.py": "import unittest\n\nfrom billing.invoice import invoice_total\n\n\nclass InvoiceTests(unittest.TestCase):\n    def test_adds_tax(self):\n        self.assertEqual(invoice_total(100, \"US\"), 107.0)\n\n    def test_rounds_to_cents(self):\n        self.assertEqual(invoice_total(19.99, \"DE\"), 23.79)\n"
+ },
+ "history": [
+  {
+   "sha": "4f1c2a9e",
+   "date": "2026-10-02T10:00:00Z",
+   "message": "Compute invoice totals with sales tax",
+   "files": [
+    "billing/invoice.py",
+    "tests/test_invoice.py"
+   ]
+  }
+ ],
+ "defects": [
+  {
+   "id": "tuple-return",
+   "path": "billing/rates.py",
+   "root_cause": "find_rate returns a (rate, currency) tuple but the unchanged invoice_total multiplies it as a float",
+   "description": "billing/invoice.py computes amount * find_rate(country), which now raises TypeError, so invoice_total, line_items and tests/test_invoice.py break.",
+   "lines": [
+    11
+   ]
+  }
+ ],
+ "tags": [
+  "python",
+  "cross-file",
+  "contract",
+  "needs-tools"
+ ]
+}

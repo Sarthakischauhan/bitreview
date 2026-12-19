@@ -1,6 +1,7 @@
 *
 !Dockerfile
-!agent.py
-!worker.py
-!reviewer.py
-!policy.py
+!src
+!src/bitreview
+!src/bitreview/**
+**/__pycache__
+**/*.pyc

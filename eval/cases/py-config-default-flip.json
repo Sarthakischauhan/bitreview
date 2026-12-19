@@ -1,0 +1,35 @@
+{
+ "id": "py-config-default-flip",
+ "title": "Turn job retries off by default",
+ "body": "Retries hid flaky jobs in staging. Disable them by default; production sets JOB_ATTEMPTS explicitly.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "app/settings.py": "import os\n\nDATABASE_URL = os.getenv(\"DATABASE_URL\", \"sqlite:///app.db\")\n# Number of attempts the job runner makes before giving up.\nJOB_ATTEMPTS = int(os.getenv(\"JOB_ATTEMPTS\", \"3\"))\nJOB_BACKOFF_SECONDS = float(os.getenv(\"JOB_BACKOFF_SECONDS\", \"2\"))\n"
+ },
+ "head": {
+  "app/settings.py": "import os\n\nDATABASE_URL = os.getenv(\"DATABASE_URL\", \"sqlite:///app.db\")\n# Retries are off by default; set JOB_ATTEMPTS to enable them.\nJOB_ATTEMPTS = int(os.getenv(\"JOB_ATTEMPTS\", \"0\"))\nJOB_BACKOFF_SECONDS = float(os.getenv(\"JOB_BACKOFF_SECONDS\", \"2\"))\n"
+ },
+ "common": {
+  "app/__init__.py": "",
+  "app/jobs.py": "import time\n\nfrom app import settings\n\n\ndef run(job):\n    \"\"\"Run a job, retrying with backoff. Return its result or raise the last error.\"\"\"\n    error = None\n    for attempt in range(settings.JOB_ATTEMPTS):\n        try:\n            return job()\n        except Exception as exc:\n            error = exc\n            time.sleep(settings.JOB_BACKOFF_SECONDS * (attempt + 1))\n    raise RuntimeError(\"job failed\") from error\n"
+ },
+ "history": [],
+ "defects": [
+  {
+   "id": "zero-attempts",
+   "path": "app/settings.py",
+   "root_cause": "app/jobs.py treats JOB_ATTEMPTS as total attempts, so a default of 0 never runs a job",
+   "description": "Without JOB_ATTEMPTS set, run() skips the loop and raises RuntimeError for every job instead of running it once.",
+   "lines": [
+    5
+   ]
+  }
+ ],
+ "tags": [
+  "python",
+  "config",
+  "cross-file",
+  "needs-tools"
+ ]
+}

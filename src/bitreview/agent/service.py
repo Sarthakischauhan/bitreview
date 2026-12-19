@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI, HTTPException
 
-from reviewer import review
+from bitreview.agent.review import answer, review
 
 app = FastAPI()
 
@@ -15,3 +15,11 @@ async def run(payload: dict):
         )
     except Exception:
         raise HTTPException(502, "Review failed") from None
+
+
+@app.post("/answer")
+async def reply(payload: dict):
+    try:
+        return await answer(os.getenv("REVIEW_MODEL", "openai:gpt-5.4-mini"), payload)
+    except Exception:
+        raise HTTPException(502, "Answer failed") from None
