@@ -25,22 +25,31 @@ async def review(pr, files):
         return response.raise_for_status().json()
 
 
-def installation():
+def app_token():
     now = int(time.time())
     key = Path("/run/app.pem").read_text()
-    token = jwt.encode(
+    return jwt.encode(
         dict(iat=now - 60, exp=now + 540, iss=os.environ["APP_ID"]),
         key,
         algorithm="RS256",
     )
-    url = f"https://api.github.com/app/installations/{int(os.environ['INSTALLATION_ID'])}/access_tokens"
-    response = httpx.post(url, headers={"Authorization": "Bearer " + token}, timeout=20)
-    access = response.raise_for_status().json()["token"]
+
+
+def client(token, transport=None):
     return httpx.Client(
         base_url="https://api.github.com",
-        headers={"Authorization": "Bearer " + access},
+        headers={"Authorization": "Bearer " + token},
         timeout=30,
+        transport=transport,
     )
+
+
+def installations(app):
+    ids = os.getenv("INSTALLATION_ID", "").split(",")
+    allow = {int(i) for i in ids if i.strip()}
+    for item in pages(app, "/app/installations"):
+        if not item.get("suspended_at") and (not allow or item["id"] in allow):
+            yield item["id"]
 
 
 def pages(api, path, field=None):
@@ -148,13 +157,27 @@ async def scan(api, db):
             print(root, type(error).__name__, flush=True)
 
 
+async def sweep(db, transport=None):
+    with client(app_token(), transport) as app:
+        for id in list(installations(app)):
+            try:
+                response = app.post(
+                    f"/app/installations/{id}/access_tokens",
+                    headers={"Authorization": "Bearer " + app_token()},
+                )
+                token = response.raise_for_status().json()["token"]
+                with client(token, transport) as api:
+                    await scan(api, db)
+            except httpx.HTTPError as error:
+                print("installation", id, type(error).__name__, flush=True)
+
+
 async def main():
     db = sqlite3.connect(os.getenv("STATE_DB", "reviews.sqlite3"))
     db.execute("create table if not exists done (id text primary key)")
     while True:
         try:
-            with installation() as api:
-                await scan(api, db)
+            await sweep(db)
         except httpx.HTTPError as error:
             print("GitHub", type(error).__name__, flush=True)
         await asyncio.sleep(180)

@@ -124,6 +124,44 @@ class Tests(unittest.TestCase):
     def test_dry(self):
         self.assertEqual(self.simulate("abc", False), 0)
 
+    def sweep(self, allow="", broken=()):
+        scanned = []
+
+        def handle(req):
+            auth = req.headers["Authorization"].split()[1]
+            if req.url.path == "/app/installations":
+                self.assertEqual(auth, "jwt")
+                if req.url.params["page"] == "1":
+                    return httpx.Response(
+                        200,
+                        json=[{"id": 1}, {"id": 2, "suspended_at": "2026-01-01"}],
+                        headers={"Link": '<https://api.github.com/x?page=2>; rel="next"'},
+                    )
+                return httpx.Response(200, json=[{"id": 3}])
+            if req.method == "POST":
+                token = "t" + req.url.path.split("/")[3]
+                return httpx.Response(201, json={"token": token})
+            if auth in broken:
+                return httpx.Response(500)
+            scanned.append(auth)
+            return httpx.Response(200, json={"repositories": []})
+
+        with (
+            patch("worker.app_token", return_value="jwt"),
+            patch.dict(os.environ, INSTALLATION_ID=allow),
+        ):
+            asyncio.run(worker.sweep(None, httpx.MockTransport(handle)))
+        return scanned
+
+    def test_installations_skip_suspended(self):
+        self.assertEqual(self.sweep(), ["t1", "t3"])
+
+    def test_allowlist(self):
+        self.assertEqual(self.sweep(allow="3, 2"), ["t3"])
+
+    def test_installation_error(self):
+        self.assertEqual(self.sweep(broken=("t1",)), ["t3"])
+
 
 class PolicyTests(unittest.TestCase):
     def test_command(self):

@@ -19,7 +19,7 @@ services:
     environment:
       STATE_DB: /state/reviews.sqlite3
       APP_ID: ${APP_ID:?required}
-      INSTALLATION_ID: ${INSTALLATION_ID:?required}
+      INSTALLATION_ID: ${INSTALLATION_ID:-}
       BOT_LOGIN: ${BOT_LOGIN:?required}
       PUBLISH: ${PUBLISH:-false}
 volumes:
