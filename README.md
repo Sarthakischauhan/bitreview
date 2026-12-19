@@ -1,6 +1,6 @@
 # Bitreview
 
-Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places up to five severity-ranked comments on added lines. It never approves, requests changes, merges or executes PR code.
+Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places severity-ranked comments on added lines, up to five by default. It never approves, requests changes, merges or executes PR code.
 
 See the [review roadmap](PLAN.md) for planned features, evaluation criteria and the next two pull requests.
 
@@ -17,11 +17,22 @@ Configure each repository with an optional `.bitreview.json` on its base branch.
   "rules": [
     "Flag handlers that acknowledge a job before its database transaction commits.",
     "Flag changes to public event names without a compatibility alias."
-  ]
+  ],
+  "path_rules": [
+    {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
+  ],
+  "guidance": ["AGENTS.md", "CLAUDE.md"],
+  "min_severity": "medium",
+  "max_comments": 5
 }
 ```
 
 Set automatic to false for command-only reviews. Exclusions use case-sensitive Python fnmatch patterns against repository-relative paths. A star also matches slashes. Configuration is limited to 12 KB. A malformed policy stops the review.
+
+- path_rules adds up to 30 rule sets that apply only to batches containing a matching file.
+- guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
+- min_severity set to high drops medium findings after verification.
+- max_comments limits comments per review from 1 to 10.
 
 ## Run with Docker Compose
 
@@ -40,7 +51,7 @@ PUBLISH=false
 4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. Keep the host awake. No inbound ports are required. Run one worker and preserve the state volume.
 5. Set PUBLISH=true and run `docker compose up -d` to process eligible heads again and post COMMENT reviews. Stop with `docker compose down`.
 
-**Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
+**Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
 
 ## Review limits
 
