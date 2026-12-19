@@ -1,0 +1,26 @@
+services:
+  agent:
+    build:
+      context: .
+      target: agent
+    restart: unless-stopped
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
+      REVIEW_MODEL: ${REVIEW_MODEL:-openai:gpt-5.4-mini}
+  worker:
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    depends_on: [agent]
+    volumes:
+      - state:/state
+      - ./app.pem:/run/app.pem:ro
+    environment:
+      STATE_DB: /state/reviews.sqlite3
+      APP_ID: ${APP_ID:?required}
+      INSTALLATION_ID: ${INSTALLATION_ID:?required}
+      BOT_LOGIN: ${BOT_LOGIN:?required}
+      PUBLISH: ${PUBLISH:-false}
+volumes:
+  state:
