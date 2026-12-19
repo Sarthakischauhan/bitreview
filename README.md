@@ -4,6 +4,19 @@ Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/S
 
 See the [review roadmap](PLAN.md) for planned features, evaluation criteria and the next two pull requests.
 
+## How it works
+
+```mermaid
+flowchart LR
+    GH[GitHub] -- "signed webhook" --> W["Worker<br/>queue, config, snapshots"]
+    W -- "POST /review" --> A["Agent<br/>plan, investigate, verify"]
+    A -- "read-only tools" --> S[("Base and head snapshots")]
+    A --> L[(Model)]
+    W -- "COMMENT review" --> GH
+```
+
+The worker holds the GitHub key and the agent holds the model key. See [architecture](docs/architecture.md) for the event sequence, the agent loop, the tools and the package boundaries.
+
 ## Use it
 
 Open a PR or push a commit. Bitreview runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/bitreview` command or a reply to a Bitreview comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
