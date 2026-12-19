@@ -1,12 +1,19 @@
 import asyncio
+import io
 import json
 import os
+import sqlite3
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
+
 import repo_tools
+import snapshot
+import worker
 from repo_tools import RepoTools, resolve, snapshot_from_files
 
 BASE = {
@@ -194,6 +201,172 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(t.reads, {"pricing.py", "tests/test_checkout.py"})
         self.assertEqual([e["tool"] for e in t.log], ["read_file", "read_base_version", "find_callers",
                                                       "find_related_tests", "read_file"])
+
+
+def tarball(entries):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        top = tarfile.TarInfo("o-r-abc")
+        top.type = tarfile.DIRTYPE
+        archive.addfile(top)
+        for name, data in entries:
+            info = tarfile.TarInfo(name)
+            if isinstance(data, tuple):
+                info.type, info.linkname = data
+                archive.addfile(info)
+            else:
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.seen = []
+
+    def serve(self, req):
+        self.seen.append(req.url.path)
+        path = req.url.path
+        if path.endswith("/tarball/" + "0" * 40):
+            return httpx.Response(404)
+        if path.endswith("/tarball/" + "a" * 40):
+            return httpx.Response(302, headers={"Location": "https://codeload.example.org/o/r/" + "a" * 40})
+        if "codeload" in str(req.url) or "/tarball/" in path:
+            return httpx.Response(200, content=tarball([
+                ("o-r-abc/src/app.py", b"print(1)\n"),
+                ("o-r-abc/src/link.py", (tarfile.SYMTYPE, "/etc/passwd")),
+                ("o-r-abc/src/hard.py", (tarfile.LNKTYPE, "o-r-abc/src/app.py")),
+                ("o-r-abc/../escape.py", b"bad"),
+                ("/abs.py", b"bad"),
+                ("other/x.py", b"bad"),
+                ("o-r-abc/secret/key.py", b"bad"),
+                ("o-r-abc/big.bin", b"x" * 1_000_001),
+            ]))
+        if path.endswith("/commits"):
+            name = req.url.params["path"]
+            return httpx.Response(200, json=[{"sha": "f" * 40, "commit": {
+                "message": f"fix: {name}", "committer": {"date": "2026-12-01T00:00:00Z"}}}])
+        return httpx.Response(404)
+
+    def prepare(self, base="a" * 40, head="b" * 40, changed=("src/app.py", "secret/key.py")):
+        with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
+            return snapshot.prepare(api, "/repos/o/r", "o/r", base, head, list(changed), ["secret/*"], self.root)
+
+    def test_prepare(self):
+        result = self.prepare()
+        self.assertEqual(result, {"base": "o__r/" + "a" * 40, "head": "o__r/" + "b" * 40,
+                                  "history": "o__r/" + "b" * 40 + ".history.json"})
+        head = self.root / result["head"]
+        files = sorted(p.relative_to(head).as_posix() for p in head.rglob("*") if not p.is_dir())
+        self.assertEqual(files, ["src/app.py"])
+        self.assertFalse((self.root / "escape.py").exists() or (self.root / "o__r/escape.py").exists())
+        self.assertEqual(sorted(p.name for p in (self.root / "o__r").iterdir()),
+                         sorted(["a" * 40, "b" * 40, "b" * 40 + ".history.json"]))
+        history = json.loads((self.root / result["history"]).read_text())
+        self.assertEqual(history, [{"path": "src/app.py", "sha": "f" * 40, "date": "2026-12-01T00:00:00Z",
+                                    "message": "fix: src/app.py"}])
+        calls = len(self.seen)
+        self.assertEqual(self.prepare(), result)
+        self.assertEqual(len(self.seen), calls)
+        with patch("repo_tools.SNAPSHOT_ROOT", str(self.root)):
+            tools = RepoTools(resolve(result["head"]), resolve(result["base"]),
+                              history=resolve(result["history"]))
+            self.assertIn("src/app.py@base:1: print(1)", tools.read_base_version("src/app.py"))
+            self.assertIn("fix: src/app.py", tools.git_history("src/app.py"))
+
+    def test_failures(self):
+        self.assertIsNone(self.prepare(head="c" * 40 + "/../x"))
+        self.assertIsNone(self.prepare(base="0" * 40))
+        with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
+            self.assertIsNone(snapshot.prepare(api, "/repos/o/r", "../r", "a" * 40, "b" * 40, [], [], self.root))
+        with patch("snapshot.MAX_FILES", 0):
+            self.assertIsNone(self.prepare(head="d" * 40))
+        self.assertEqual(list((self.root / "o__r").glob(".tmp-*")), [])
+
+    def test_prune(self):
+        folder = self.root / "o__r"
+        for i in range(33):
+            (folder / f"{i:040x}").mkdir(parents=True)
+            os.utime(folder / f"{i:040x}", (i, i))
+        self.prepare()
+        names = {p.name for p in folder.iterdir() if p.is_dir()}
+        self.assertEqual(len(names), 30)
+        self.assertTrue({"a" * 40, "b" * 40} <= names)
+        self.assertNotIn(f"{0:040x}", names)
+
+
+class WorkerTests(unittest.TestCase):
+    def run_worker(self, flag):
+        files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
+        config = {"exclude": ["gen/*"]}
+        pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "state": "open", "head": {"sha": "abc"}}
+
+        def handle(req):
+            path = req.url.path
+            if req.method == "POST":
+                return httpx.Response(201, json={})
+            if path.endswith(".bitreview.json"):
+                import base64
+                body = base64.b64encode(json.dumps(config).encode()).decode()
+                return httpx.Response(200, json={"size": 10, "content": body})
+            if "/contents/" in path:
+                return httpx.Response(404)
+            if path.endswith("/files"):
+                return httpx.Response(200, json=files)
+            if path.endswith(("/comments", "/reviews", "/reactions")):
+                return httpx.Response(200, json=[])
+            return httpx.Response(200, json=pr)
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table done(id text primary key)")
+        snap = {"base": "o__r/base", "head": "o__r/abc", "history": "o__r/abc.history.json"}
+        with (
+            httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
+            patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=flag),
+            patch("worker.prepare", return_value=snap) as prepare,
+            patch("worker.review", return_value={"summary": "S", "comments": []}) as review,
+        ):
+            asyncio.run(worker.process(api, db, "/repos/o/r/pulls/1", pr, True))
+        return prepare, review.call_args.args[0]
+
+    def test_flag(self):
+        prepare, sent = self.run_worker("true")
+        self.assertEqual(prepare.call_args.args[1:], ("/repos/o/r", "o/r", "base", "abc", ["a.py"], ["gen/*"]))
+        self.assertEqual(sent["snapshot"]["head"], "o__r/abc")
+        self.assertEqual(sent["exclude"], ["gen/*"])
+        prepare, sent = self.run_worker("false")
+        prepare.assert_not_called()
+        self.assertNotIn("snapshot", sent)
+        self.assertEqual(sent["exclude"], ["gen/*"])
+
+    def test_payload(self):
+        captured = {}
+
+        class Client:
+            def __init__(self, **kw):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def post(self, url, json):
+                captured.update(json)
+                return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+
+        pr = {"title": "t", "rules": [], "guidance": {}, "min_severity": "medium", "base_context": {},
+              "snapshot": {"head": "o__r/abc"}, "exclude": ["gen/*"]}
+        with patch("worker.httpx.AsyncClient", Client):
+            asyncio.run(worker.review(pr, []))
+        self.assertEqual((captured["snapshot"], captured["exclude"]), ({"head": "o__r/abc"}, ["gen/*"]))
+        del pr["snapshot"], pr["exclude"]
+        with patch("worker.httpx.AsyncClient", Client):
+            asyncio.run(worker.review(pr, []))
+        self.assertEqual((captured["snapshot"], captured["exclude"]), (None, []))
 
 
 if __name__ == "__main__":

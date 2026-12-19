@@ -16,6 +16,7 @@ from policy import (
     select,
     settings,
 )
+from snapshot import prepare
 
 
 async def review(pr, files):
@@ -31,6 +32,8 @@ async def review(pr, files):
                 "min_severity": pr["min_severity"],
                 "base_context": pr["base_context"],
                 "rejected": pr.get("rejected", []),
+                "snapshot": pr.get("snapshot"),
+                "exclude": pr.get("exclude", []),
             },
         )
         return response.raise_for_status().json()
@@ -106,6 +109,7 @@ async def process(api, db, path, pr, publish):
     scope, since = incremental(api, db, root, state, sha, files, fresh and full)
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
+    pr["exclude"] = config.get("exclude", [])
     db.execute("create table if not exists attempts(id text primary key, n integer)")
     with db:
         if not db.execute(
@@ -120,6 +124,10 @@ async def process(api, db, path, pr, publish):
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
         pr["rejected"] = learn(api, db, root, path, pages)
+    tools = os.getenv("REPO_TOOLS") == "true" and bool(batches)
+    if tools and (snap := prepare(api, root, root.removeprefix("/repos/"), pr["base"]["sha"], sha,
+                                  [f["filename"] for b in batches for f in b], pr["exclude"])):
+        pr["snapshot"] = snap
     for batch in batches:
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
@@ -137,6 +145,8 @@ async def process(api, db, path, pr, publish):
     coverage = f"{sum(map(len, batches))} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
     if since:
         coverage += f" · incremental since {since[:7]}"
+    if tools and not pr.get("snapshot"):
+        coverage += " · repository tools unavailable, patch-only review"
     if publish and (batches or skipped):
         api.post(
             path + "/reviews",

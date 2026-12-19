@@ -4,7 +4,10 @@ services:
       context: .
       target: agent
     restart: unless-stopped
+    volumes:
+      - snapshots:/snapshots:ro
     environment:
+      SNAPSHOT_ROOT: /snapshots
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       REVIEW_MODEL: ${REVIEW_MODEL:-openai:gpt-5.4-mini}
   worker:
@@ -17,6 +20,7 @@ services:
       - 127.0.0.1:8080:8080
     volumes:
       - state:/state
+      - snapshots:/snapshots
       - ./app.pem:/run/app.pem:ro
     environment:
       STATE_DB: /state/reviews.sqlite3
@@ -25,5 +29,8 @@ services:
       BOT_LOGIN: ${BOT_LOGIN:?required}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
       PUBLISH: ${PUBLISH:-false}
+      REPO_TOOLS: ${REPO_TOOLS:-false}
+      SNAPSHOT_ROOT: /snapshots
 volumes:
   state:
+  snapshots:

@@ -47,6 +47,17 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 
 Before each review Bitreview reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. The worker logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
 
+## Repository tools
+
+Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent mounts that volume read-only and never sees GitHub credentials.
+
+The model can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
+
+- Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
+- Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
+- By default a tool set allows 40 calls and 120,000 bytes of output, then answers that the budget is exhausted. Snapshots are capped at 20,000 files and 300 MB, and the worker keeps the 30 most recent per repository.
+- If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
+
 ## Run with Docker Compose
 
 1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=true&pull_requests=write&contents=read&public=false). Activate webhooks with your public URL ending in `/webhook` and a random secret. Subscribe to Pull request, Issue comment and Pull request review comment events. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on any accounts and repositories you want reviewed. Suspended installations are skipped.
@@ -60,6 +71,7 @@ WEBHOOK_SECRET=the-secret-from-step-1
 OPENAI_API_KEY=replace-me
 REVIEW_MODEL=openai:gpt-5.4-mini
 PUBLISH=false
+REPO_TOOLS=false
 ```
 
 4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. The worker listens on 127.0.0.1:8080. Put a TLS reverse proxy or tunnel in front of it so GitHub can reach `/webhook`. Run one worker and preserve the state volume. Use Redeliver in the app's Advanced settings to replay a missed event.
