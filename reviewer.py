@@ -122,7 +122,6 @@ async def review(model, pr, files):
                 isinstance(fix, str)
                 and len(fix) <= 2000
                 and "```" not in fix
-                and not re.search(r"@|://|www\.|[<>]|\]\(", fix, re.IGNORECASE)
             ):
                 body += f"\n\n```suggestion\n{fix}\n```"
                 if start is not None:

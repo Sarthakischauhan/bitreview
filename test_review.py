@@ -77,6 +77,10 @@ class Tests(unittest.TestCase):
             self.suggest(dict(ranged, suggestion="a\nb")),
             [dict(ranged, start_side="RIGHT", side="RIGHT", body=fence.format("a\nb"))],
         )
+        self.assertEqual(
+            self.suggest(dict(finding, suggestion="@cache")),
+            [dict(finding, side="RIGHT", body=fence.format("@cache"))],
+        )
         plain = [dict(finding, side="RIGHT", body=body)]
         self.assertEqual(self.suggest(dict(finding, suggestion="```\nx")), plain)
         self.assertEqual(
