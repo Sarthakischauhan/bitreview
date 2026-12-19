@@ -11,7 +11,7 @@ from pathlib import Path
 
 from core_harness import Tool
 
-SNAPSHOT_ROOT = os.getenv("SNAPSHOT_ROOT", "/snapshots")
+SNAPSHOT_ROOT = None
 MAX_FILE = 1_000_000
 MAX_FILES = 20_000
 PER_CALL = 32_000
@@ -43,7 +43,7 @@ def resolve(ref):
     parts = ref.split("/")
     if any(p in ("", ".", "..") for p in parts):
         return None
-    path = Path(SNAPSHOT_ROOT)
+    path = Path(SNAPSHOT_ROOT or os.getenv("SNAPSHOT_ROOT", "/snapshots"))
     for part in parts:
         path = path / part
         if path.is_symlink():

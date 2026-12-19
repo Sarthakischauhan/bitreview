@@ -20,7 +20,7 @@ from snapshot import prepare
 
 
 async def review(pr, files):
-    async with httpx.AsyncClient(timeout=260) as client:
+    async with httpx.AsyncClient(timeout=400) as client:
         response = await client.post(
             "http://agent:8000/review",
             json={
