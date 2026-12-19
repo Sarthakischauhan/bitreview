@@ -10,6 +10,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 import agent
+import chat
 import worker
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -228,7 +229,7 @@ class Tests(unittest.TestCase):
             self.assertNotIn("incremental", posts[0][1]["body"])
 
     def test_repeated_inline(self):
-        mine = dict(finding, user={"login": "app[bot]"})
+        mine = dict(finding, id=7, user={"login": "app[bot]"})
         posts = self.bot(self.state(), inline=[mine])
         self.assertEqual(posts[0][1]["comments"], [])
         posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
@@ -283,6 +284,82 @@ class Tests(unittest.TestCase):
     def test_installation_error(self):
         self.assertEqual(self.sweep(broken=("t1",)), ["t3"])
 
+
+class ChatTests(unittest.TestCase):
+    def thread(self, *replies, root=1):
+        bot = dict(id=root, body="Bug", path="a.py", diff_hunk="@@ x", user={"login": "app[bot]"})
+        return [bot] + [
+            dict(id=root + i, in_reply_to_id=root, body=b, author_association=a, user=u)
+            for i, (u, a, b) in enumerate(replies, 1)
+        ]
+
+    def run_chat(self, comments, publish=True, answers=({"answer": "It returns None."},)):
+        posts = []
+
+        def handle(req):
+            posts.append(req)
+            return httpx.Response(201, json={})
+
+        db = sqlite3.connect(":memory:")
+        with (
+            httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
+            patch.dict(os.environ, BOT_LOGIN="app[bot]"),
+            patch("chat.ask", side_effect=[*answers] * 2) as self.ask,
+        ):
+            for _ in range(2):
+                asyncio.run(chat.answer(api, db, "/r/pulls/1", pr, publish, comments))
+        self.answered = [r[0] for r in db.execute("select id from answered")]
+        db.close()
+        return posts
+
+    def test_trusted_reply(self):
+        posts = self.run_chat(self.thread(({"login": "dev"}, "MEMBER", "Why?")))
+        self.assertEqual([p.url.path for p in posts], ["/r/pulls/1/comments/1/replies"])
+        self.assertEqual(json.loads(posts[0].content), {"body": "It returns None."})
+        sent = self.ask.call_args.args[0]
+        self.assertEqual((sent["question"], sent["diff_hunk"]), ("Why?", "@@ x"))
+        self.assertEqual([m["role"] for m in sent["thread"]], ["reviewer", "user"])
+        self.assertEqual(self.ask.call_count, 1)
+
+    def test_ignored(self):
+        dev, bot = {"login": "dev"}, {"login": "app[bot]"}
+        for replies in [
+            [({"login": "x"}, "NONE", "Why?")],
+            [(dev, "OWNER", "Why?"), (bot, "NONE", "Because.")],
+            [(dev, "OWNER", "False positive.")],
+            [({"login": "ci[bot]", "type": "Bot"}, "MEMBER", "Why?")],
+        ]:
+            with self.subTest(replies=replies):
+                self.assertEqual(self.run_chat(self.thread(*replies)), [])
+                self.assertEqual(self.ask.call_count, 0)
+
+    def test_dry_run(self):
+        posts = self.run_chat(self.thread(({"login": "d"}, "OWNER", "Why?")), False)
+        self.assertEqual((posts, self.answered, self.ask.call_count), ([], [2], 1))
+
+    def test_unsafe_answer(self):
+        posts = self.run_chat(
+            self.thread(({"login": "d"}, "OWNER", "Why?")),
+            answers=({"answer": "See https://x"},),
+        )
+        self.assertEqual(json.loads(posts[0].content)["body"], chat.FALLBACK)
+
+    def test_limit_and_errors(self):
+        reply = ({"login": "d"}, "OWNER", "Why?")
+        comments = [c for r in (1, 10, 20, 30) for c in self.thread(reply, root=r)]
+        answers = (httpx.ConnectError("down"), {"answer": "A"}, {"answer": "B"})
+        posts = self.run_chat(comments, answers=answers)
+        self.assertEqual(self.answered, [11, 21, 31])
+        self.assertEqual(len(posts), 3)
+
+    def test_agent_answer(self):
+        with patch("reviewer.run", return_value="  It was wrong.  ") as run:
+            result = TestClient(agent.app).post(
+                "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
+            )
+        self.assertEqual(result.json(), {"answer": "It was wrong."})
+        self.assertEqual(len(run.call_args.args[2]["thread"]), 8)
+        self.assertNotIn("findings", run.call_args.args[1])
 
 
 def encode(content):

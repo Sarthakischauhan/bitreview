@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import jwt
 
+import chat
 from learning import learn
 from policy import (
     GUIDANCE,
@@ -221,6 +222,12 @@ async def scan(api, db):
                     )
                 except Exception as error:
                     print(path, type(error).__name__, flush=True)
+                try:
+                    comments = pages(api, path + "/comments")
+                    publish = os.getenv("PUBLISH") == "true"
+                    await chat.answer(api, db, path, pr, publish, comments)
+                except Exception as error:
+                    print(path, "chat", type(error).__name__, flush=True)
         except httpx.HTTPError as error:
             print(root, type(error).__name__, flush=True)
 

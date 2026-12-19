@@ -8,6 +8,6 @@ USER 10001
 CMD ["uvicorn","agent:app","--host","0.0.0.0","--no-access-log"]
 FROM base AS worker
 RUN pip install --no-cache-dir 'PyJWT[crypto]==2.13.0' && mkdir /state && chown 10001 /state
-COPY learning.py policy.py worker.py ./
+COPY chat.py learning.py policy.py worker.py ./
 USER 10001
 CMD ["python","worker.py"]

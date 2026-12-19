@@ -15,6 +15,8 @@ Open a PR or push a commit. Bitreview scans every repository of every app instal
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Bitreview does not repeat an identical inline comment on the same line.
 
+**Ask questions** — Reply to any Bitreview review comment to ask about it. On the next scan the reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per scan. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
+
 Configure each repository with an optional `.bitreview.json` on its base branch.
 
 ```json
