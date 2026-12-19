@@ -1,0 +1,13 @@
+FROM python:3.12-slim AS base
+WORKDIR /app
+RUN pip install --no-cache-dir httpx==0.28.1
+FROM base AS agent
+RUN pip install --no-cache-dir symphony-harness==0.0.17 symphony-core==0.0.13 fastapi==0.141.1 uvicorn==0.52.1
+COPY agent.py reviewer.py ./
+USER 10001
+CMD ["uvicorn","agent:app","--host","0.0.0.0","--no-access-log"]
+FROM base AS worker
+RUN pip install --no-cache-dir 'PyJWT[crypto]==2.13.0' && mkdir /state && chown 10001 /state
+COPY policy.py worker.py ./
+USER 10001
+CMD ["python","worker.py"]
