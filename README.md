@@ -2,6 +2,8 @@
 
 Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places up to five severity-ranked comments on added lines. It never approves, requests changes, merges or executes PR code.
 
+See the [review roadmap](PLAN.md) for planned features, evaluation criteria and the next two pull requests.
+
 ## Use it
 
 Open a PR or push a commit. Bitreview scans one installation every three minutes after the previous scan finishes. It includes existing open PRs by every author and waits for drafts to become ready. For a fresh review of the same commit, post a new top-level PR comment containing only `/bitreview`. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Multiple requests between scans coalesce.
