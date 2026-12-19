@@ -417,7 +417,9 @@ async def review(model, pr, files):
         except Exception as error:
             print("investigation unavailable", type(error).__name__, flush=True)
     report = await diff_review(model, pr, data, anchors)
-    report["coverage"] = {"mode": "diff", "warning": NO_CONTEXT}
+    report["coverage"] = {"mode": "diff"}
+    if pr.get("snapshot"):
+        report["coverage"]["warning"] = NO_CONTEXT
     return report
 
 

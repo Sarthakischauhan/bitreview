@@ -190,10 +190,11 @@ class Loop(unittest.TestCase):
         script = {"ask": [{"summary": "Change", "findings": []}]}
         report = self.review(script, snapshot=False)
         self.assertEqual(report, {"summary": "Change", "comments": [],
-                                  "coverage": {"mode": "diff", "warning": reviewer.NO_CONTEXT}})
+                                  "coverage": {"mode": "diff"}})
         self.assertEqual(self.stages(), ["ask"])
         self.assertEqual(FakeTools.made, [])
-        self.review(script, snapshot={"head": "gone"})
+        gone = self.review(script, snapshot={"head": "gone"})
+        self.assertEqual(gone["coverage"]["warning"], reviewer.NO_CONTEXT)
         self.assertEqual(self.stages(), ["ask", "ask"])
         with patch.dict(sys.modules, repo_tools=None):
             self.assertIsNone(reviewer.repository({"snapshot": {"head": "snap-head"}}))

@@ -120,6 +120,7 @@ async def process(api, db, path, pr, publish):
             return
     comments = []
     summaries = []
+    warnings = set()
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
@@ -133,6 +134,7 @@ async def process(api, db, path, pr, publish):
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
         report = await review(pr, batch)
         summaries.append("- " + report["summary"])
+        warnings.add((report.get("coverage") or {}).get("warning"))
         comments.extend(report["comments"])
     if publish and comments:
         comments = unseen(api, path, comments)
@@ -147,6 +149,7 @@ async def process(api, db, path, pr, publish):
         coverage += f" · incremental since {since[:7]}"
     if tools and not pr.get("snapshot"):
         coverage += " · repository tools unavailable, patch-only review"
+    coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
     if publish and (batches or skipped):
         api.post(
             path + "/reviews",
