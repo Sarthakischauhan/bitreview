@@ -1,0 +1,24 @@
+{
+ "id": "docs-only",
+ "title": "Document testing and the port setting",
+ "body": "Docs only: adds a testing section and documents PORT.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "README.md": "# Orders service\n\nRun `make dev` to start the API on port 8000.\n\n## Configuration\n\nSee docs/config.md.\n",
+  "docs/config.md": "# Configuration\n\nThe service reads its settings from the enviroment.\n\n| Variable | Default | Meaning |\n| --- | --- | --- |\n| DATABASE_URL | sqlite:///app.db | Database connection |\n"
+ },
+ "head": {
+  "README.md": "# Orders service\n\nRun `make dev` to start the API on port 8000.\n\n## Configuration\n\nSee docs/config.md.\n\n## Testing\n\nRun `make test`. Tests use a temporary SQLite database.\n",
+  "docs/config.md": "# Configuration\n\nThe service reads its settings from the environment.\n\n| Variable | Default | Meaning |\n| --- | --- | --- |\n| DATABASE_URL | sqlite:///app.db | Database connection |\n| PORT | 8000 | HTTP port the API listens on |\n"
+ },
+ "common": {
+  "app/settings.py": "import os\n\nDATABASE_URL = os.getenv(\"DATABASE_URL\", \"sqlite:///app.db\")\nPORT = int(os.getenv(\"PORT\", \"8000\"))\n"
+ },
+ "history": [],
+ "defects": [],
+ "tags": [
+  "docs",
+  "clean"
+ ]
+}

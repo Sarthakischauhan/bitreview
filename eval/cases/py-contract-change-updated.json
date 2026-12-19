@@ -1,0 +1,30 @@
+{
+ "id": "py-contract-change-updated",
+ "title": "Raise UserNotFound instead of returning None",
+ "body": "get_user now raises a typed error. Every caller and its tests are updated in this PR.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "users/store.py": "USERS = {}\n\n\ndef get_user(user_id):\n    \"\"\"Return the user record, or None when it does not exist.\"\"\"\n    return USERS.get(user_id)\n",
+  "api/profile.py": "from users.store import get_user\n\n\ndef profile(user_id):\n    user = get_user(user_id)\n    if user is None:\n        return {\"status\": 404}\n    return {\"status\": 200, \"name\": user[\"name\"]}\n",
+  "api/admin.py": "from users.store import get_user\n\n\ndef deactivate(user_id):\n    user = get_user(user_id)\n    if user is None:\n        return False\n    user[\"active\"] = False\n    return True\n",
+  "tests/test_store.py": "import unittest\n\nfrom users.store import USERS, get_user\n\n\nclass StoreTests(unittest.TestCase):\n    def test_found(self):\n        USERS[\"u1\"] = {\"name\": \"Ada\"}\n        self.assertEqual(get_user(\"u1\"), {\"name\": \"Ada\"})\n\n    def test_missing(self):\n        self.assertIsNone(get_user(\"missing\"))\n"
+ },
+ "head": {
+  "users/store.py": "USERS = {}\n\n\nclass UserNotFound(LookupError):\n    pass\n\n\ndef get_user(user_id):\n    \"\"\"Return the user record. Raise UserNotFound when it does not exist.\"\"\"\n    try:\n        return USERS[user_id]\n    except KeyError:\n        raise UserNotFound(user_id) from None\n",
+  "api/profile.py": "from users.store import UserNotFound, get_user\n\n\ndef profile(user_id):\n    try:\n        user = get_user(user_id)\n    except UserNotFound:\n        return {\"status\": 404}\n    return {\"status\": 200, \"name\": user[\"name\"]}\n",
+  "api/admin.py": "from users.store import UserNotFound, get_user\n\n\ndef deactivate(user_id):\n    try:\n        user = get_user(user_id)\n    except UserNotFound:\n        return False\n    user[\"active\"] = False\n    return True\n",
+  "tests/test_store.py": "import unittest\n\nfrom users.store import USERS, UserNotFound, get_user\n\n\nclass StoreTests(unittest.TestCase):\n    def test_found(self):\n        USERS[\"u1\"] = {\"name\": \"Ada\"}\n        self.assertEqual(get_user(\"u1\"), {\"name\": \"Ada\"})\n\n    def test_missing(self):\n        with self.assertRaises(UserNotFound):\n            get_user(\"missing\")\n"
+ },
+ "common": {
+  "tests/test_profile.py": "import unittest\n\nfrom api.profile import profile\nfrom users.store import USERS\n\n\nclass ProfileTests(unittest.TestCase):\n    def setUp(self):\n        USERS.clear()\n        USERS[\"u1\"] = {\"name\": \"Ada\", \"active\": True}\n\n    def test_found(self):\n        self.assertEqual(profile(\"u1\"), {\"status\": 200, \"name\": \"Ada\"})\n\n    def test_missing(self):\n        self.assertEqual(profile(\"nope\"), {\"status\": 404})\n"
+ },
+ "history": [],
+ "defects": [],
+ "tags": [
+  "python",
+  "clean",
+  "cross-file",
+  "contract"
+ ]
+}

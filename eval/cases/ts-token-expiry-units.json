@@ -1,0 +1,30 @@
+{
+ "id": "ts-token-expiry-units",
+ "title": "Tolerate clock skew when checking token expiry",
+ "body": "Treat tokens as expired 30 seconds early to absorb clock skew between services.",
+ "source": "handmade",
+ "split": "heldout",
+ "base": {
+  "src/auth/session.ts": "export interface Claims {\n  sub: string;\n  exp: number; // seconds since the epoch, as issued by the identity provider\n}\n\nexport function isExpired(claims: Claims, now: number = Date.now()): boolean {\n  return claims.exp * 1000 <= now;\n}\n"
+ },
+ "head": {
+  "src/auth/session.ts": "export interface Claims {\n  sub: string;\n  exp: number; // seconds since the epoch, as issued by the identity provider\n}\n\nconst CLOCK_SKEW_MS = 30_000;\n\nexport function isExpired(claims: Claims, now: number = Date.now()): boolean {\n  return claims.exp <= now + CLOCK_SKEW_MS;\n}\n"
+ },
+ "common": {},
+ "history": [],
+ "defects": [
+  {
+   "id": "seconds-vs-ms",
+   "path": "src/auth/session.ts",
+   "root_cause": "exp in seconds is compared with a millisecond timestamp",
+   "description": "Every token is reported expired because exp (about 1.7e9) is always below Date.now() (about 1.7e12); the * 1000 conversion was dropped.",
+   "lines": [
+    9
+   ]
+  }
+ ],
+ "tags": [
+  "typescript",
+  "units"
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "id": "ts-missing-await",
+ "title": "Add order refunds",
+ "body": "Adds refundOrder, which marks a delivered order refunded and publishes order.refunded for the payments service.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "src/orders/service.ts": "import { Order, OrderRepo } from \"./types\";\n\nexport async function cancelOrder(repo: OrderRepo, id: string): Promise<Order> {\n  const order = await repo.find(id);\n  if (order.status === \"shipped\") {\n    throw new Error(\"cannot cancel a shipped order\");\n  }\n  order.status = \"cancelled\";\n  await repo.save(order);\n  return order;\n}\n"
+ },
+ "head": {
+  "src/orders/service.ts": "import { EventBus, Order, OrderRepo } from \"./types\";\n\nexport async function cancelOrder(repo: OrderRepo, id: string): Promise<Order> {\n  const order = await repo.find(id);\n  if (order.status === \"shipped\") {\n    throw new Error(\"cannot cancel a shipped order\");\n  }\n  order.status = \"cancelled\";\n  await repo.save(order);\n  return order;\n}\nexport async function refundOrder(repo: OrderRepo, events: EventBus, id: string): Promise<Order> {\n  const order = await repo.find(id);\n  if (order.status !== \"delivered\") {\n    throw new Error(\"only delivered orders can be refunded\");\n  }\n  order.status = \"refunded\";\n  repo.save(order);\n  events.publish(\"order.refunded\", { id: order.id, amount: order.total });\n  return order;\n}\n"
+ },
+ "common": {
+  "src/orders/types.ts": "export interface Order {\n  id: string;\n  status: \"open\" | \"shipped\" | \"delivered\" | \"cancelled\" | \"refunded\";\n  total: number;\n}\n\nexport interface OrderRepo {\n  find(id: string): Promise<Order>;\n  save(order: Order): Promise<void>;\n}\n\nexport interface EventBus {\n  publish(topic: string, payload: object): void;\n}\n"
+ },
+ "history": [],
+ "defects": [
+  {
+   "id": "unawaited-save",
+   "path": "src/orders/service.ts",
+   "root_cause": "repo.save is not awaited before publishing order.refunded",
+   "description": "The refund event fires and the call resolves before the order is stored; a failed save becomes an unhandled rejection while payments still refunds.",
+   "lines": [
+    18
+   ]
+  }
+ ],
+ "tags": [
+  "typescript",
+  "async"
+ ]
+}

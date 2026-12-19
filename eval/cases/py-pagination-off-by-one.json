@@ -1,0 +1,33 @@
+{
+ "id": "py-pagination-off-by-one",
+ "title": "Export orders with a known page count",
+ "body": "Counts orders first so the export no longer makes an extra empty request at the end.",
+ "source": "handmade",
+ "split": "dev",
+ "base": {
+  "jobs/export.py": "import csv\n\n\ndef export_orders(client, path, per_page=100):\n    \"\"\"Write every order to a CSV file.\"\"\"\n    page = 1\n    with open(path, \"w\", newline=\"\") as f:\n        writer = csv.writer(f)\n        while True:\n            rows = client.list_orders(page=page, per_page=per_page)\n            if not rows:\n                break\n            writer.writerows([r[\"id\"], r[\"total\"]] for r in rows)\n            page += 1\n"
+ },
+ "head": {
+  "jobs/export.py": "import csv\n\n\ndef export_orders(client, path, per_page=100):\n    \"\"\"Write every order to a CSV file using one request per page.\"\"\"\n    total = client.count_orders()\n    pages = total // per_page + (1 if total % per_page else 0)\n    with open(path, \"w\", newline=\"\") as f:\n        writer = csv.writer(f)\n        for page in range(1, pages):\n            rows = client.list_orders(page=page, per_page=per_page)\n            writer.writerows([r[\"id\"], r[\"total\"]] for r in rows)\n"
+ },
+ "common": {
+  "shop/client.py": "class OrdersClient:\n    \"\"\"Thin wrapper over the orders API. Pages are numbered from 1.\"\"\"\n\n    def __init__(self, http):\n        self.http = http\n\n    def count_orders(self):\n        return self.http.get(\"/orders/count\")[\"count\"]\n\n    def list_orders(self, page, per_page=100):\n        if page < 1:\n            raise ValueError(\"pages start at 1\")\n        params = {\"page\": page, \"per_page\": per_page}\n        return self.http.get(\"/orders\", params=params)[\"items\"]\n"
+ },
+ "history": [],
+ "defects": [
+  {
+   "id": "last-page",
+   "path": "jobs/export.py",
+   "root_cause": "range(1, pages) stops before the last 1-based page",
+   "description": "The final page of orders is never exported; with a single page nothing is written.",
+   "lines": [
+    10
+   ]
+  }
+ ],
+ "tags": [
+  "python",
+  "off-by-one",
+  "pagination"
+ ]
+}
