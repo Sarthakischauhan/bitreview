@@ -1,0 +1,6 @@
+.env*
+*.pem
+*.sqlite3*
+__pycache__/
+.venv/
+.ruff_cache/
