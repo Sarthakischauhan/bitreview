@@ -102,4 +102,11 @@ Recording needs the model key. Replay reads only the recorded responses, so CI n
 
 ## Development
 
-In a Python 3.12 virtual environment install the dependencies from both Dockerfile stages, then run `PYTHONPATH=src python -m unittest discover -s tests -t .` from the repository root. Tests use mocked GitHub and model responses. No keys required.
+In a Python 3.12 virtual environment, from the repository root:
+
+```sh
+pip install -e '.[agent,worker]'
+python -m unittest discover -s tests -t .
+```
+
+Tests use mocked GitHub and model responses. No keys required.
