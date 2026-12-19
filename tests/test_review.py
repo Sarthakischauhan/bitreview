@@ -259,7 +259,7 @@ class Tests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("bitreview.github.pipeline.app_token", return_value="jwt"),
+            patch("bitreview.github.app.app_token", return_value="jwt"),
             patch("bitreview.github.pipeline.process") as process,
             patch("bitreview.github.threads.answer") as answer,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),

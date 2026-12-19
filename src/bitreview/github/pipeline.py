@@ -1,9 +1,8 @@
+"""Review a pull request: read policy and feedback, call the agent over HTTP and post one review."""
+
 import os
-import time
-from pathlib import Path
 
 import httpx
-import jwt
 
 from bitreview.config import (
     GUIDANCE,
@@ -15,6 +14,7 @@ from bitreview.config import (
     settings,
 )
 from bitreview.github import threads
+from bitreview.github.app import allowed, installation_client, pages
 from bitreview.github.feedback import learn
 from bitreview.github.snapshot import prepare
 
@@ -37,44 +37,6 @@ async def review(pr, files):
             },
         )
         return response.raise_for_status().json()
-
-
-def app_token():
-    now = int(time.time())
-    key = Path("/run/app.pem").read_text()
-    return jwt.encode(
-        dict(iat=now - 60, exp=now + 540, iss=os.environ["APP_ID"]),
-        key,
-        algorithm="RS256",
-    )
-
-
-def client(token, transport=None):
-    return httpx.Client(
-        base_url="https://api.github.com",
-        headers={"Authorization": "Bearer " + token},
-        timeout=30,
-        transport=transport,
-    )
-
-
-def allowed(installation):
-    ids = os.getenv("INSTALLATION_ID", "").split(",")
-    allow = {int(i) for i in ids if i.strip()}
-    return not allow or installation in allow
-
-
-def pages(api, path, field=None):
-    page = 1
-    while True:
-        response = api.get(
-            path, params=dict(per_page=100, page=page)
-        ).raise_for_status()
-        data = response.json()
-        yield from data[field] if field else data
-        if "next" not in response.links:
-            break
-        page += 1
 
 
 async def process(api, db, path, pr, publish):
@@ -213,13 +175,6 @@ def unseen(api, path, comments):
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }
     return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
-
-
-def installation_client(installation, transport=None):
-    with client(app_token(), transport) as app:
-        response = app.post(f"/app/installations/{installation}/access_tokens")
-        token = response.raise_for_status().json()["token"]
-    return client(token, transport)
 
 
 async def handle(db, job, transport=None):

@@ -9,7 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from bitreview.agent import prompts, service
-from bitreview.github import pipeline
+from bitreview.github import app, pipeline
 from bitreview.github.feedback import learn
 
 BOT = {"login": "app[bot]"}
@@ -65,7 +65,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", pipeline.pages)
+            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,
