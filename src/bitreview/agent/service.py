@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI, HTTPException
 
-from reviewer import answer, review
+from bitreview.agent.review import answer, review
 
 app = FastAPI()
 

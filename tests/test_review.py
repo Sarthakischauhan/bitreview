@@ -11,10 +11,8 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-import agent
-import chat
-import webhook
-import worker
+from bitreview.agent import service
+from bitreview.github import pipeline, threads, webhook
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return"}
@@ -30,13 +28,13 @@ pr = {
 class Tests(unittest.TestCase):
     def test_agent(self):
         with patch(
-            "reviewer.ask",
+            "bitreview.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": [finding, finding, dict(finding, line=4)]},
             ],
         ):
-            result = TestClient(agent.app).post("/review", json=dict(pr, files=files))
+            result = TestClient(service.app).post("/review", json=dict(pr, files=files))
             self.assertEqual(
                 result.json()["comments"],
                 [dict(finding, side="RIGHT", body="**Medium** · Invalid return")],
@@ -44,14 +42,14 @@ class Tests(unittest.TestCase):
 
     def test_refuted(self):
         with patch(
-            "reviewer.ask",
+            "bitreview.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": []},
             ],
         ):
             self.assertEqual(
-                TestClient(agent.app)
+                TestClient(service.app)
                 .post("/review", json=dict(pr, files=files))
                 .json()["comments"],
                 [],
@@ -60,11 +58,11 @@ class Tests(unittest.TestCase):
     def suggest(self, *found):
         diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
         with patch(
-            "reviewer.ask",
+            "bitreview.agent.review.ask",
             side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
         ):
             return (
-                TestClient(agent.app)
+                TestClient(service.app)
                 .post("/review", json=dict(pr, files=diff))
                 .json()["comments"]
             )
@@ -95,13 +93,13 @@ class Tests(unittest.TestCase):
         high = dict(finding, line=4, severity="high")
         changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
         with patch(
-            "reviewer.ask",
+            "bitreview.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding, high]},
                 {"findings": [finding, high]},
             ],
         ):
-            result = TestClient(agent.app).post(
+            result = TestClient(service.app).post(
                 "/review", json=dict(pr, files=changed, min_severity="high")
             )
         self.assertEqual([c["line"] for c in result.json()["comments"]], [4])
@@ -142,12 +140,12 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "worker.review",
+                "bitreview.github.pipeline.review",
                 return_value={"summary": "Change", "comments": [finding] * found},
             ) as self.review,
         ):
             for _ in range(2):
-                asyncio.run(worker.process(api, db, "/pulls/1", pr, publish))
+                asyncio.run(pipeline.process(api, db, "/pulls/1", pr, publish))
         db.close()
         return posts
 
@@ -190,12 +188,12 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "worker.review",
+                "bitreview.github.pipeline.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
             current = dict(pr, head={"sha": head})
-            asyncio.run(worker.process(api, db, "/pulls/1", current, True))
+            asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
         self.compared = compared
         return posts
 
@@ -261,12 +259,12 @@ class Tests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("worker.app_token", return_value="jwt"),
-            patch("worker.process") as process,
-            patch("chat.answer") as answer,
+            patch("bitreview.github.pipeline.app_token", return_value="jwt"),
+            patch("bitreview.github.pipeline.process") as process,
+            patch("bitreview.github.threads.answer") as answer,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
-            asyncio.run(worker.handle(None, job, httpx.MockTransport(respond)))
+            asyncio.run(pipeline.handle(None, job, httpx.MockTransport(respond)))
         return seen, process, answer
 
     def test_handle_review(self):
@@ -310,10 +308,10 @@ class ChatTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("chat.ask", side_effect=[*answers] * 2) as self.ask,
+            patch("bitreview.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
-                asyncio.run(chat.answer(api, db, "/r/pulls/1", pr, publish, comments))
+                asyncio.run(threads.answer(api, db, "/r/pulls/1", pr, publish, comments))
         self.answered = [r[0] for r in db.execute("select id from answered")]
         db.close()
         return posts
@@ -348,7 +346,7 @@ class ChatTests(unittest.TestCase):
             self.thread(({"login": "d"}, "OWNER", "Why?")),
             answers=({"answer": "See https://x"},),
         )
-        self.assertEqual(json.loads(posts[0].content)["body"], chat.FALLBACK)
+        self.assertEqual(json.loads(posts[0].content)["body"], threads.FALLBACK)
 
     def test_limit_and_errors(self):
         reply = ({"login": "d"}, "OWNER", "Why?")
@@ -359,8 +357,8 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
 
     def test_agent_answer(self):
-        with patch("reviewer.run", return_value="  It was wrong.  ") as run:
-            result = TestClient(agent.app).post(
+        with patch("bitreview.agent.review.run", return_value="  It was wrong.  ") as run:
+            result = TestClient(service.app).post(
                 "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
             )
         self.assertEqual(result.json(), {"answer": "It was wrong."})
@@ -378,7 +376,7 @@ def encode(content):
 
 
 def load(config):
-    from policy import settings
+    from bitreview.config import settings
 
     content = json.dumps(config).encode()
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=encode(content)))
@@ -416,7 +414,7 @@ class PolicyTests(unittest.TestCase):
                 load(bad)
 
     def test_path_rules(self):
-        from policy import batch_rules
+        from bitreview.config import batch_rules
 
         config = {
             "rules": ["Base."],
@@ -435,7 +433,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(batch_rules({}, batch("a")), [])
 
     def test_guidance(self):
-        from policy import guidance
+        from bitreview.config import guidance
 
         requested = []
 
@@ -468,7 +466,7 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_commands(self):
-        from policy import commands
+        from bitreview.config import commands
 
         said = lambda *bodies, who="OWNER": [
             dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
@@ -490,7 +488,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(commands(said("/bitreview x", "/bitreviewx"))[0], 0)
 
     def test_exclusions_and_budget(self):
-        from policy import select
+        from bitreview.config import select
 
         batch, skipped, excluded = select(
             [
@@ -505,7 +503,7 @@ class PolicyTests(unittest.TestCase):
     def test_config_and_context(self):
         import base64
 
-        from policy import base_context, settings
+        from bitreview.config import base_context, settings
 
         def handle(req):
             self.assertEqual(req.url.params["ref"], "base")
@@ -534,7 +532,7 @@ class PolicyTests(unittest.TestCase):
             )
 
     def test_anchor(self):
-        from reviewer import changes
+        from bitreview.agent.review import changes
 
         _, anchors = changes(
             [
@@ -556,7 +554,7 @@ class WebhookTests(unittest.TestCase):
         headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
         with (
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("webhook.enqueue") as enqueue,
+            patch("bitreview.github.webhook.enqueue") as enqueue,
         ):
             response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]

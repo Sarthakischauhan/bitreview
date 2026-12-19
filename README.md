@@ -92,14 +92,14 @@ REPO_TOOLS=false
 `eval/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [eval/README.md](eval/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
 
 ```sh
-python eval/replay.py --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
-python eval/replay.py --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
-python eval/replay.py --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
-python eval/compare.py eval/results/diff.json eval/results/tools.json
+python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
+python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
+python -m bitreview.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
+python -m bitreview.eval.compare eval/results/diff.json eval/results/tools.json
 ```
 
 Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
 
 ## Development
 
-In a Python 3.12 virtual environment install the dependencies from both Dockerfile stages, then run `python -m unittest -v`. Tests use mocked GitHub and model responses. No keys required.
+In a Python 3.12 virtual environment install the dependencies from both Dockerfile stages, then run `PYTHONPATH=src python -m unittest discover -s tests -t .` from the repository root. Tests use mocked GitHub and model responses. No keys required.

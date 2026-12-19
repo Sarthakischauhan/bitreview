@@ -5,9 +5,7 @@ from pathlib import Path
 import httpx
 import jwt
 
-import chat
-from learning import learn
-from policy import (
+from bitreview.config import (
     GUIDANCE,
     base_context,
     batch_rules,
@@ -16,7 +14,9 @@ from policy import (
     select,
     settings,
 )
-from snapshot import prepare
+from bitreview.github import threads
+from bitreview.github.feedback import learn
+from bitreview.github.snapshot import prepare
 
 
 async def review(pr, files):
@@ -233,4 +233,4 @@ async def handle(db, job, transport=None):
         if kind == "review":
             await process(api, db, path, pr, publish)
         else:
-            await chat.answer(api, db, path, pr, publish, pages(api, path + "/comments"))
+            await threads.answer(api, db, path, pr, publish, pages(api, path + "/comments"))

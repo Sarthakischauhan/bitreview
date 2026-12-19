@@ -106,7 +106,7 @@ def changes(files):
 
 
 async def session(model, system, data, tools=(), limits=None, stage="ask"):
-    from cassette import complete
+    from bitreview.agent.session import complete
 
     return await complete(model, system, data, tools, limits, stage)
 
@@ -196,7 +196,7 @@ def repository(pr):
     if not isinstance(snapshot, dict):
         return None
     try:
-        from repo_tools import RepoTools, resolve
+        from bitreview.tools.repository import RepoTools, resolve
 
         head = resolve(snapshot.get("head"))
         base, history = (

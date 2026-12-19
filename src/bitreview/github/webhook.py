@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
-import worker
+from bitreview.github import pipeline
 
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
@@ -69,7 +69,7 @@ def consume():
         with lock:
             queued.discard(job)
         try:
-            asyncio.run(worker.handle(db, job))
+            asyncio.run(pipeline.handle(db, job))
         except Exception as error:
             print(job[1], job[2], job[3], type(error).__name__, flush=True)
 

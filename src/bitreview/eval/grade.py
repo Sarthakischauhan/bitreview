@@ -5,6 +5,8 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
+from bitreview.eval import ROOT
+
 WINDOW = 2
 VERDICTS = ("correct", "incorrect")
 
@@ -134,7 +136,7 @@ def grid(groups, label="dataset"):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Regrade a replay report with current adjudications.")
     parser.add_argument("report")
-    parser.add_argument("--adjudications", default=str(Path(__file__).with_name("adjudications.json")))
+    parser.add_argument("--adjudications", default=str(ROOT / "eval" / "adjudications.json"))
     parser.add_argument("--write", action="store_true", help="save the regraded report")
     args = parser.parse_args(argv)
     report = regrade(json.loads(Path(args.report).read_text()), adjudications(args.adjudications))

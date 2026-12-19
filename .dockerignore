@@ -1,12 +1,7 @@
 *
 !Dockerfile
-!agent.py
-!cassette.py
-!chat.py
-!worker.py
-!webhook.py
-!reviewer.py
-!policy.py
-!learning.py
-!repo_tools.py
-!snapshot.py
+!src
+!src/bitreview
+!src/bitreview/**
+**/__pycache__
+**/*.pyc

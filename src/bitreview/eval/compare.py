@@ -1,14 +1,9 @@
 """Compare two replay reports case by case and in aggregate."""
 import argparse
 import json
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from eval import grade  # noqa: E402
+from bitreview.eval import ROOT, grade
 
 NOISE = ("incorrect", "unadjudicated")
 

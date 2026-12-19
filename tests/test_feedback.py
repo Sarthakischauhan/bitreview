@@ -8,10 +8,10 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-import agent
-import reviewer
-import worker
-from learning import learn
+from bitreview.agent import service
+from bitreview.agent import review as reviewer
+from bitreview.github import pipeline
+from bitreview.github.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -66,7 +66,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", worker.pages)
+            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", pipeline.pages)
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,
@@ -87,8 +87,8 @@ class LearningTests(unittest.TestCase):
             return httpx.Response(200, json={"summary": "Change", "comments": []})
 
         mock = lambda **kw: real(transport=httpx.MockTransport(agent_call), **kw)
-        with github(broken, posts) as api, patch("worker.httpx.AsyncClient", mock):
-            asyncio.run(worker.process(api, self.db, "/repos/o/r/pulls/1", pr, True))
+        with github(broken, posts) as api, patch("bitreview.github.pipeline.httpx.AsyncClient", mock):
+            asyncio.run(pipeline.process(api, self.db, "/repos/o/r/pulls/1", pr, True))
         return posts, sent
 
     def test_rejected_reach_agent(self):
@@ -102,7 +102,7 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
 
     def test_reviewer_passes_rejected_feedback(self):
-        with patch("reviewer.ask", return_value={"summary": "Change", "findings": []}) as ask:
-            TestClient(agent.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
+        with patch("bitreview.agent.review.ask", return_value={"summary": "Change", "findings": []}) as ask:
+            TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
         self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", reviewer.POLICY)

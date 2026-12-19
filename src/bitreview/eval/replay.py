@@ -1,6 +1,6 @@
 """Replay labeled pull requests through the reviewer and score its findings.
 
-python eval/replay.py --cases eval/cases --mode diff --cassettes eval/cassettes/diff \
+python -m bitreview.eval.replay --cases eval/cases --mode diff --cassettes eval/cassettes/diff \
     --cassette-mode replay --out eval/results/diff.json
 """
 import argparse
@@ -11,7 +11,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import time
 from base64 import b64encode
@@ -19,18 +18,14 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import cassette  # noqa: E402
-import policy  # noqa: E402
-import reviewer  # noqa: E402
-from eval import grade  # noqa: E402
+from bitreview.agent import review as reviewer
+from bitreview.agent import session
+from bitreview.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
+from bitreview.eval import ROOT, grade
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-# Mirrors the worker's batching in policy.select and policy.base_context.
+# Mirrors the worker's batching in config.select and config.base_context.
 WORKER = {"patch_chars": 42000, "batches": 4, "context_files": 5}
 
 
@@ -94,7 +89,7 @@ def changed_files(base, head):
 
 
 class Contents:
-    """Serve a tree through the GitHub contents API calls made by policy.py."""
+    """Serve a tree through the GitHub contents API calls made by bitreview.config."""
 
     def __init__(self, tree):
         self.tree = tree
@@ -143,12 +138,12 @@ async def review_case(case, args, root):
         "files": [], "skipped": [], "excluded": [], "findings": [], "summary": [], "error": None,
     }
     log = []
-    token = cassette.trace.set(log)
+    token = session.trace.set(log)
     started = time.monotonic()
     try:
         repo = Contents(base)
-        config = policy.settings(repo, "", "base")
-        batches = policy.select(files, config)[0]
+        config = settings(repo, "", "base")
+        batches = select(files, config)[0]
         sent = {f["filename"] for batch in batches for f in batch}
         excluded = config.get("exclude", [])
         result["excluded"] = [f["filename"] for f in files if any(fnmatchcase(f["filename"], p) for p in excluded)]
@@ -158,7 +153,7 @@ async def review_case(case, args, root):
             "title": case["title"],
             "body": case.get("body") or "",
             "min_severity": config.get("min_severity", "medium"),
-            "guidance": policy.guidance(repo, "", "base", config.get("guidance", policy.GUIDANCE)),
+            "guidance": guidance(repo, "", "base", config.get("guidance", GUIDANCE)),
             "rejected": [],
         }
         if excluded:
@@ -167,8 +162,8 @@ async def review_case(case, args, root):
             pr["snapshot"] = snapshot(case, root)
         comments = []
         for batch in batches:
-            pr["rules"] = policy.batch_rules(config, batch)
-            pr["base_context"] = policy.base_context(repo, "", "base", batch)
+            pr["rules"] = batch_rules(config, batch)
+            pr["base_context"] = base_context(repo, "", "base", batch)
             report = await reviewer.review(args.model, dict(pr), batch)
             result["summary"].append(report["summary"])
             comments += report["comments"]
@@ -182,7 +177,7 @@ async def review_case(case, args, root):
         result["error"] = f"{type(error).__name__}: {error}"[:500]
         result["findings"] = []
     finally:
-        cassette.trace.reset(token)
+        session.trace.reset(token)
     elapsed = time.monotonic() - started
     used = [tokens(r.get("usage")) for r in log]
     result["sessions"] = [

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from eval import replay
+from bitreview.eval import replay
 
 CASE = ["--case", "py-return-contract-caller"]
 
@@ -58,7 +58,7 @@ async def investigator(model, system, data, tools, limits):
 
 class EndToEnd(unittest.TestCase):
     def run_mode(self, mode, folder):
-        with patch("cassette.live", investigator):
+        with patch("bitreview.agent.session.live", investigator):
             return replay.main([*CASE, "--mode", mode, "--cassettes", f"{folder}/{mode}",
                                 "--cassette-mode", "record", "--out", f"{folder}/{mode}.json"])
 

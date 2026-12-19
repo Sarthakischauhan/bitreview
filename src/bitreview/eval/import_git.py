@@ -1,19 +1,15 @@
 """Build a replay case from a local git checkout, two commits and a labels file. No network.
 
-python eval/import_git.py --repo ../symphony --base 1a2b3c --head 4d5e6f \
+python -m bitreview.eval.import_git --repo ../symphony --base 1a2b3c --head 4d5e6f \
     --labels labels/symphony-412.json --source symphony --dataset-version 2026-12-19
 """
 import argparse
 import json
 import subprocess
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from eval.replay import SOURCES, check  # noqa: E402
+from bitreview.eval import ROOT
+from bitreview.eval.replay import SOURCES, check
 
 # Only these label keys reach the case, so fixes and review comments stay out.
 LABELS = ("id", "title", "body", "tags", "split")
