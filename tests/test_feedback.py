@@ -8,8 +8,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from bitreview.agent import service
-from bitreview.agent import review as reviewer
+from bitreview.agent import prompts, service
 from bitreview.github import pipeline
 from bitreview.github.feedback import learn
 
@@ -105,4 +104,4 @@ class LearningTests(unittest.TestCase):
         with patch("bitreview.agent.review.ask", return_value={"summary": "Change", "findings": []}) as ask:
             TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
         self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
-        self.assertIn("rejected_feedback", reviewer.POLICY)
+        self.assertIn("rejected_feedback", prompts.POLICY)

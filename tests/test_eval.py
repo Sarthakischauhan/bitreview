@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from bitreview.agent import prompts
 from bitreview.agent import review as reviewer
 from bitreview.eval import compare, grade, import_git, replay
 
@@ -258,7 +259,7 @@ class Runner(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch("bitreview.agent.review.review", review):
             first = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/a.json")
-            with patch.object(reviewer, "POLICY", reviewer.POLICY + " "):
+            with patch.object(prompts, "POLICY", prompts.POLICY + " "):
                 second = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/b.json")
         pins = first["pins"]
         digest = hashlib.sha256()

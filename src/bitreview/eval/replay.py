@@ -18,8 +18,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
+from bitreview.agent import investigation, prompts, session
 from bitreview.agent import review as reviewer
-from bitreview.agent import session
 from bitreview.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
 from bitreview.eval import ROOT, grade
 
@@ -196,8 +196,8 @@ async def review_case(case, args, root):
     return result
 
 
-def prompt_version(module=reviewer):
-    """sha256 of every upper-case module-level string constant of the reviewer."""
+def prompt_version(module=prompts):
+    """sha256 of every upper-case module-level string constant of the reviewer prompts."""
     constants = {k: v for k, v in vars(module).items() if k.isupper() and isinstance(v, str)}
     return hashlib.sha256(json.dumps(constants, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -213,7 +213,7 @@ def commit():
 
 def limits():
     numbers = {
-        k: v for k, v in vars(reviewer).items()
+        k: v for k, v in vars(investigation).items()
         if k.isupper() and isinstance(v, (int, float, dict, list, tuple)) and not isinstance(v, bool)
     }
     env = {k: v for k, v in os.environ.items()

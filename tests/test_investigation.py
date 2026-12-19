@@ -12,6 +12,7 @@ from unittest.mock import patch
 import httpx
 from core_harness.tools import Tool
 
+from bitreview.agent import investigation
 from bitreview.agent import review as reviewer
 from bitreview.github import pipeline
 
@@ -173,9 +174,9 @@ class Loop(unittest.TestCase):
         tools = FakeTools(None, None)
         record = {"tool_calls": [{"name": "read_file", "arguments": {"path": "b.py"}},
                                  {"name": "search_code", "arguments": '{"query": "x"}'}]}
-        self.assertEqual(reviewer.read_paths(tools, record), {"b.py"})
+        self.assertEqual(investigation.read_paths(tools, record), {"b.py"})
         tools.log.append({}), tools.reads.add("c.py")
-        self.assertEqual(reviewer.read_paths(tools, record), {"c.py"})
+        self.assertEqual(investigation.read_paths(tools, record), {"c.py"})
 
     def test_invalid_plan_falls_back_to_diff(self):
         script = {"plan": ["not json"], "ask": [
