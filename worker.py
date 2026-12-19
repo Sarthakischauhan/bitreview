@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import jwt
 
+from learning import learn
 from policy import (
     GUIDANCE,
     base_context,
@@ -30,6 +31,7 @@ async def review(pr, files):
                 "guidance": pr["guidance"],
                 "min_severity": pr["min_severity"],
                 "base_context": pr["base_context"],
+                "rejected": pr.get("rejected", []),
             },
         )
         return response.raise_for_status().json()
@@ -120,6 +122,7 @@ async def process(api, db, path, pr, publish):
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
+        pr["rejected"] = learn(api, db, root, path, pages)
     for batch in batches:
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)

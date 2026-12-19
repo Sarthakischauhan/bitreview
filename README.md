@@ -41,6 +41,10 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - min_severity set to high drops medium findings after verification.
 - max_comments limits comments per review from 1 to 10.
 
+## Learning
+
+Before each review Bitreview reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. The worker logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
+
 ## Run with Docker Compose
 
 1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=false&pull_requests=write&contents=read&public=false). Disable webhooks. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on any accounts and repositories you want reviewed. Suspended installations are skipped.
