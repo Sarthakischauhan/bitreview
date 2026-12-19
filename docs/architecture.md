@@ -113,3 +113,24 @@ flowchart LR
     R --> GR["bitreview.eval.grade"] --> REP[report.json]
     REP --> CMP["bitreview.eval.compare<br/>A vs B"]
 ```
+
+## Inside one harness session
+
+Each stage is one fresh Symphony `CoreHarness` session built by `agent/session.py`. Nothing carries over between stages except the JSON the pipeline passes on, so the verifier never sees the investigator's reasoning.
+
+```mermaid
+flowchart TD
+    START["session.complete(stage)"] --> K{Cassette mode}
+    K -- replay --> REC[(Recorded result)]
+    K -- "live or record" --> H["CoreHarness: system prompt + JSON input + tool schemas"]
+    H --> MOD[Model turn]
+    MOD --> Q{Tool calls?}
+    Q -- yes --> EX["Run up to 3 tools in parallel,<br/>clip each result to 32k chars"]
+    EX --> LIM{Turn, call or time<br/>budget left?}
+    LIM -- yes --> MOD
+    LIM -- no --> OUT
+    Q -- "no, final text" --> OUT["output_text, tool_calls, usage, elapsed"]
+    OUT --> SAVE[("Save cassette when recording")]
+    OUT --> TR["trace: per-stage log for the eval runner"]
+    REC --> TR
+```
