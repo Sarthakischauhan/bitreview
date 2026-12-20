@@ -4,7 +4,7 @@ import json
 import re
 
 from garmrr.agent import session
-from garmrr.agent.findings import locations, publishable, summarize
+from garmrr.review.findings import locations, publishable, summarize
 from garmrr.agent.prompts import INVESTIGATE, PLAN, VERIFY
 
 FOCUS = {"correctness", "regression", "concurrency", "performance", "api", "tests"}

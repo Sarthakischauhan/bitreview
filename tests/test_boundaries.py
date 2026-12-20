@@ -8,7 +8,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def area(module):
-    """garmrr.agent.review -> agent, garmrr.contract -> contract, garmrr -> ''."""
+    """garmrr.review.orchestrator -> agent, garmrr.contract -> contract, garmrr -> ''."""
     parts = module.split(".")
     return parts[1] if len(parts) > 1 else ""
 
@@ -37,7 +37,7 @@ def modules():
 
 
 def targets(target, alias):
-    """`from garmrr.agent import review` imports garmrr.agent.review; `from garmrr.config import x` imports config."""
+    """`from garmrr.agent import review` imports garmrr.review.orchestrator; `from garmrr.config import x` imports config."""
     if alias:
         path = SRC.joinpath(*target.split("."), alias)
         if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
@@ -64,7 +64,7 @@ class Boundaries(unittest.TestCase):
         self.assertIn("garmrr.github.pipeline", self.modules)
         imported = {targets(t, a) for t, a, _ in self.modules["garmrr.github.pipeline"]}
         self.assertIn("garmrr.config", imported)
-        lazy = {targets(t, a) for t, a, _ in self.modules["garmrr.agent.review"]}
+        lazy = {targets(t, a) for t, a, _ in self.modules["garmrr.review.orchestrator"]}
         self.assertIn("garmrr.tools.repository", lazy)
 
     def test_imports_are_absolute(self):
@@ -73,11 +73,11 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(relative, [])
 
     def test_agent_and_tools_never_import_github_or_config(self):
-        bad = self.violations({"agent", "tools"}, lambda imported, _: imported in {"github", "config"})
+        bad = self.violations({"agent", "review", "tools"}, lambda imported, _: imported in {"github", "config"})
         self.assertEqual(bad, [])
 
     def test_github_talks_to_the_agent_only_over_http(self):
-        bad = self.violations({"github"}, lambda imported, _: imported in {"agent", "tools"})
+        bad = self.violations({"github"}, lambda imported, _: imported in {"agent", "review", "tools"})
         self.assertEqual(bad, [])
 
     def test_tools_import_only_contract(self):
@@ -89,7 +89,7 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_eval_is_a_leaf(self):
-        bad = self.violations({"eval"}, lambda imported, own: imported not in {"agent", "tools", "config", "contract", own})
+        bad = self.violations({"eval"}, lambda imported, own: imported not in {"agent", "review", "tools", "config", "contract", own})
         self.assertEqual(bad, [])
         others = {area(n) for n in self.modules} - {"eval"}
         bad = self.violations(others, lambda imported, _: imported == "eval")

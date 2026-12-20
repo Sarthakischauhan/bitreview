@@ -3,8 +3,8 @@
 import json
 from pathlib import Path
 
-from garmrr.agent import investigation
-from garmrr.agent.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
+from garmrr.review import investigation
+from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
 from garmrr.agent.prompts import ANSWER, POLICY
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."

@@ -12,8 +12,8 @@ from unittest.mock import patch
 import httpx
 from core_harness.tools import Tool
 
-from garmrr.agent import investigation
-from garmrr.agent import review as reviewer
+from garmrr.review import investigation
+from garmrr.review import orchestrator as reviewer
 from garmrr.github import pipeline
 
 NAMES = ["read_file", "search_code", "find_references", "find_callers",

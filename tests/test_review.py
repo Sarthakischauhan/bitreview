@@ -11,8 +11,9 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.agent import service
-from garmrr.github import pipeline, threads, webhook
+from garmrr.api import service
+from garmrr.github import pipeline, threads
+from garmrr.api import webhook
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return"}
@@ -28,7 +29,7 @@ pr = {
 class Tests(unittest.TestCase):
     def test_agent(self):
         with patch(
-            "garmrr.agent.review.ask",
+            "garmrr.review.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": [finding, finding, dict(finding, line=4)]},
@@ -42,7 +43,7 @@ class Tests(unittest.TestCase):
 
     def test_refuted(self):
         with patch(
-            "garmrr.agent.review.ask",
+            "garmrr.review.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": []},
@@ -58,7 +59,7 @@ class Tests(unittest.TestCase):
     def suggest(self, *found):
         diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
         with patch(
-            "garmrr.agent.review.ask",
+            "garmrr.review.orchestrator.ask",
             side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
         ):
             return (
@@ -93,7 +94,7 @@ class Tests(unittest.TestCase):
         high = dict(finding, line=4, severity="high")
         changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
         with patch(
-            "garmrr.agent.review.ask",
+            "garmrr.review.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding, high]},
                 {"findings": [finding, high]},
@@ -357,7 +358,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
 
     def test_agent_answer(self):
-        with patch("garmrr.agent.review.run", return_value="  It was wrong.  ") as run:
+        with patch("garmrr.review.orchestrator.run", return_value="  It was wrong.  ") as run:
             result = TestClient(service.app).post(
                 "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
             )
@@ -533,7 +534,7 @@ class PolicyTests(unittest.TestCase):
             )
 
     def test_anchor(self):
-        from garmrr.agent.review import changes
+        from garmrr.review.orchestrator import changes
 
         _, anchors = changes(
             [
@@ -555,7 +556,7 @@ class WebhookTests(unittest.TestCase):
         headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
         with (
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("garmrr.github.webhook.enqueue") as enqueue,
+            patch("garmrr.api.webhook.enqueue") as enqueue,
         ):
             response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]

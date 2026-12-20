@@ -18,8 +18,9 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
-from garmrr.agent import investigation, prompts, session
-from garmrr.agent import review as reviewer
+from garmrr.agent import prompts, session
+from garmrr.review import investigation
+from garmrr.review import orchestrator as reviewer
 from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
 from garmrr.eval import ROOT, grade
 
