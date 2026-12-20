@@ -30,6 +30,20 @@ Run `uv sync --locked --all-extras` and activate the environment. See [Setup](..
 
 Service commands read process environment variables. For separate consumers set `EMBEDDED_WORKER=false` on ingress. For standalone local services set `AGENT_URL=http://127.0.0.1:8000` on the worker. Compose configures container networking. Keep the SQLite WAL database on a single persistent host. Back up the database using SQLite backup tools. Monitor disk growth and archive old runs, deliveries and jobs as needed. There is no automatic journal retention.
 
+## Symphony Core Server
+
+The private agent uses `core_server.create_app` on port 8000. Garmrr submits each live review stage and thread answer to the shared Symphony RunManager. Each stage supplies its own tools, model, prompt, limits and addons. Generic `POST /runs` submissions are disabled. The CLI and offline evaluations can still run directly.
+
+The agent prints a run ID at stage start. Completed review reports also list stage IDs. For diagnostics set `GARMRR_RUN_TOKEN` to a random secret on the agent and use the same value in your terminal. Keep port 8000 private. This token protects run controls only. Review and answer requests still rely on the private network.
+
+```sh
+curl -H "Authorization: Bearer $GARMRR_RUN_TOKEN" "http://127.0.0.1:8000/runs/$RUN_ID"
+curl -N -H "Authorization: Bearer $GARMRR_RUN_TOKEN" "http://127.0.0.1:8000/runs/$RUN_ID/events?after=0"
+curl -X POST -H "Authorization: Bearer $GARMRR_RUN_TOKEN" "http://127.0.0.1:8000/runs/$RUN_ID/cancel"
+```
+
+With no token, run status, events and cancellation are unavailable. Event streams can include source and model output. Each process keeps the last 16 finished runs in memory, with up to eight active and 32 outstanding. Use one agent process per endpoint. Cancellation stops the current review without posting or automatically retrying it. Subsequent webhook deliveries can start a new review. SQLite job recovery and optional checkpoint journals remain separate.
+
 ## Symphony and data boundaries
 
 - Install the `worker` extra for GitHub and `agent` for the reviewer. The agent includes skills and checkpoint journals. Add `sandbox` for E2B and `tracing` for Langfuse. The local launcher includes all extras.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from garmrr.agent.prompts import ANSWER, POLICY
+from garmrr.agent.runtime import StageCancelled
 from garmrr.review import investigation
 from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
 
@@ -87,7 +88,11 @@ async def review(model, pr, files):
     if make := repository(pr):
         try:
             return await investigation.investigate(model, pr, data, anchors, make)
+        except StageCancelled:
+            raise
         except Exception as error:
+            if isinstance(error, ExceptionGroup) and error.subgroup(StageCancelled):
+                raise StageCancelled("investigate") from None
             print("investigation unavailable", type(error).__name__, flush=True)
     report = await diff_review(model, pr, data, anchors)
     report["coverage"] = {"mode": "diff"}

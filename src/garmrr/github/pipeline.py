@@ -41,6 +41,8 @@ async def review(pr, files):
                 "exclude": pr.get("exclude", []),
             },
         )
+        if response.status_code == 409:
+            return None
         return ReviewResult.model_validate(response.raise_for_status().json()).model_dump(exclude_none=True)
 
 
@@ -113,6 +115,9 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
         report = await review(pr, batch)
+        if report is None:
+            record["status"] = "cancelled"
+            return
         record["batches"].append({k: report.get(k) for k in ("detected", "verified", "coverage", "stages")})
         record["batches"][-1]["rejections"] = [
             {k: r.get(k) for k in ("line", "path", "verdict")} for r in report.get("rejected", [])

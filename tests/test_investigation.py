@@ -222,6 +222,29 @@ class Loop(unittest.TestCase):
         with patch.dict(sys.modules, {"garmrr.tools.repository": None}):
             self.assertIsNone(reviewer.repository({"snapshot": {"head": "snap-head"}}))
 
+    def test_cancelled_review_finishes_without_publication_or_retry(self):
+        current = dict(pr, draft=False, state="open", head={"sha": "abc"}, base={"sha": "b"})
+
+        def handle(req):
+            self.assertEqual(req.method, "GET")
+            if req.url.path.endswith(("/comments", "/reviews")):
+                return httpx.Response(200, json=[])
+            if req.url.path.endswith("/files"):
+                return httpx.Response(200, json=diff)
+            return httpx.Response(404)
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table done(id text primary key)")
+        with (
+            httpx.Client(base_url="https://example.org", transport=httpx.MockTransport(handle)) as api,
+            patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS="false"),
+            patch("httpx.AsyncClient.post", return_value=httpx.Response(409)),
+        ):
+            asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
+        self.assertEqual(db.execute("select status from runs").fetchone(), ("cancelled",))
+        self.assertIsNone(db.execute("select id from done").fetchone())
+
     def test_worker_appends_warning(self):
         posts = []
 

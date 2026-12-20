@@ -52,7 +52,7 @@ def github(request):
     return httpx.Response(404)
 
 
-async def model(name, system, data, tools, limits, *, skills=None):
+async def model(name, system, data, tools, limits, *, skills=None, **runtime):
     assert data["title"] == "Simplify average"
     finding = {
         "path": "stats.py",
@@ -173,6 +173,7 @@ def run(real=False):
                         "REVIEW_SKILLS",
                         "SESSION_DIR",
                         "EXECUTION_BACKEND",
+                        "GARMRR_RUN_TOKEN",
                         "LANGFUSE_PUBLIC_KEY",
                         "LANGFUSE_SECRET_KEY",
                         "LANGFUSE_BASE_URL",

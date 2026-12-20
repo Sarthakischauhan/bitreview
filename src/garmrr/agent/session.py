@@ -6,9 +6,11 @@ import time
 import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 
 from garmrr.agent.extensions import ReviewSkills, addons
+from garmrr.agent.runtime import execute
 from garmrr.observability.tracing import span
 from garmrr.settings import Settings
 
@@ -21,7 +23,7 @@ def key(model, system, data, tools):
     return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
-async def live(model, system, data, tools, limits, *, skills=None):
+async def live(model, system, data, tools, limits, *, skills=None, session_id=None, run_id=None, sink=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig
 
@@ -33,7 +35,9 @@ async def live(model, system, data, tools, limits, *, skills=None):
             system_prompt=system,
             config=HarnessConfig(**limits),
             tools=list(tools),
-            session_id=uuid.uuid4().hex,
+            session_id=session_id or uuid.uuid4().hex,
+            agent_id=run_id,
+            sink=sink,
             addons=addons(Settings.load().session_dir, skills),
         )
         result = await asyncio.wait_for(
@@ -62,7 +66,8 @@ async def complete(model, system, data, tools=(), limits=None, stage="ask"):
         record = json.loads(path.read_text())
     else:
         with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
-            record = await live(model, system, data, tools, dict(limits or {}), skills=skills)
+            invoke = partial(live, model, system, data, tools, dict(limits or {}), skills=skills)
+            record = await execute(stage, invoke)
             if observation is not None:
                 usage = record.get("usage", {})
                 observation.set_attribute("gen_ai.usage.input_tokens", usage.get("prompt_tokens", 0))
