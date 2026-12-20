@@ -71,24 +71,9 @@ The model can call `read_file`, `search_code`, `find_references`, `find_callers`
 - By default a tool set allows 40 calls and 120,000 bytes of output, then answers that the budget is exhausted. Snapshots are capped at 20,000 files and 300 MB, and the worker keeps the 30 most recent per repository.
 - If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
 
-## Run with Docker Compose
+## Run it
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Bitreview+SC&url=https%3A%2F%2Fgithub.com%2FSarthakischauhan%2Fbitreview&webhook_active=true&pull_requests=write&contents=read&public=false). Activate webhooks with your public URL ending in `/webhook` and a random secret. Subscribe to Pull request, Issue comment and Pull request review comment events. Set Pull requests to read and write and Contents to read. Keep mandatory Metadata access. Install it on any accounts and repositories you want reviewed. Suspended installations are skipped.
-2. Generate a private key in App settings. Save it locally as `app.pem` alongside compose.yaml. Grant the worker UID 10001 read access. Keep the key and .env outside version control.
-3. Create a local .env with your actual app ID, slug and API key. Optionally set INSTALLATION_ID to a comma-separated allowlist of installation IDs. Leave it unset to review all installations.
-
-```dotenv
-APP_ID=123
-BOT_LOGIN=bitreview-sc[bot]
-WEBHOOK_SECRET=the-secret-from-step-1
-OPENAI_API_KEY=replace-me
-REVIEW_MODEL=openai:gpt-5.4-mini
-PUBLISH=false
-REPO_TOOLS=false
-```
-
-4. Run `docker compose up -d --build` and inspect `docker compose logs -f worker`. The worker listens on 127.0.0.1:8080. Put a TLS reverse proxy or tunnel in front of it so GitHub can reach `/webhook`. Run one worker and preserve the state volume. Use Redeliver in the app's Advanced settings to replay a missed event.
-5. Set PUBLISH=true and run `docker compose up -d` to post COMMENT reviews on the next event. Stop with `docker compose down`.
+Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run `docker compose up` behind a tunnel. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
 **Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
 
