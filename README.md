@@ -4,6 +4,21 @@ Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/S
 
 See the [review roadmap](PLAN.md) for planned features, evaluation criteria and the next two pull requests.
 
+## Local webhook demo
+
+On macOS or Linux with npm and uv installed, run `./local.sh` from the repository root. The first run downloads workerd and Python dependencies. No Docker, cloud account, app credentials or API keys are required for the demo.
+
+The command starts the Worker on 127.0.0.1:8787, the Python webhook backend on port 8080 and the reviewer on port 8000. It sends a tampered request and a signed sample PR, checks the captured GitHub COMMENT payload, then shuts down. GitHub and the model are simulated. All three HTTP services are real.
+
+## Receive real GitHub events locally
+
+1. Follow steps 1 and 2 in [SETUP.md](SETUP.md). Copy .env.example to .env and set APP_ID, BOT_LOGIN, WEBHOOK_SECRET and the matching model key. Use a random webhook secret of at least 20 characters. Save the private key as app.pem. Start with PUBLISH=false.
+2. Run `./local.sh --real`. Keep it running. This starts all three processes without Docker. Only use this on a trusted machine. These processes share a local user account.
+3. Separately run `cloudflared tunnel --url http://127.0.0.1:8787`. Use the generated HTTPS URL with /webhook appended as the GitHub App webhook URL. Choose JSON. Expose only port 8787.
+4. Open a non-draft PR in an installed repository. Expect a queued log line and a review count. Dry runs use the model and can incur charges. To post reviews set PUBLISH=true, restart and request a review with `/bitreview`.
+
+The Worker checks the signature and forwards the original signed event. The backend validates it again, fetches the current PR and publishes against the reviewed SHA. HTTP 202 acknowledges the in-memory queue. Redeliver interrupted events after a restart. SQLite tracks completed reviews. Stop with Ctrl+C.
+
 ## How it works
 
 ```mermaid
