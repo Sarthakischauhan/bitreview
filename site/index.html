@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>garmrr: a good dog for your pull requests</title>
+<meta name="claude:search" content="A playful landing page for garmrr, a self-hosted GitHub app that reviews pull requests. It shows real review comments inside GitHub-style windows, explains how the bot plans, investigates and verifies findings, and lists its commands and config. Pixel-art night scenes and a white pixel wolf-dog mascot run through every section, in the style of an indie product site.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#110b1d);--ink:light-dark(#18121f,#f2edfb);--mute:light-dark(#5d566b,#b4abc6);
+--soft:light-dark(#f5f1fd,#1b1330);--line:light-dark(#e6e0f2,#2c2242);
+--p:#6D3FD9;--pl:#CDBBFF;--pd:#2A1B47;--pink:#FF8FC2;--pt:light-dark(#5a2fc4,#b79bff);
+--gh:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;
+--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;letter-spacing:-.035em;line-height:1.05;margin:0}
+h2{font-size:clamp(34px,5.2vw,54px)}
+h3{font-size:21px;letter-spacing:-.02em}
+p{margin:0}
+code,pre{font-family:var(--mono)}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.px{font-family:Silkscreen,var(--mono);letter-spacing:.02em}
+.dog{display:inline-block;line-height:0}
+.dog svg{width:100%;height:100%;display:block}
+.flip{transform:scaleX(-1)}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:999px;font:600 16px Inter,sans-serif;text-decoration:none;border:0;cursor:pointer}
+.btn.dark{background:var(--ink);color:var(--bg)}
+.btn.lite{background:var(--soft);color:var(--ink)}
+.btn:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--p);outline-offset:3px}
+.btn .dog{width:22px;height:22px}
+
+/* nav */
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px)}
+header .wrap{display:flex;align-items:center;gap:18px;height:68px}
+.logo{display:flex;align-items:center;gap:10px;font:600 19px "Inter Tight",sans-serif;letter-spacing:-.02em;text-decoration:none}
+.logo .dog{width:30px;height:30px;border-radius:8px;overflow:hidden}
+nav{margin-left:auto;display:flex;gap:6px;align-items:center}
+nav a{text-decoration:none;padding:8px 12px;border-radius:999px;font-size:15px}
+nav a:hover{background:var(--soft)}
+nav .btn{min-height:40px;padding:0 18px;font-size:15px}
+@media(max-width:720px){nav a.hide{display:none}}
+
+/* hero */
+.hero{text-align:center;padding:56px 0 34px}
+.pill{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--soft);border-radius:999px;padding:7px 16px;font-size:14px;color:var(--mute)}
+.pill b{color:var(--ink);font-weight:500}
+.hero h1{font-size:clamp(54px,10vw,112px);margin:26px 0 18px;display:flex;align-items:center;justify-content:center;gap:.16em;flex-wrap:wrap}
+.hero h1 .dog{width:.82em;height:.82em;cursor:pointer;transition:transform .2s}
+.hero h1 .dog:hover{transform:translateY(-6px) rotate(-6deg)}
+.lede{max-width:640px;margin:0 auto;font-size:clamp(17px,2vw,20px);color:var(--mute)}
+.lede b{color:var(--ink);font-weight:500}
+.ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:30px 0 14px}
+.fine{font-size:14px;color:var(--mute)}
+
+/* scenes */
+.band{position:relative;margin:0 auto;max-width:1300px;border-radius:28px;overflow:hidden;background:var(--pd)}
+.scene{position:absolute;inset:0}
+.scene svg{width:100%;height:100%;display:block}
+.stage{position:relative;padding:72px 28px 0}
+@media(max-width:600px){.band{border-radius:18px;margin:0 10px}.stage{padding:64px 10px 0}}
+
+/* browser + github */
+.win{position:relative;max-width:1040px;margin:0 auto;background:#fff;color:#1f2328;border-radius:14px 14px 0 0;box-shadow:0 24px 60px rgba(20,8,48,.45);font:14px/1.5 var(--gh);text-align:left}
+.win.full{border-radius:14px}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#f1eff5;border-radius:14px 14px 0 0;border-bottom:1px solid #e1dde9}
+.bar i{width:12px;height:12px;border-radius:50%;background:#ff5f57;flex:none}.bar i+i{background:#febc2e}.bar i+i+i{background:#28c840}
+.url{flex:1;margin:0 8px;background:#fff;border-radius:8px;padding:4px 12px;font-size:12.5px;color:#59636e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.ghead{padding:14px 20px 0;border-bottom:1px solid #d1d9e0}
+.crumb{font-size:14px;color:#59636e}.crumb b{color:#1f2328;font-weight:600}
+.pr{font-size:22px;font-weight:400;margin:10px 0 8px;letter-spacing:0;font-family:var(--gh);line-height:1.3}
+.pr span{color:#59636e;font-weight:300}
+.meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:#59636e}
+.state{display:inline-flex;align-items:center;gap:5px;color:#fff;background:#1f883d;border-radius:999px;padding:4px 12px;font-weight:500;font-size:13px}
+.state.closed{background:#cf222e}
+.br{font-family:var(--mono);font-size:12px;background:#ddf4ff;color:#0969da;border-radius:6px;padding:1px 6px}
+.tabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto}
+.tabs span{padding:8px 14px;font-size:14px;white-space:nowrap;border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;color:#59636e}
+.tabs span.on{border-color:#d1d9e0;background:#fff;color:#1f2328;margin-bottom:-1px}
+.tabs em{font-style:normal;background:#eff2f5;border-radius:999px;padding:0 7px;font-size:12px;margin-left:4px}
+.gbody{padding:16px 20px 22px}
+.file{border:1px solid #d1d9e0;border-radius:8px;overflow:hidden}
+.fhead{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#f6f8fa;border-bottom:1px solid #d1d9e0;font:12px var(--mono)}
+.fhead b{font-weight:500;color:#1f2328}
+.sq{display:inline-flex;gap:1px}.sq s{width:8px;height:8px;background:#1f883d;text-decoration:none;display:inline-block}.sq s.r{background:#cf222e}.sq s.n{background:#d1d9e0}
+.diff{font:12px/20px var(--mono);overflow-x:auto}
+.ln{display:grid;grid-template-columns:44px 44px minmax(max-content,1fr);white-space:pre}
+.ln .n{color:#59636e;text-align:right;padding-right:10px;user-select:none}
+.ln .c{padding-left:10px;padding-right:16px}
+.ln.h{background:#ddf4ff;color:#59636e}.ln.h .n{background:#b6e3ff}
+.ln.a{background:#dafbe1}.ln.a .n{background:#aceebb;color:#1f2328}
+.ln.d{background:#ffebe9}.ln.d .n{background:#ffcecb;color:#1f2328}
+.k{color:#cf222e}.s{color:#0a3069}.f{color:#8250df}.m{color:#6e7781}
+.thread{background:#fff;border-top:1px solid #d1d9e0;border-bottom:1px solid #d1d9e0;padding:12px;white-space:normal;font:14px/1.5 var(--gh)}
+.cm{border:1px solid #d1d9e0;border-radius:8px;max-width:760px}
+.cm+.cm{margin-top:12px}
+.ch{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:14px;flex-wrap:wrap}
+.cm>.ch{background:#f6f8fa;border-bottom:1px solid #d1d9e0;border-radius:8px 8px 0 0}
+.av{width:24px;height:24px;border-radius:50%;overflow:hidden;background:var(--p);flex:none}
+.av.me{background:#24292f;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:600}
+.bot{border:1px solid #d1d9e0;border-radius:999px;padding:0 7px;font-size:12px;color:#59636e}
+.ago{color:#59636e}
+.cb{padding:4px 12px 12px;font-size:14px}
+.cb p{margin:8px 0 0}
+.cb code{font:12px var(--mono);background:#eff1f3;border-radius:6px;padding:2px 5px}
+.cb h4{font-size:20px;margin:10px 0 6px;padding-bottom:6px;border-bottom:1px solid #d1d9e0;font-weight:600}
+.cb ul{margin:8px 0 0;padding-left:22px}
+.sugg{margin-top:10px;border:1px solid #d1d9e0;border-radius:6px;overflow:hidden}
+.sugg>div:first-child{background:#f6f8fa;padding:6px 10px;font-size:12px;color:#59636e;border-bottom:1px solid #d1d9e0}
+.sugg .ln{grid-template-columns:44px minmax(max-content,1fr)}
+.sugg .diff{border:0}
+.rx{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.rx span{border:1px solid #d1d9e0;border-radius:999px;padding:1px 9px;font-size:12px;background:#fff}
+.rx span.mine{border-color:#0969da;background:#ddf4ff}
+.reviewed{display:flex;align-items:center;gap:8px;font-size:14px;color:#59636e;margin:4px 0 10px;flex-wrap:wrap}
+.reviewed b{color:#1f2328}
+.peek{position:absolute;width:76px;height:76px;top:-56px;right:56px;z-index:2}
+.bubble{position:absolute;top:-66px;right:142px;background:#fff;color:var(--pd);font-size:12px;padding:6px 10px;border-radius:4px;box-shadow:3px 3px 0 var(--pd);white-space:nowrap}
+.bubble::after{content:"";position:absolute;right:-8px;top:12px;border:5px solid transparent;border-left-color:#fff}
+@media(max-width:600px){.peek{width:58px;height:58px;top:-42px;right:22px}.bubble{right:88px;top:-52px}.gbody{padding:12px 10px 16px}.ghead{padding:12px 12px 0}.pr{font-size:18px}.thread{padding:8px}}
+
+/* strip */
+.strip{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:center;padding:28px 20px 0;color:var(--mute);font-size:15px}
+.strip span{display:inline-flex;align-items:center;gap:8px}
+.strip .paw{width:14px;height:14px;color:var(--p)}
+
+section{padding:96px 0 0}
+.intro{max-width:760px}
+.intro p{font-size:clamp(18px,2.2vw,22px);color:var(--mute);margin-top:18px}
+.intro p b{color:var(--ink);font-weight:500}
+.inline-dog{width:1.3em;height:1.3em;vertical-align:-.28em;margin:0 .08em}
+
+/* what */
+.what{font:600 clamp(28px,4.4vw,46px)/1.18 "Inter Tight",sans-serif;letter-spacing:-.03em;max-width:980px}
+.what .mute{color:var(--mute)}
+.what .dog{width:1em;height:1em;vertical-align:-.12em}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:44px}
+@media(max-width:900px){.steps{grid-template-columns:minmax(0,1fr)}}
+.card{position:relative;background:var(--soft);border-radius:22px;padding:26px 24px 24px;display:flex;flex-direction:column;gap:12px}
+.card .tag{font-size:13px;color:var(--pt);font-weight:600}
+.card>p{color:var(--mute)}
+.card .peek2{position:absolute;width:52px;height:52px;top:-38px;left:26px}
+.card .peek2.r{left:auto;right:26px}
+.fig{margin-top:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:14px}
+.fig .t{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-bottom:10px}
+.fig ol{margin:0;padding-left:20px;display:grid;gap:8px}
+.call{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;font:12.5px/1.5 var(--mono)}
+.call b{color:var(--pt);font-weight:500}
+.call span{color:var(--mute);overflow-wrap:anywhere}
+.meter{height:8px;background:var(--line);border-radius:4px;margin-top:12px;overflow:hidden}.meter i{display:block;height:100%;width:22.5%;background:var(--p)}
+.vf{display:grid;gap:8px}
+.vf div{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.vf em{font-style:normal;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;flex:none}
+.vf .ok{background:#d6f5df;color:#116329}.vf .no{background:var(--line);color:var(--mute)}
+.vf .x span{text-decoration:line-through;color:var(--mute)}
+.sample{font-size:13px;color:var(--mute);margin-top:14px}
+
+/* gallery */
+.gal{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;padding:30px 20px 34px;scrollbar-width:thin}
+.gal>.slide{flex:0 0 min(900px,88vw);scroll-snap-align:center}
+.galband{position:relative;margin-top:40px;background:var(--pd);overflow:hidden}
+.galband .scene{opacity:1}
+.galband .gal{position:relative}
+.slide .win{border-radius:14px}
+.slide figcaption{color:#e9e1ff;font-size:14px;margin:14px 4px 0}
+.slide figcaption b{color:#fff;font-weight:600}
+.galnav{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap}
+.galnav div{display:flex;gap:10px}
+.round{width:48px;height:48px;border-radius:50%;border:0;background:var(--soft);color:var(--ink);font-size:20px;cursor:pointer}
+.galnav p{color:var(--mute);font-size:14px;max-width:560px}
+
+/* two col */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px;align-items:center;margin-top:10px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.cmds{display:grid;gap:10px;margin-top:26px}
+.cmds div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
+.cmds code{font-size:14px;color:var(--pt);font-weight:500}
+.cmds span{color:var(--mute)}
+@media(max-width:480px){.cmds div{grid-template-columns:minmax(0,1fr);gap:2px}}
+
+/* config */
+.cfg{position:relative;background:#1b1230;color:#e8e0fb;border-radius:18px;padding:20px 20px 22px;font:13.5px/1.65 var(--mono)}
+.cfg .ct{display:flex;justify-content:space-between;align-items:center;color:#a99cc8;font-size:13px;margin-bottom:10px}
+.cfg button{background:#2f2150;color:#fff;border:0;border-radius:8px;padding:0 14px;min-height:36px;font:500 13px Inter,sans-serif;cursor:pointer}
+.cfg pre{margin:0}
+.cfg .s{color:#ffb3d6}.cfg .k{color:#cdbbff}.cfg .m{color:#8f82ad}
+.house{position:absolute;width:110px;height:96px;right:18px;top:-80px}
+.facts{display:grid;gap:14px;margin-top:24px}
+.facts div{display:flex;gap:12px;align-items:flex-start}
+.facts .paw{width:16px;height:16px;color:var(--p);flex:none;margin-top:5px}
+.facts p{color:var(--mute)}.facts b{color:var(--ink);font-weight:500}
+
+/* reactions */
+.rxdemo{margin-top:34px}
+
+/* where */
+.where{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:40px}
+@media(max-width:800px){.where{grid-template-columns:minmax(0,1fr)}}
+.where .card{padding:0;overflow:hidden}
+.where .art{height:190px;position:relative;background:var(--pd)}
+.where .art .dog{position:absolute;width:84px;height:84px;bottom:0;left:50%;transform:translateX(-50%)}
+.where .txt{padding:22px 24px 26px;display:grid;gap:10px}
+.where .txt p{color:var(--mute)}
+.where pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13px;margin:4px 0 0}
+.where a{color:var(--pt);font-weight:600}
+
+/* wont */
+.wont{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:36px}
+@media(max-width:800px){.wont{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wont div{border:2px dashed var(--line);border-radius:18px;padding:20px;font:600 20px "Inter Tight",sans-serif;letter-spacing:-.02em}
+.wont div span{display:block;color:var(--mute);font:400 14px Inter,sans-serif;letter-spacing:0;margin-top:6px}
+
+/* end */
+.end{margin-top:110px;position:relative;background:var(--pd);color:#fff;text-align:center;overflow:hidden}
+.end .in{position:relative;padding:90px 20px 300px}
+.end h2{font-size:clamp(40px,7vw,78px)}
+.end p{color:#d9cdfb;margin-top:14px;font-size:18px}
+.end .btn.dark{background:#fff;color:var(--pd)}
+.end .btn.lite{background:rgba(255,255,255,.14);color:#fff}
+.zz{position:absolute;bottom:126px;left:50%;margin-left:72px;color:#fff;font-size:20px}
+.zz span{display:inline-block;animation:z 2.4s infinite}
+.zz span:nth-child(2){animation-delay:.4s;font-size:16px}.zz span:nth-child(3){animation-delay:.8s;font-size:13px}
+@keyframes z{0%,100%{opacity:.2;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
+footer{padding:46px 0 40px;font-size:15px}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:28px}
+@media(max-width:760px){footer .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+footer h4{margin:0 0 10px;font:500 13px Inter,sans-serif;color:var(--mute)}
+footer a{display:block;text-decoration:none;padding:4px 0}
+footer a:hover{color:var(--pt)}
+footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
+.small{grid-column:1/-1;font-size:13px;color:var(--mute);border-top:1px solid var(--line);padding-top:18px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <a class="logo" href="#top"><span class="dog" data-dog="tile"></span>garmrr</a>
+  <nav>
+    <a class="hide" href="#how">how it works</a>
+    <a class="hide" href="#reviews">reviews</a>
+    <a class="hide" href="#commands">commands</a>
+    <a class="hide" href="#host">self-host</a>
+    <a class="btn dark" href="https://github.com/Sarthakischauhan/garmrr">github</a>
+  </nav>
+</div></header>
+
+<main id="top">
+<div class="hero wrap">
+  <span class="pill">reviews every pull request on <b>github</b> · runs on <b>your own box</b> · uses <b>your model key</b></span>
+  <h1>meet <span class="dog" data-dog="full" title="woof" id="hdog"></span> garmrr</h1>
+  <p class="lede">a good dog for your pull requests. it reads the diff, <b>sniffs through the repo</b>, then <b>tries to prove itself wrong</b> before it barks.</p>
+  <div class="ctas">
+    <a class="btn dark" href="https://github.com/Sarthakischauhan/garmrr/blob/main/SETUP.md"><span class="dog" data-dog="tile"></span>set up your own</a>
+    <a class="btn lite" href="https://github.com/Sarthakischauhan/garmrr">star on github</a>
+  </div>
+  <p class="fine">self-hosted and open source. it never approves, merges or runs your code.</p>
+</div>
+
+<div class="band">
+  <div class="scene" data-scene="hero"></div>
+  <div class="stage">
+    <div class="win" id="herowin">
+      <span class="bubble px">3 found. 3 survived.</span>
+      <span class="dog peek" data-dog="peek"></span>
+    </div>
+  </div>
+</div>
+
+<div class="strip" id="strip"></div>
+
+<section class="wrap">
+  <p class="what">open a pull request. <span class="dog" data-dog="full"></span> garmrr reads it, <span class="mute">digs through the callers, the tests and the git history,</span> and leaves a few comments that are worth your time.</p>
+</section>
+
+<section class="wrap" id="how">
+  <div class="intro">
+    <h2>how it sniffs.</h2>
+    <p>three passes on every review. each one is a fresh look, so a hunch has to <b>survive the next pass</b> to reach your pr.</p>
+  </div>
+  <div class="steps">
+    <article class="card">
+      <span class="dog peek2" data-dog="peek"></span>
+      <span class="tag">1 · plan</span>
+      <h3>picks where bugs would hide</h3>
+      <p>reads the diff and your description, lists the changed symbols, the rules they must keep and the risky spots.</p>
+      <div class="fig">
+        <div class="t"><span>garmrr's plan</span><span>events.ts</span></div>
+        <ol>
+          <li>does <code>tokens_used: 0</code> still count as a value?</li>
+          <li>what if line numbers cross 9999 → 10000?</li>
+          <li>what if the code itself has a <code>|</code> in it?</li>
+        </ol>
+      </div>
+    </article>
+    <article class="card">
+      <span class="dog peek2 r flip" data-dog="peek"></span>
+      <span class="tag">2 · investigate</span>
+      <h3>digs, one hunch at a time</h3>
+      <p>read-only tools over base and head snapshots. every result is cited as <code>path@head:LINE</code>. 40 calls, then it stops digging.</p>
+      <div class="fig">
+        <div class="t"><span>tool calls</span><span>9 of 40</span></div>
+        <div class="call" id="calls"></div>
+        <div class="meter"><i></i></div>
+      </div>
+    </article>
+    <article class="card">
+      <span class="dog peek2" data-dog="peek"></span>
+      <span class="tag">3 · verify</span>
+      <h3>tries to prove itself wrong</h3>
+      <p>a fresh session checks guards, intent and base behaviour. findings without evidence from files it actually read get dropped.</p>
+      <div class="fig">
+        <div class="t"><span>before posting</span><span>3 kept</span></div>
+        <div class="vf" id="verdicts"></div>
+      </div>
+    </article>
+  </div>
+  <p class="sample">the plan, tool calls and dropped hunch above are an illustration. the three kept findings are real, below.</p>
+</section>
+
+<section id="reviews">
+  <div class="wrap intro">
+    <h2>real reviews, real prs.</h2>
+    <p>this is garmrr on <b>symphony #270</b>, a small web ui refactor opened just to test it. it found <b>three real bugs</b> in 21 changed lines.</p>
+  </div>
+  <div class="galband">
+    <div class="scene" data-scene="gal"></div>
+    <div class="gal" id="gal" tabindex="0" aria-label="real garmrr reviews"></div>
+  </div>
+  <div class="wrap galnav">
+    <p>review text is copied word for word from the pr. scroll sideways for the next one.</p>
+    <div><button class="round" id="prev" aria-label="previous review">←</button><button class="round" id="next" aria-label="next review">→</button></div>
+  </div>
+</section>
+
+<section class="wrap" id="commands">
+  <div class="two">
+    <div>
+      <h2>it comes when called.</h2>
+      <p class="intro" style="margin-top:18px;color:var(--mute);font-size:19px">new commits get reviewed on their own. or comment one of these on the pr. owners, members and collaborators only.</p>
+      <div class="cmds" id="cmds"></div>
+    </div>
+    <div class="win full" id="helpwin"></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="two">
+    <div><div class="win full rxdemo" id="rxwin"></div><p class="sample">an illustration of how feedback looks.</p></div>
+    <div>
+      <h2>👎 means no treat.</h2>
+      <div class="facts">
+        <div><span class="paw" data-paw></span><p><b>react to any comment.</b> 👍 ❤️ 🎉 mark it useful. 👎 😕 mark it wrong.</p></div>
+        <div><span class="paw" data-paw></span><p><b>or just reply.</b> "not an issue", "false positive", "won't fix" or "ignore" counts as a no.</p></div>
+        <div><span class="paw" data-paw></span><p><b>it remembers.</b> the last 15 rejected findings go into every review in that repo, so it stops barking at the same tree.</p></div>
+        <div><span class="paw" data-paw></span><p><b>ask it why.</b> reply with a question and it answers in the thread, and says plainly when its comment was wrong.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="two">
+    <div>
+      <h2>house rules.</h2>
+      <p class="intro" style="margin-top:18px;color:var(--mute);font-size:19px">drop a <code>.garmrr.json</code> on your base branch. teach it your team's rules, keep it out of generated files, and pick how loud it gets.</p>
+      <div class="facts">
+        <div><span class="paw" data-paw></span><p><b>rules and path rules</b> for what only your team knows.</p></div>
+        <div><span class="paw" data-paw></span><p><b>guidance</b> reads your AGENTS.md and CLAUDE.md by default.</p></div>
+        <div><span class="paw" data-paw></span><p><b>min_severity</b> and <b>max_comments</b> keep the noise down. five comments by default.</p></div>
+      </div>
+    </div>
+    <div class="cfg">
+      <span class="house" data-house></span>
+      <div class="ct"><span>.garmrr.json</span><button id="copy">copy</button></div>
+      <pre id="cfg"></pre>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="host">
+  <h2>where the dog sleeps.</h2>
+  <p class="intro" style="margin-top:18px;color:var(--mute);font-size:19px;max-width:700px">two small services: a worker that holds the github key and an agent that holds the model key. they never see each other's secrets.</p>
+  <div class="where">
+    <article class="card">
+      <div class="art"><div class="scene" data-scene="cloud"></div><span class="dog" data-dog="full"></span></div>
+      <div class="txt">
+        <h3>on fly.io</h3>
+        <p>one always-on machine runs both services. one command once the app is registered.</p>
+        <pre>fly deploy</pre>
+      </div>
+    </article>
+    <article class="card">
+      <div class="art"><div class="scene" data-scene="home"></div><span class="dog flip" data-dog="full"></span></div>
+      <div class="txt">
+        <h3>on your own machine</h3>
+        <p>docker compose behind a tunnel. start with <code>PUBLISH=false</code>, read the logs, then let it bark.</p>
+        <pre>docker compose up</pre>
+      </div>
+    </article>
+  </div>
+  <p class="sample"><a href="https://github.com/Sarthakischauhan/garmrr/blob/main/SETUP.md" style="color:var(--pt);font-weight:600">read the setup guide</a> · register a github app, add a model key, deploy.</p>
+</section>
+
+<section class="wrap">
+  <h2>good dog. knows its limits.</h2>
+  <div class="wont">
+    <div>never approves<span>it only leaves comments</span></div>
+    <div>never merges<span>that's your call</span></div>
+    <div>never runs pr code<span>it reads, it doesn't execute</span></div>
+    <div>never repeats itself<span>same line, same comment, once</span></div>
+  </div>
+</section>
+</main>
+
+<div class="end">
+  <div class="scene" data-scene="end"></div>
+  <div class="in">
+    <h2>let the dog out.</h2>
+    <p>put garmrr on your repos tonight. it'll have notes by morning.</p>
+    <div class="ctas">
+      <a class="btn dark" href="https://github.com/Sarthakischauhan/garmrr/blob/main/SETUP.md">set up your own</a>
+      <a class="btn lite" href="https://github.com/Sarthakischauhan/garmrr">star on github</a>
+    </div>
+  </div>
+  <div class="zz px" aria-hidden="true"><span>z</span><span>z</span><span>z</span></div>
+</div>
+
+<footer><div class="wrap">
+  <div class="about">
+    <a class="logo" href="#top"><span class="dog" data-dog="tile"></span>garmrr</a>
+    <p>the watchdog for your pull requests, named after the hound that guards the gate in norse myth.</p>
+  </div>
+  <div><h4>product</h4><a href="#how">how it works</a><a href="#reviews">reviews</a><a href="#commands">commands</a><a href="#host">self-host</a></div>
+  <div><h4>docs</h4><a href="https://github.com/Sarthakischauhan/garmrr/blob/main/SETUP.md">setup</a><a href="https://github.com/Sarthakischauhan/garmrr/blob/main/docs/architecture.md">architecture</a><a href="https://github.com/Sarthakischauhan/garmrr/blob/main/PLAN.md">roadmap</a></div>
+  <div><h4>garmrr</h4><a href="https://github.com/Sarthakischauhan/garmrr">github</a><a href="https://github.com/Sarthakischauhan/symphony">built on symphony</a></div>
+  <p class="small">made by sarthak. reviews shown are real garmrr output on symphony #270; the plan, tool calls and reactions are illustrations.</p>
+</div></footer>
+
+<script>
+{
+const C={".":"","W":"#FFFFFF","S":"#CDBBFF","K":"#2A1B47","P":"#FF8FC2"};
+const DOG=`................................
+................................
+................................
+..........W.....W...............
+.........WW....WW...............
+.........WSW..WSW...............
+........WSSW.WSSW...............
+........WSSWWWSSW...............
+.......WWSSWWWSSWW..............
+.......WWWWWWWWWWWW.............
+......WWWWWWWWWWWWWW............
+......WWWWWWWWWWWWWWW...........
+.....WWWWWWWWWWWKKWWWW..........
+.....WWWWWWWWWWWKKWWWWWW........
+.....WWWWWWWWWWWWWWWWWWWWWW.....
+....WWWWWWWWWWWWWWWWWWWWWWWWKK..
+....WWWWWWWWWPPWWWWWWWWWWWWWKK..
+....WWWWWWWWWWWWWWWKWWWWWWWWW...
+....WWWWWWWWWWWWWWWKKKKKKKKK....
+...WWWWWWWWWWWWWWWWWWWWPPPW.....
+...WWWWWWWWWWWWWWWWWWW.PPP......
+...WWWWWWWWWWWWWWWWW....PP......
+...WWWWWWWWWWWSSSSS.............
+..WWWWWWWWWWWWWWWW..............
+..WWWWWWWWWWWWWWWW..............
+..WWWWWWWWWWWWWWWW..............
+...WWWWWWWWWWWWWWWW.............
+..WWWWWWWWWWWWWWWWW.............
+..WWWWWWWWWWWWWWWWWW............
+..WWWWWWWWWWWWWWWWWW............
+..WWWWWWWWWWWWWWWWWWW...........
+..WWWWWWWWWWWWWWWWWWW...........`.split("\n");
+const sleep=DOG.map((r,y)=>y===12?r.replace("KK","WW"):y===13?r.replace("WKKW","KKKK"):y===19||y===20||y===21?r.replace(/P/g,c=>"."):r);
+function svg(rows,{x0=0,y0=0,w=32,h=32,bg=""}={}){
+  let out="";
+  for(let y=y0;y<y0+h;y++){const r=rows[y];let x=x0;
+    while(x<x0+w){const c=r[x];let e=x;while(e<x0+w&&r[e]===c)e++;if(C[c])out+=`<rect x="${x-x0}" y="${y-y0}" width="${e-x}" height="1" fill="${C[c]}"/>`;x=e}}
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true">${bg?`<rect width="${w}" height="${h}" fill="${bg}"/>`:""}${out}</svg>`;
+}
+const V={tile:svg(DOG,{bg:"#6D3FD9"}),full:svg(DOG,{x0:1,y0:2,w:30,h:30}),peek:svg(DOG,{x0:3,y0:2,w:28,h:20}),sleep:svg(sleep,{x0:1,y0:2,w:30,h:30})};
+document.querySelectorAll("[data-dog]").forEach(e=>e.innerHTML=V[e.dataset.dog]);
+
+const PAW=[".x.x.","x...x",".xxx.","xxxxx",".xxx."];
+const paw=`<svg viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%;display:block">${PAW.flatMap((r,y)=>[...r].map((c,x)=>c==="x"?`<rect x="${x}" y="${y}" width="1" height="1" fill="currentColor"/>`:"")).join("")}</svg>`;
+document.querySelectorAll("[data-paw]").forEach(e=>e.innerHTML=paw);
+
+/* pixel night scenes */
+function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+function scene(kind){
+  const W=kind==="hero"?240:kind==="end"?240:kind==="gal"?240:120,H=kind==="hero"?110:kind==="end"?96:kind==="gal"?90:48;
+  const r=rnd({hero:7,end:21,gal:5,cloud:3,home:9}[kind]);
+  const sky=kind==="home"?["#21143a","#2A1B47","#33205a"]:["#1d1233","#24163f","#2A1B47","#33205a","#3e2671","#4b2d8c"];
+  let o="";const band=Math.ceil(H/sky.length);
+  sky.forEach((c,i)=>o+=`<rect x="0" y="${i*band}" width="${W}" height="${band+1}" fill="${c}"/>`);
+  const n=Math.round(W*H/90);
+  for(let i=0;i<n;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H*.7),c=r()>.7?"#CDBBFF":"#ffffff",op=(.35+r()*.65).toFixed(2);
+    o+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${c}" opacity="${op}"/>`;
+    if(r()>.93)o+=`<rect x="${x-1}" y="${y}" width="3" height="1" fill="${c}" opacity=".5"/><rect x="${x}" y="${y-1}" width="1" height="3" fill="${c}" opacity=".5"/>`}
+  if(kind!=="gal"&&kind!=="home"){const mx=kind==="cloud"?92:Math.round(W*.83),my=kind==="cloud"?10:14,R=kind==="cloud"?5:8;
+    for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)if(x*x+y*y<=R*R)o+=`<rect x="${mx+x}" y="${my+y}" width="1" height="1" fill="${(x-2)*(x-2)+(y+1)*(y+1)<4||(x+3)*(x+3)+(y-3)*(y-3)<3?"#CDBBFF":"#f4efff"}"/>`}
+  const hill=(base,amp,col,f,ph)=>{let s="";for(let x=0;x<W;x++){const h=Math.round(base+amp*Math.sin(x*f+ph)+amp*.5*Math.sin(x*f*2.7+ph*2));s+=`<rect x="${x}" y="${H-h}" width="1" height="${h}" fill="${col}"/>`}return s};
+  if(kind==="cloud"){
+    [[18,30,26],[70,34,22]].forEach(([cx,cy,w])=>{o+=`<rect x="${cx}" y="${cy}" width="${w}" height="5" fill="#CDBBFF"/><rect x="${cx+4}" y="${cy-3}" width="${w-10}" height="3" fill="#CDBBFF"/><rect x="${cx+8}" y="${cy-5}" width="${w-18}" height="2" fill="#e6dcff"/>`});
+    o+=hill(6,1,"#1a1030",.11,1);
+  } else if(kind==="home"){
+    o+=hill(10,2,"#1a1030",.07,2);
+    const hx=78;o+=`<rect x="${hx}" y="${H-26}" width="22" height="16" fill="#3e2671"/><rect x="${hx+8}" y="${H-18}" width="6" height="8" fill="#ffd37a"/>`;
+    for(let i=0;i<8;i++)o+=`<rect x="${hx-3+i}" y="${H-27-i}" width="${28-2*i}" height="1" fill="#FF8FC2"/>`;
+    o+=`<rect x="${hx+17}" y="${H-23}" width="3" height="3" fill="#ffd37a"/>`;
+  } else {
+    o+=hill(H*.36,H*.05,"#3a2266",.045,0.5)+hill(H*.22,H*.04,"#2b1950",.07,2.1)+hill(H*.1,H*.02,"#1a1030",.11,4);
+    if(kind==="end"){
+      const gx=Math.round(W/2)-22,gy=H-Math.round(H*.1)-30;
+      o+=`<rect x="${gx}" y="${gy}" width="6" height="32" fill="#6b5a92"/><rect x="${gx+38}" y="${gy}" width="6" height="32" fill="#6b5a92"/><rect x="${gx-3}" y="${gy-5}" width="50" height="5" fill="#8a78b5"/><rect x="${gx}" y="${gy-8}" width="44" height="3" fill="#6b5a92"/>`;
+      o+=`<rect x="${gx+1}" y="${gy+2}" width="1" height="28" fill="#8a78b5"/><rect x="${gx+39}" y="${gy+2}" width="1" height="28" fill="#8a78b5"/>`;
+      o+=`<rect x="${gx+20}" y="${gy-12}" width="4" height="4" fill="#FF8FC2"/><rect x="${gx+21}" y="${gy-13}" width="2" height="1" fill="#ffd1e6"/>`;
+    }
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" shape-rendering="crispEdges" aria-hidden="true">${o}</svg>`;
+}
+document.querySelectorAll("[data-scene]").forEach(e=>e.innerHTML=scene(e.dataset.scene));
+const end=document.querySelector(".end");const sd=document.createElement("span");sd.className="dog";sd.innerHTML=V.sleep;
+Object.assign(sd.style,{position:"absolute",width:"120px",height:"120px",bottom:"8px",left:"50%",transform:"translateX(-50%)"});end.appendChild(sd);
+
+/* doghouse for config */
+const HOUSE=["......PPPPPPPP......",".....PPPPPPPPPP.....","....PPPPPPPPPPPP....","...PPPPPPPPPPPPPP...","..PPPPPPPPPPPPPPPP..",".PPPPPPPPPPPPPPPPPP.","PPPPPPPPPPPPPPPPPPPP","..SSSSSSSSSSSSSSSS..","..SSSSSSKKKKSSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS.."];
+document.querySelectorAll("[data-house]").forEach(e=>{e.innerHTML=`<svg viewBox="0 0 20 14" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%">${HOUSE.flatMap((r,y)=>[...r].map((c,x)=>C[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${C[c]}"/>`:"")).join("")}</svg>`});
+
+/* github rendering */
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const KW=/\b(const|let|return|if|for|of|export|function|typeof|while|break|undefined|null)\b/g;
+function hl(code){return esc(code).replace(/(&quot;|"[^"]*"|`[^`]*`)/g,'<span class="s">$1</span>').replace(KW,'<span class="k">$1</span>').replace(/\b(Number|String|Math)\b/g,'<span class="f">$1</span>').replace(/(\/\/.*)$/,'<span class="m">$1</span>')}
+function lines(arr){return arr.map(([t,a,b,code])=>t==="h"?`<div class="ln h"><span class="n"></span><span class="n"></span><span class="c">${esc(code)}</span></div>`:`<div class="ln ${t}"><span class="n">${a||""}</span><span class="n">${b||""}</span><span class="c">${t==="a"?"+ ":t==="d"?"- ":"  "}${hl(code)}</span></div>`).join("")}
+const AV=`<span class="av">${V.tile}</span>`;
+function botComment(body,ago="11 hours ago"){return `<div class="cm"><div class="ch">${AV}<b>garmrr</b><span class="bot">Bot</span><span class="ago">${ago}</span></div><div class="cb">${body}</div></div>`}
+function chrome(url,head,body,extra=""){return `<div class="bar"><i></i><i></i><i></i><span class="url">${url}</span></div>${head}<div class="gbody">${body}</div>${extra}`}
+function prHead(tab,closed){return `<div class="ghead"><div class="crumb">Sarthakischauhan / <b>symphony</b></div><h3 class="pr">[DO NOT MERGE] Simplify web event normalization <span>#270</span></h3><div class="meta"><span class="state ${closed?"closed":""}">${closed?"Closed":"Open"}</span><b style="color:#1f2328;font-weight:600">Sarthakischauhan</b> wants to merge 1 commit into <span class="br">main</span> from <span class="br">review-lab/web-event-normalization</span></div><div class="tabs"><span class="${tab==="c"?"on":""}">Conversation <em>8</em></span><span>Commits <em>1</em></span><span>Checks <em>15</em></span><span class="${tab==="f"?"on":""}">Files changed <em>1</em></span></div></div>`}
+const fhead=n=>`<div class="fhead"><span class="sq"><s></s><s></s><s class="r"></s><s class="r"></s><s class="r"></s></span><b>coding_agent/web-ui/src/events.ts</b><span style="color:#59636e">${n}</span></div>`;
+
+const F1=`<p><strong>Medium</strong> · A context payload has tokens_used 0 and a valid context_limit: The parser returns null instead of The parser returns a gauge with used 0 and the supplied limit. The web UI loses the valid empty-context gauge. Fix: Test specifically for an undefined count.</p><div class="sugg"><div>Suggested change</div><div class="diff"><div class="ln d"><span class="n">146</span><span class="c">- ${hl("  if (!used) return null;")}</span></div><div class="ln a"><span class="n">146</span><span class="c">+ ${hl("  if (used === undefined) return null;")}</span></div></div></div>`;
+const F2=`<p><strong>Medium</strong> · A read_file result contains a line such as <code>1|echo a | cat</code> and has start_line 1: The widget receives only <code>echo a</code> instead of The widget receives the complete content <code>echo a | cat</code>. Users see incomplete file contents in read_file transcript cards, including truncated pipelines and other code containing pipes. Fix: Remove only the expected numbered prefix, preserving the rest of the line.</p>`;
+const F3=`<p><strong>Medium</strong> · A read_file result starts at line 9999 and includes line 10000, with both labels padded to width five: The first label does not match the width-four expectation, so the original numbered text is returned without startLine instead of Both prefixes are removed and the widget receives the content with startLine 9999. Read-file transcript cards for ranges crossing a digit boundary display raw numbered output instead of properly parsed content and line numbers. Fix: Determine the common prefix width from the numbered output, as the previous parser did.</p>`;
+const thread=(body)=>`<div class="thread">${botComment(body)}</div>`;
+
+/* hero: files view with the suggested change */
+document.getElementById("herowin").insertAdjacentHTML("beforeend",chrome("github.com/Sarthakischauhan/symphony/pull/270/files",prHead("f",true),
+ `<div class="file">${fhead("48 changes")}<div class="diff">${lines([
+ ["h","","","@@ -137,23 +137,24 @@ export const initial = (): State => ({"],
+ ["c",138,138,"  usage: null,"],["c",139,139,"});"],
+ ["d",140,"","const count = (value: unknown) =>"],
+ ["d",141,"",'  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;'],
+ ["a","",140,"const count = (value: unknown) => {"],["a","",141,"  const n = Number(value);"],["a","",142,"  return Number.isFinite(n) && n >= 0 ? n : undefined;"],["a","",143,"};"],
+ ["c",142,144,"export function contextOf(payload: Record<string, unknown>): ContextGauge | null {"],
+ ["c",143,145,"  const used = count(payload.tokens_used);"],
+ ["d",144,"","  if (used === undefined) return null;"],
+ ["a","",146,"  if (!used) return null;"]])}${thread(F1)}${lines([["a","",147,"  return { used, limit: count(payload.context_limit) || null };"],["c",147,148,"}"]])}</div></div>`));
+
+/* gallery */
+const slides=[
+ {url:"github.com/Sarthakischauhan/symphony/pull/270",head:prHead("c",true),body:`<div class="reviewed">${AV}<b>garmrr</b><span class="bot">Bot</span> reviewed 11 hours ago</div><div class="cm"><div class="ch">${AV}<b>garmrr</b><span class="bot">Bot</span> left a comment</div><div class="cb"><h4>Garmr</h4><p>1 files sent for review · 0 excluded · 0 skipped · 3 findings shown</p><ul><li>Simplify token-count normalization and parsing of numbered file output in the web transcript.</li></ul></div></div><div class="file" style="margin-top:14px">${fhead("")}<div class="diff">${lines([["d",611,"","  let width = Math.max(4, String(startLine).length);"],["d",612,"","  while (width <= widest && !lines[0].startsWith(prefix(0, width))) width += 1;"],["d",613,"","  if (width > widest) return { content: text };"],["a","",606,"  const width = Math.max(4, String(startLine).length);"]])}${thread(F3)}</div></div>`,cap:"<b>the summary.</b> one review per push: what changed, what it looked at, and findings on the lines that need them."},
+ {url:"github.com/Sarthakischauhan/symphony/pull/270/files",head:prHead("f",true),body:`<div class="file">${fhead("")}<div class="diff">${lines([["a","",606,"  const width = Math.max(4, String(startLine).length);"],["c",614,607,"  const code: string[] = [];"],["d",615,"","  for (const line of lines) {"],["d",616,"","    const own = prefix(code.length, width);"],["d",617,"","    if (!line.startsWith(own)) break;"],["d",618,"","    code.push(line.slice(own.length));"],['a',"",608,'  for (const line of text.split("\\n")) {'],["a","",609,'    const [label, content] = line.split("|", 2);']])}${thread(F2)}${lines([["a","",610,"    const expected = String(startLine + code.length).padStart(width);"],["a","",611,"    if (label !== expected || content === undefined) break;"],["a","",612,"    code.push(content);"]])}</div></div>`,cap:"<b>the edge case.</b> a pipe inside a line of code. the refactor would quietly cut <code style=\"background:rgba(255,255,255,.15);padding:1px 5px;border-radius:5px\">echo a | cat</code> in half."},
+ {url:"github.com/Sarthakischauhan/symphony/pull/270/files",head:prHead("f",true),body:`<div class="file">${fhead("")}<div class="diff">${lines([["c",142,144,"export function contextOf(payload: Record<string, unknown>): ContextGauge | null {"],["c",143,145,"  const used = count(payload.tokens_used);"],["d",144,"","  if (used === undefined) return null;"],["d",145,"","  const limit = count(payload.context_limit);"],["d",146,"","  return { used, limit: limit ? limit : null };"],["a","",146,"  if (!used) return null;"]])}${thread(F1)}</div></div>`,cap:"<b>the one-click fix.</b> when the fix is small, it comes as a suggested change you can commit from github."}
+];
+document.getElementById("gal").innerHTML=slides.map(s=>`<figure class="slide" style="margin:0"><div class="win">${chrome(s.url,s.head,s.body)}</div><figcaption>${s.cap}</figcaption></figure>`).join("");
+const gal=document.getElementById("gal");
+const go=d=>{const w=gal.querySelector(".slide").getBoundingClientRect().width+22;gal.scrollBy({left:d*w,behavior:"smooth"})};
+document.getElementById("prev").onclick=()=>go(-1);document.getElementById("next").onclick=()=>go(1);
+gal.addEventListener("keydown",e=>{if(e.key==="ArrowRight"){e.preventDefault();go(1)}if(e.key==="ArrowLeft"){e.preventDefault();go(-1)}});
+
+/* help window */
+const HELP=`<p>Garmr commands, posted as a whole top-level PR comment:</p><ul><li><code>/garmrr</code> or <code>/garmrr review</code>: review commits added since the last review now</li><li><code>/garmrr full</code>: review the whole PR diff now</li><li><code>/garmrr pause</code> and <code>/garmrr resume</code>: stop or restart automatic reviews</li><li><code>/garmrr help</code>: show this list</li></ul><p><code>/garmr</code> works as a shorter alias.</p>`;
+document.getElementById("helpwin").innerHTML=chrome("github.com/your-org/your-repo/pull/42",`<div class="ghead" style="padding-bottom:12px;border-bottom:1px solid #d1d9e0"><div class="crumb">your-org / <b>your-repo</b></div></div>`,
+ `<div class="cm"><div class="ch"><span class="av me">you</span><b>you</b><span class="ago">commented just now</span></div><div class="cb"><p>/garmrr help</p></div></div><div style="height:14px"></div>${botComment(HELP,"commented just now")}`);
+const CMDS=[["/garmrr","review new commits now"],["/garmrr full","review the whole diff again"],["/garmrr pause","no automatic reviews on this pr"],["/garmrr resume","automatic reviews back on"],["/garmrr help","list the commands"]];
+document.getElementById("cmds").innerHTML=CMDS.map(([c,d])=>`<div><code>${c}</code><span>${d}</span></div>`).join("");
+
+/* reactions window */
+document.getElementById("rxwin").innerHTML=chrome("github.com/your-org/your-repo/pull/42/files",`<div class="ghead" style="padding-bottom:12px"><div class="crumb">your-org / <b>your-repo</b></div></div>`,
+ `<div class="cm"><div class="ch">${AV}<b>garmrr</b><span class="bot">Bot</span><span class="ago">2 hours ago</span></div><div class="cb"><p><strong>Medium</strong> · A retry runs after the job is acknowledged: the failed write is dropped instead of being retried. Fix: Acknowledge only after the transaction commits.</p><div class="rx"><span class="mine">👍 2</span><span>🎉 1</span></div></div></div><div class="cm"><div class="ch">${AV}<b>garmrr</b><span class="bot">Bot</span><span class="ago">2 hours ago</span></div><div class="cb"><p><strong>Medium</strong> · <code>max_items</code> is read before the config loads: the default of 50 is used instead of the configured value.</p><div class="rx"><span class="mine">😕 1</span></div></div></div><div class="cm" style="margin-left:24px"><div class="ch"><span class="av me">you</span><b>you</b><span class="ago">1 hour ago</span></div><div class="cb"><p>not an issue, the loader runs first</p></div></div>`);
+
+/* how-it-works figures */
+document.getElementById("calls").innerHTML=[["read_file","events.ts@head:140"],["read_base_version","events.ts@base:605"],["find_callers","contextOf → 3 callers"],["search_code","\"tokens_used\" → 5 hits"],["git_history","events.ts → 4 commits"]].map(([a,b])=>`<b>${a}</b><span>${esc(b)}</span>`).join("");
+document.getElementById("verdicts").innerHTML=[["tokens_used: 0 returns null",1],["9999 → 10000 breaks the parser",1],["a pipe in the line cuts it short",1],["count() now accepts strings",0]].map(([t,k])=>`<div class="${k?"":"x"}"><span>${esc(t)}</span><em class="${k?"ok":"no"}">${k?"kept":"dropped"}</em></div>`).join("");
+
+/* strip */
+document.getElementById("strip").innerHTML=["runs on github webhooks","comments on added lines only","five comments at most, by default","reviews only what changed since last time"].map(t=>`<span><span class="paw">${paw}</span>${t}</span>`).join("");
+
+/* config */
+const CFG=`{
+  "automatic": true,
+  "exclude": ["generated/*", "*.lock", "vendor/*"],
+  "rules": [
+    "Flag handlers that acknowledge a job before its database transaction commits."
+  ],
+  "path_rules": [
+    {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
+  ],
+  "guidance": ["AGENTS.md", "CLAUDE.md"],
+  "min_severity": "medium",
+  "max_comments": 5
+}`;
+document.getElementById("cfg").innerHTML=esc(CFG).replace(/("[^"]*")(\s*:)/g,'<span class="k">$1</span>$2').replace(/(:\s*|\[|,\s*)("[^"]*")/g,'$1<span class="s">$2</span>');
+const cb=document.getElementById("copy");
+cb.onclick=async()=>{try{await navigator.clipboard.writeText(CFG);cb.textContent="copied"}catch{cb.textContent="select and copy"}setTimeout(()=>cb.textContent="copy",1800)};
+
+/* the hero dog wags */
+const hd=document.getElementById("hdog");let wag=0;
+hd.addEventListener("click",()=>{hd.animate([{transform:"rotate(0)"},{transform:"rotate(-10deg)"},{transform:"rotate(8deg)"},{transform:"rotate(0)"}],{duration:420});const b=document.querySelector(".bubble");b.textContent=["woof.","3 found. 3 survived.","good pr. mostly.","i read the callers."][++wag%4]});
+}
+</script>
+</body>
+</html>
