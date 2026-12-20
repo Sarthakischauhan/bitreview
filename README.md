@@ -1,4 +1,8 @@
-# Bitreview
+<p align="center"><img src="assets/garmrr-256.png" width="128" alt="Garmr, a white pixel wolf-dog on purple"></p>
+
+# Garmr
+
+The watchdog for your pull requests, named after Garmr, the hound that guards the gate in Norse myth. It runs as the GitHub App `garmrr`.
 
 Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places severity-ranked comments on added lines, up to five by default. It never approves, requests changes, merges or executes PR code.
 
@@ -19,18 +23,18 @@ The worker holds the GitHub key and the agent holds the model key. See [architec
 
 ## Use it
 
-Open a PR or push a commit. Bitreview runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/bitreview` command or a reply to a Bitreview comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
+Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/garmrr` command or a reply to a Garmr comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
 
-- `/bitreview` or `/bitreview review` reviews now. On an already reviewed commit it reviews the whole PR again.
-- `/bitreview full` reviews the whole PR diff now.
-- `/bitreview pause` and `/bitreview resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
-- `/bitreview help` gets one reply listing the commands when PUBLISH=true.
+- `/garmrr` or `/garmrr review` reviews now. On an already reviewed commit it reviews the whole PR again.
+- `/garmrr full` reviews the whole PR diff now.
+- `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
+- `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 
-After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Bitreview does not repeat an identical inline comment on the same line.
+After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat an identical inline comment on the same line.
 
-**Ask questions** — Reply to any Bitreview review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
+**Ask questions** — Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
-Configure each repository with an optional `.bitreview.json` on its base branch.
+Configure each repository with an optional `.garmrr.json` on its base branch.
 
 ```json
 {
@@ -58,7 +62,7 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 
 ## Learning
 
-Before each review Bitreview reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. The worker logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
+Before each review Garmr reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. The worker logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
 
 ## Repository tools
 
@@ -90,10 +94,10 @@ Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then depl
 `eval/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [eval/README.md](eval/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
 
 ```sh
-python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
-python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
-python -m bitreview.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
-python -m bitreview.eval.compare eval/results/diff.json eval/results/tools.json
+python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
+python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
+python -m garmrr.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
+python -m garmrr.eval.compare eval/results/diff.json eval/results/tools.json
 ```
 
 Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.

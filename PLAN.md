@@ -1,4 +1,4 @@
-# Bitreview roadmap
+# Garmr roadmap
 
 **Goal**  Catch regressions that matter, explain how to reproduce them, and keep repeat feedback out of the PR.
 
