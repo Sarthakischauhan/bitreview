@@ -1,4 +1,4 @@
-"""Versioned JSON boundary between the GitHub worker and the review service."""
+"""Validated JSON boundary between the GitHub worker and the review service."""
 
 from typing import Literal
 
@@ -44,3 +44,20 @@ class ReviewResult(BaseModel):
     investigated: list[dict] = []
     suppressed: list[dict] = []
     stages: list[dict] = []
+
+
+class ThreadMessage(BaseModel):
+    role: Literal["reviewer", "user"] = "user"
+    body: str = ""
+
+
+class AnswerRequest(BaseModel):
+    title: str
+    path: str | None = None
+    diff_hunk: str = ""
+    question: str
+    thread: list[ThreadMessage] = Field(default_factory=list)
+
+
+class AnswerResult(BaseModel):
+    answer: str

@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException
 
 from garmrr.agent.session import trace
 from garmrr.observability.tracing import span
-from garmrr.review.models import ReviewRequest, ReviewResult
+from garmrr.review.models import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
 from garmrr.review.orchestrator import answer, review
 from garmrr.settings import Settings
 
@@ -35,9 +35,9 @@ async def run(payload: ReviewRequest):
         trace.reset(token)
 
 
-@app.post("/answer")
-async def reply(payload: dict):
+@app.post("/answer", response_model=AnswerResult)
+async def reply(payload: AnswerRequest):
     try:
-        return await answer(Settings.load().model, payload)
+        return await answer(Settings.load().model, payload.model_dump())
     except Exception:
         raise HTTPException(502, "Answer failed") from None

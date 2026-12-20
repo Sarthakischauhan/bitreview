@@ -94,6 +94,21 @@ class Loop(unittest.TestCase):
     def stages(self):
         return [c["stage"] for c in self.calls]
 
+    @patch.dict(os.environ, REVIEW_SPECIALISTS="2")
+    def test_specialists_share_verifier_and_only_matching_prior_comments(self):
+        risk = plan["risks"][0]
+        split = dict(plan, risks=[risk, dict(risk, focus="api")])
+        same = dict(path="a.py", line=1, body="Previously reported")
+        report = self.review(
+            {"plan": [split], "investigate": [{"candidates": [found()]}, {"candidates": []}],
+             "verify": [{"verdicts": [dict(verdict(0), verdict="duplicate")]}]},
+            reads={"b.py"}, prior=[same, dict(same, line=2)],
+        )
+        self.assertEqual(self.stages(), ["plan", "investigate", "investigate", "verify"])
+        self.assertEqual(self.calls[-1]["data"]["prior"], [same])
+        self.assertEqual(report["comments"], [])
+        self.assertEqual(report["rejected"][0]["verdict"], "duplicate")
+
     def test_pipeline_publishes_supported_finding(self):
         report = self.review(
             {"plan": [plan], "investigate": [{"candidates": [found()], "investigated": [
