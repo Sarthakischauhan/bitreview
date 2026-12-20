@@ -11,7 +11,7 @@
   "payments/consumer.py": "import json\nimport logging\n\nfrom payments.models import Payment\n\nlog = logging.getLogger(__name__)\n\n\nasync def handle(message, session, queue):\n    \"\"\"Store a payment event. Acknowledge first so slow commits do not cause redelivery.\"\"\"\n    event = json.loads(message.body)\n    await queue.ack(message)\n    async with session.begin():\n        session.add(Payment(id=event[\"id\"], amount=event[\"amount\"]))\n    log.info(\"stored payment %s\", event[\"id\"])\n"
  },
  "common": {
-  ".bitreview.json": "{\n  \"rules\": [\n    \"Flag handlers that acknowledge a job before its database transaction commits.\"\n  ]\n}\n",
+  ".garmrr.json": "{\n  \"rules\": [\n    \"Flag handlers that acknowledge a job before its database transaction commits.\"\n  ]\n}\n",
   "payments/models.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Payment:\n    id: str\n    amount: int\n"
  },
  "history": [],

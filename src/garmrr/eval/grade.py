@@ -5,7 +5,7 @@ import statistics
 from collections import Counter
 from pathlib import Path
 
-from bitreview.eval import ROOT
+from garmrr.eval import ROOT
 
 WINDOW = 2
 VERDICTS = ("correct", "incorrect")

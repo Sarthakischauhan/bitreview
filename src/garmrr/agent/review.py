@@ -3,15 +3,15 @@
 import json
 from pathlib import Path
 
-from bitreview.agent import investigation
-from bitreview.agent.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
-from bitreview.agent.prompts import ANSWER, POLICY
+from garmrr.agent import investigation
+from garmrr.agent.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
+from garmrr.agent.prompts import ANSWER, POLICY
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 
 
 async def session(model, system, data, tools=(), limits=None, stage="ask"):
-    from bitreview.agent.session import complete
+    from garmrr.agent.session import complete
 
     return await complete(model, system, data, tools, limits, stage)
 
@@ -51,7 +51,7 @@ def repository(pr):
     if not isinstance(snapshot, dict):
         return None
     try:
-        from bitreview.tools.repository import RepoTools, resolve
+        from garmrr.tools.repository import RepoTools, resolve
 
         head = resolve(snapshot.get("head"))
         base, history = (

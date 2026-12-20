@@ -3,7 +3,7 @@ import re
 
 import httpx
 
-from bitreview.contract import DISMISS, TRUSTED
+from garmrr.contract import DISMISS, TRUSTED
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}

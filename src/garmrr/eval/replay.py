@@ -1,6 +1,6 @@
 """Replay labeled pull requests through the reviewer and score its findings.
 
-python -m bitreview.eval.replay --cases eval/cases --mode diff --cassettes eval/cassettes/diff \
+python -m garmrr.eval.replay --cases eval/cases --mode diff --cassettes eval/cassettes/diff \
     --cassette-mode replay --out eval/results/diff.json
 """
 import argparse
@@ -18,10 +18,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
-from bitreview.agent import investigation, prompts, session
-from bitreview.agent import review as reviewer
-from bitreview.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
-from bitreview.eval import ROOT, grade
+from garmrr.agent import investigation, prompts, session
+from garmrr.agent import review as reviewer
+from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
+from garmrr.eval import ROOT, grade
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -89,7 +89,7 @@ def changed_files(base, head):
 
 
 class Contents:
-    """Serve a tree through the GitHub contents API calls made by bitreview.config."""
+    """Serve a tree through the GitHub contents API calls made by garmrr.config."""
 
     def __init__(self, tree):
         self.tree = tree
@@ -217,7 +217,7 @@ def limits():
         if k.isupper() and isinstance(v, (int, float, dict, list, tuple)) and not isinstance(v, bool)
     }
     env = {k: v for k, v in os.environ.items()
-           if k.startswith(("REVIEW_", "BITREVIEW_")) and not re.search("KEY|SECRET|TOKEN", k)}
+           if k.startswith(("REVIEW_", "GARMRR_")) and not re.search("KEY|SECRET|TOKEN", k)}
     return json.loads(json.dumps({"worker": WORKER, "reviewer": numbers, "env": env}, default=str))
 
 

@@ -1,6 +1,6 @@
 # Setup
 
-Bitreview needs three things from you: a GitHub App, a model API key and a public HTTPS URL for webhooks. Everything else is in this repository.
+Garmr needs three things from you: a GitHub App, a model API key and a public HTTPS URL for webhooks. Everything else is in this repository.
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
 
 ## 1. Register the GitHub App
 
-1. Open [this prefilled form](https://github.com/settings/apps/new?name=Bitreview&url=https://github.com/Sarthakischauhan/bitreview&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/bitreview&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
 2. Fill in **Webhook URL** later (step 4); put any placeholder such as `https://example.com/webhook` for now.
 3. **Webhook secret:** run `openssl rand -hex 32` and paste the result. Keep it for `WEBHOOK_SECRET`.
 4. Check the form shows these, then create the app:
@@ -27,9 +27,10 @@ flowchart LR
 | Metadata | Read (mandatory) |
 | Events | Pull request, Issue comment, Pull request review comment |
 
-5. On the app page note the **App ID** and the **slug** in the public link. `BOT_LOGIN` is `<slug>[bot]`.
-6. **Generate a private key** and save the downloaded file as `app.pem` in this folder.
-7. **Install App** on the repositories to review.
+5. On the app page note the **App ID** and the **slug** in the public link. `BOT_LOGIN` is `<slug>[bot]`, which is `garmrr[bot]` for the `garmrr` app.
+6. Under **Display information**, upload `assets/garmrr-512.png` as the logo and set the badge background to `#6D3FD9`.
+7. **Generate a private key** and save the downloaded file as `app.pem` in this folder.
+8. **Install App** on the repositories to review.
 
 An existing app from the polling version works too: turn on webhooks, add the three events and Issues read.
 
@@ -48,8 +49,8 @@ Needs [flyctl](https://fly.io/docs/flyctl/install/) and a Fly account. One alway
 
 ```sh
 fly launch --no-deploy --copy-config --name <your-app-name>
-fly volumes create bitreview_data --size 1
-fly secrets set APP_ID=<id> BOT_LOGIN='<slug>[bot]' WEBHOOK_SECRET=<secret> \
+fly volumes create garmrr_data --size 1
+fly secrets set APP_ID=<id> BOT_LOGIN='garmrr[bot]' WEBHOOK_SECRET=<secret> \
   OPENAI_API_KEY=<key> APP_PRIVATE_KEY="$(cat app.pem)"
 fly deploy
 ```
@@ -74,12 +75,12 @@ In the app settings set **Webhook URL** to the address from step 3 and save. Und
 
 1. Open or push to a PR on an installed repository.
 2. Check the logs for `queued` and then `findings dry run`.
-3. Set `PUBLISH=true` (`fly secrets set PUBLISH=true` or edit `.env` and `docker compose up -d`) and push again, or comment `/bitreview`.
+3. Set `PUBLISH=true` (`fly secrets set PUBLISH=true` or edit `.env` and `docker compose up -d`) and push again, or comment `/garmrr`.
 
 ```mermaid
 sequenceDiagram
     participant G as GitHub
-    participant B as Bitreview
+    participant B as Garmr
     G->>B: webhook (signed)
     B-->>G: 202
     B->>G: read PR, files, snapshots

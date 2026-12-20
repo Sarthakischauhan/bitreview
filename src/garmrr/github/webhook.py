@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
-from bitreview.contract import TRUSTED
-from bitreview.github import pipeline
+from garmrr.contract import COMMANDS, TRUSTED
+from garmrr.github import pipeline
 
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
 jobs = queue.Queue()
@@ -40,7 +40,7 @@ def route(event, payload):
         and human
         and "pull_request" in (payload.get("issue") or {})
         and comment.get("author_association") in TRUSTED
-        and (comment.get("body") or "").strip().startswith("/bitreview")
+        and (comment.get("body") or "").strip().startswith(COMMANDS)
     ):
         return installation, repo, payload["issue"]["number"], "review"
     if (

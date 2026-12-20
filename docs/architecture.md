@@ -1,6 +1,6 @@
 # Architecture
 
-Bitreview is two services. The **worker** holds the GitHub App key, receives webhooks and publishes reviews. The **agent** holds the model key, runs the Symphony harness and reads repository snapshots. They talk over one private HTTP hop.
+Garmr is two services. The **worker** holds the GitHub App key, receives webhooks and publishes reviews. The **agent** holds the model key, runs the Symphony harness and reads repository snapshots. They talk over one private HTTP hop.
 
 ## System
 
@@ -33,7 +33,7 @@ sequenceDiagram
     W-->>G: 202 Accepted
     W->>P: queued job, same PR coalesced
     P->>G: installation token, PR, comments, files
-    P->>P: commands, .bitreview.json, incremental scope, batches
+    P->>P: commands, .garmrr.json, incremental scope, batches
     P->>G: tarballs for base and head
     loop each batch
         P->>A: POST /review with patches, rules, guidance, snapshot ids
@@ -88,15 +88,15 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph WI["worker image"]
-        GHP[bitreview.github] --> CFG[bitreview.config]
+        GHP[garmrr.github] --> CFG[garmrr.config]
     end
     subgraph AI["agent image"]
-        AG[bitreview.agent] --> TO[bitreview.tools]
+        AG[garmrr.agent] --> TO[garmrr.tools]
     end
-    GHP --> CT[bitreview.contract]
+    GHP --> CT[garmrr.contract]
     AG --> CT
     TO --> CT
-    EV[bitreview.eval] --> AG
+    EV[garmrr.eval] --> AG
     EV --> CFG
     GHP -. "HTTP only" .-> AG
 ```
@@ -107,11 +107,11 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    C[eval/cases] --> R["bitreview.eval.replay"]
+    C[eval/cases] --> R["garmrr.eval.replay"]
     R -- "diff or tools mode" --> RV[agent/review.py]
     RV --> CA[("cassettes:<br/>record or replay")]
-    R --> GR["bitreview.eval.grade"] --> REP[report.json]
-    REP --> CMP["bitreview.eval.compare<br/>A vs B"]
+    R --> GR["garmrr.eval.grade"] --> REP[report.json]
+    REP --> CMP["garmrr.eval.compare<br/>A vs B"]
 ```
 
 ## Inside one harness session

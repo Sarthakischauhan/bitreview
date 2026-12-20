@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from bitreview.eval import ROOT, grade
+from garmrr.eval import ROOT, grade
 
 NOISE = ("incorrect", "unadjudicated")
 

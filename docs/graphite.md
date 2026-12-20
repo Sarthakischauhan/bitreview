@@ -1,4 +1,4 @@
-# Bitreview against Graphite's reviewer
+# Garmr against Graphite's reviewer
 
 Graphite's AI reviewer (Graphite Agent, formerly Diamond) is the reference for now. Everything on the Graphite side comes from Graphite's own docs and its Braintrust case study; Graphite does not document its internal pipeline, so this compares behavior and evaluation, not code.
 
@@ -7,12 +7,12 @@ flowchart LR
     subgraph G["Graphite"]
         G1[New PR] --> G2["Codebase-aware review<br/>mechanism undocumented"] --> G3["Categorized comment<br/>with committable fix"] --> G4["Acceptance and<br/>downvote dashboard"]
     end
-    subgraph B["Bitreview"]
+    subgraph B["Garmr"]
         B1[Webhook] --> B2["Plan, investigate with tools,<br/>verify in a fresh session"] --> B3["Severity comment<br/>with suggestion"] --> B4["Reactions feed rejected<br/>findings; replay scores"]
     end
 ```
 
-| Area | Graphite | Bitreview |
+| Area | Graphite | Garmr |
 | --- | --- | --- |
 | Trigger | Automatically on new PRs in selected repos | Webhooks for opened, new commits, ready, commands and replies |
 | Context | "Analyzes your entire codebase" | Pinned base and head snapshots with seven read-only tools |
@@ -20,7 +20,7 @@ flowchart LR
 | Comment types | Logic, edge cases, security, performance, accidentally committed code | High or medium severity only |
 | Fixes | Committable suggestion on every comment | Suggestion only when small and certain |
 | Size limit | Skips PRs over 200,000 characters | Up to 4 batches of 42,000 patch characters |
-| Custom rules | UI prompts, file-based rules by glob, templates | `.bitreview.json` rules, path rules, guidance files |
+| Custom rules | UI prompts, file-based rules by glob, templates | `.garmrr.json` rules, path rules, guidance files |
 | Exclusions | By category, path, pattern, `linguist-generated`, PR filters | By path glob and `min_severity` |
 | Feedback | Accepted = led to a code change; upvote and downvote rates; per-rule metrics | Reactions and dismissal replies; rejected findings sent back to the model |
 | Evaluation | Datasets of accepted and rejected production comments; line-range, similarity and thumbs scorers; 90%+ acceptance target | Labeled defect suite replayed offline; precision, recall, false positives, duplicates, latency, cost |

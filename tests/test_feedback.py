@@ -8,9 +8,9 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from bitreview.agent import prompts, service
-from bitreview.github import app, pipeline
-from bitreview.github.feedback import learn
+from garmrr.agent import prompts, service
+from garmrr.github import app, pipeline
+from garmrr.github.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -86,7 +86,7 @@ class LearningTests(unittest.TestCase):
             return httpx.Response(200, json={"summary": "Change", "comments": []})
 
         mock = lambda **kw: real(transport=httpx.MockTransport(agent_call), **kw)
-        with github(broken, posts) as api, patch("bitreview.github.pipeline.httpx.AsyncClient", mock):
+        with github(broken, posts) as api, patch("garmrr.github.pipeline.httpx.AsyncClient", mock):
             asyncio.run(pipeline.process(api, self.db, "/repos/o/r/pulls/1", pr, True))
         return posts, sent
 
@@ -101,7 +101,7 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
 
     def test_reviewer_passes_rejected_feedback(self):
-        with patch("bitreview.agent.review.ask", return_value={"summary": "Change", "findings": []}) as ask:
+        with patch("garmrr.agent.review.ask", return_value={"summary": "Change", "findings": []}) as ask:
             TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
         self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.POLICY)
