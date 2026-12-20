@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from core_harness import Checkpoint
-from garmrr.agent.extensions import addons, catalog, specialize
+from garmrr.agent.extensions import ReviewSkills, addons, catalog
 from garmrr.execution.sandbox import verification_tools
 from garmrr.observability.tracing import span
 from garmrr.tools.repository import RepoTools, snapshot_from_files
@@ -17,13 +17,20 @@ class Extensions(unittest.IsolatedAsyncioTestCase):
     async def test_bundled_skills_and_journal(self):
         skills = catalog()
         self.assertEqual(set(skills), {"api", "concurrency", "regression"})
-        system = specialize("review", {"plan": {"risks": [{"focus": "api"}]}})
-        self.assertEqual(system, "review\n\n" + skills["api"])
+        from core_harness import CoreHarness, HarnessConfig
+
+        skill = ReviewSkills({"plan": {"risks": [{"focus": "api"}, {"focus": "../../etc"}]}})
+        harness = CoreHarness(registry=None, model_id="test", system_prompt="review",
+                              config=HarnessConfig(), addons=addons(None, skill))
+        self.assertEqual(harness.system_prompt, "review\n\n" + skills["api"])
         self.assertEqual(addons(None), [])
         with TemporaryDirectory() as directory:
             store = addons(Path(directory))[0].store
             await store.save_checkpoint(checkpoint=Checkpoint(session_id="run", turn=1, status="completed"))
-            self.assertTrue(list(Path(directory).rglob("*.jsonl")))
+            reopened = addons(Path(directory))[0].store
+            checkpoint = await reopened.load_checkpoint(session_id="run")
+            self.assertEqual(checkpoint.status, "completed")
+            self.assertIsNone(await reopened.load_checkpoint(session_id="other"))
 
     @patch("garmrr.observability.tracing.tracer")
     def test_no_exception_content(self, tracer):

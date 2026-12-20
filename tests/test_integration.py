@@ -12,7 +12,7 @@ def tool(tools, name):
     return next(t for t in tools if t.name == name).func
 
 
-async def investigator(model, system, data, tools, limits):
+async def investigator(model, system, data, tools, limits, *, skills=None):
     """Stand-in model that drives the real repository tools like an investigator would."""
     calls = []
 

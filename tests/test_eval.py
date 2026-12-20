@@ -32,7 +32,7 @@ def added(patch_text):
     return rows
 
 
-async def scripted(model, system, data, tools, limits):
+async def scripted(model, system, data, tools, limits, *, skills=None):
     """Stand-in for a model session: flag the first added line, then confirm every candidate."""
     if "candidates" in data:
         output = {"findings": data["candidates"]}

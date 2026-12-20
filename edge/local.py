@@ -52,7 +52,7 @@ def github(request):
     return httpx.Response(404)
 
 
-async def model(name, system, data, tools, limits):
+async def model(name, system, data, tools, limits, *, skills=None):
     assert data["title"] == "Simplify average"
     finding = {
         "path": "stats.py",

@@ -13,7 +13,7 @@ CMD ["garmrr","serve"]
 
 FROM base AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep util-linux && rm -rf /var/lib/apt/lists/*
-RUN uv sync --locked --no-editable --no-dev --extra agent --extra symphony --extra sandbox --extra tracing
+RUN uv sync --locked --no-editable --no-dev --extra agent --extra sandbox --extra tracing
 
 FROM runtime AS agent
 USER 10001

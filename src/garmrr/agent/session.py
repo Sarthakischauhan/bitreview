@@ -8,7 +8,7 @@ from contextlib import aclosing
 from contextvars import ContextVar
 from pathlib import Path
 
-from garmrr.agent.extensions import addons, specialize
+from garmrr.agent.extensions import ReviewSkills, addons
 from garmrr.observability.tracing import span
 from garmrr.settings import Settings
 
@@ -21,7 +21,7 @@ def key(model, system, data, tools):
     return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
-async def live(model, system, data, tools, limits):
+async def live(model, system, data, tools, limits, *, skills=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig
 
@@ -34,7 +34,7 @@ async def live(model, system, data, tools, limits):
             config=HarnessConfig(**limits),
             tools=list(tools),
             session_id=uuid.uuid4().hex,
-            addons=addons(Settings.load().session_dir),
+            addons=addons(Settings.load().session_dir, skills),
         )
         result = await asyncio.wait_for(
             agent.run(json.dumps(data, ensure_ascii=False)),
@@ -53,16 +53,16 @@ async def complete(model, system, data, tools=(), limits=None, stage="ask"):
     """Run one harness session; CASSETTE_MODE=record|replay stores or reuses results."""
     settings = Settings.load()
     model = settings.stage_model(stage, model)
-    if stage == "investigate" and settings.skills:
-        system = specialize(system, data)
+    skills = ReviewSkills(data) if stage == "investigate" and settings.skills else None
+    prompt = skills.prompt(system) if skills else system
     mode = os.getenv("CASSETTE_MODE", "live")
     folder = os.getenv("CASSETTE_DIR")
-    path = Path(folder) / f"{stage}-{key(model, system, data, tools)}.json" if folder else None
+    path = Path(folder) / f"{stage}-{key(model, prompt, data, tools)}.json" if folder else None
     if mode == "replay":
         record = json.loads(path.read_text())
     else:
         with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
-            record = await live(model, system, data, tools, dict(limits or {}))
+            record = await live(model, system, data, tools, dict(limits or {}), skills=skills)
             if observation is not None:
                 usage = record.get("usage", {})
                 observation.set_attribute("gen_ai.usage.input_tokens", usage.get("prompt_tokens", 0))

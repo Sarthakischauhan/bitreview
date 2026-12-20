@@ -30,7 +30,6 @@ def doctor():
         ("core_harness", True),
         ("jwt", True),
         ("e2b", cfg.backend == "e2b"),
-        ("coding_agent", cfg.skills or cfg.session_dir),
         ("opentelemetry", os.getenv("LANGFUSE_PUBLIC_KEY")),
     ):
         if enabled and not find_spec(module):
