@@ -73,14 +73,6 @@ async def process(api, db, path, pr, publish):
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
-    db.execute("create table if not exists attempts(id text primary key, n integer)")
-    with db:
-        if not db.execute(
-            "insert into attempts values (?,1) on conflict(id) do update set n=n+1 where n<3",
-            (key,),
-        ).rowcount:
-            print(path, "retry limit reached", flush=True)
-            return
     comments = []
     summaries = []
     suppressed = []
@@ -93,7 +85,9 @@ async def process(api, db, path, pr, publish):
     if tools and (snap := prepare(api, root, root.removeprefix("/repos/"), pr["base"]["sha"], sha,
                                   [f["filename"] for b in batches for f in b], pr["exclude"])):
         pr["snapshot"] = snap
-    for batch in batches:
+    for index,batch in enumerate(batches):
+        if index and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
+            return
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
         report = await review(pr, batch)

@@ -588,12 +588,11 @@ class WebhookTests(unittest.TestCase):
 
     def test_coalesce(self):
         job = (1, "o/r", 7, "review")
-        webhook.queued.clear()
-        while not webhook.jobs.empty():
-            webhook.jobs.get()
-        webhook.enqueue(job)
-        webhook.enqueue(job)
-        self.assertEqual(webhook.jobs.qsize(), 1)
-        webhook.jobs.get()
-        webhook.queued.clear()
+        import tempfile
+        from garmrr.storage.database import connect
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,STATE_DB=folder+"/state.db"):
+            webhook.enqueue(job)
+            webhook.enqueue(job)
+            with connect() as db:
+                self.assertEqual(db.execute("select count(*) from jobs").fetchone()[0],1)
 
