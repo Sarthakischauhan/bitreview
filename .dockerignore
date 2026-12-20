@@ -5,3 +5,5 @@
 !src/bitreview/**
 **/__pycache__
 **/*.pyc
+!deploy
+!deploy/start.sh

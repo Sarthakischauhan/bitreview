@@ -22,7 +22,7 @@ from bitreview.github.snapshot import prepare
 async def review(pr, files):
     async with httpx.AsyncClient(timeout=400) as client:
         response = await client.post(
-            "http://agent:8000/review",
+            os.getenv("AGENT_URL", "http://agent:8000") + "/review",
             json={
                 "title": pr["title"],
                 "body": pr.get("body"),

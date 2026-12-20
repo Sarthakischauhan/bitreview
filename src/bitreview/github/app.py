@@ -10,7 +10,7 @@ import jwt
 
 def app_token():
     now = int(time.time())
-    key = Path("/run/app.pem").read_text()
+    key = os.getenv("APP_PRIVATE_KEY") or Path(os.getenv("APP_PRIVATE_KEY_PATH", "/run/app.pem")).read_text()
     return jwt.encode(
         dict(iat=now - 60, exp=now + 540, iss=os.environ["APP_ID"]),
         key,
@@ -20,7 +20,7 @@ def app_token():
 
 def client(token, transport=None):
     return httpx.Client(
-        base_url="https://api.github.com",
+        base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
         headers={"Authorization": "Bearer " + token},
         timeout=30,
         transport=transport,
