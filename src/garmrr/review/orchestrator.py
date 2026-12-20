@@ -3,9 +3,9 @@
 import json
 from pathlib import Path
 
+from garmrr.agent.prompts import ANSWER, POLICY
 from garmrr.review import investigation
 from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
-from garmrr.agent.prompts import ANSWER, POLICY
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 
@@ -42,8 +42,10 @@ async def diff_review(model, pr, data, anchors):
     )
     report["verified"] = len(verified["findings"])
     kept = locations(verified["findings"])
-    report["rejected"] = [dict(path=p, line=n, verdict="unconfirmed", reason="Not returned by verifier")
-                          for p,start,n in locations(candidates) - kept]
+    report["rejected"] = [
+        dict(path=p, line=n, verdict="unconfirmed", reason="Not returned by verifier")
+        for p, start, n in locations(candidates) - kept
+    ]
     report["comments"] = publishable(
         verified["findings"], pr, anchors, locations(candidates), report["suppressed"]
     )
@@ -59,17 +61,13 @@ def repository(pr):
         from garmrr.tools.repository import RepoTools, resolve
 
         head = resolve(snapshot.get("head"))
-        base, history = (
-            resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history")
-        )
+        base, history = (resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history"))
     except Exception:
         return None
     if head is None or not Path(head).is_dir():
         return None
     exclude = tuple(p for p in pr.get("exclude") or () if isinstance(p, str))
-    return lambda calls: RepoTools(
-        head, base, exclude=exclude, max_calls=calls, history=history
-    )
+    return lambda calls: RepoTools(head, base, exclude=exclude, max_calls=calls, history=history)
 
 
 async def review(model, pr, files):

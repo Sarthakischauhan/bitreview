@@ -9,7 +9,7 @@ from typing import NotRequired, TypedDict
 
 # GitHub author associations whose commands, thread replies and dismissals count.
 # Slash commands start with the app slug; /garmr is accepted as a typo-friendly alias.
-COMMANDS = ("/garmrr", "/garmr")
+COMMANDS = ("/garmrr", "/garmr", "/bitreview")
 
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 

@@ -1,11 +1,14 @@
 """Plan, investigate and verify findings with repository tools, then keep supported ones."""
 
+import asyncio
 import json
-from garmrr.review.ranking import rank
 
 from garmrr.agent import session
-from garmrr.review.findings import locations, publishable, summarize
 from garmrr.agent.prompts import INVESTIGATE, PLAN, VERIFY
+from garmrr.execution.sandbox import verification_tools
+from garmrr.review.findings import locations, publishable, summarize
+from garmrr.review.ranking import rank
+from garmrr.settings import Settings
 
 FOCUS = {"correctness", "regression", "concurrency", "performance", "api", "tests"}
 VERDICTS = {"supported", "refuted", "insufficient_evidence", "pre_existing", "duplicate"}
@@ -139,17 +142,33 @@ async def investigate(model, pr, data, anchors, make):
 
     def reject(c, verdict, reason):
         c = c if isinstance(c, dict) else {}
-        rejected.append(
-            dict(path=c.get("path"), line=c.get("line"), verdict=verdict, reason=reason)
-        )
+        rejected.append(dict(path=c.get("path"), line=c.get("line"), verdict=verdict, reason=reason))
 
-    if plan["risks"]:
+    async def investigate_group(risks):
         tools = make(LIMITS["investigate"]["max_tool_calls"])
-        found = await call(INVESTIGATE, dict(data, plan=plan), tools.tools(), "investigate")
-        reads |= read_paths(tools, sessions[-1])
-        report["investigated"] = valid(
-            lambda i: {"hypothesis": words(i["hypothesis"]), "outcome": words(i["outcome"])},
-            rows(found, "investigated", 8),
+        found = await call(
+            INVESTIGATE, dict(data, plan=dict(plan, risks=risks)), tools.tools(), "investigate"
+        )
+        return found, read_paths(tools, sessions[-1])
+
+    groups = {}
+    for risk in plan["risks"]:
+        groups.setdefault(risk["focus"], []).append(risk)
+    slots = min(Settings.load().specialists, len(groups))
+    tasks = [[] for _ in range(slots)]
+    for i, group in enumerate(groups.values()):
+        tasks[i % slots].extend(group)
+    report["investigated"] = []
+    async with asyncio.TaskGroup() as pool:
+        investigations = [pool.create_task(investigate_group(group)) for group in tasks]
+    for task in investigations:
+        found, group_reads = task.result()
+        reads.update(group_reads)
+        report["investigated"].extend(
+            valid(
+                lambda i: {"hypothesis": words(i["hypothesis"]), "outcome": words(i["outcome"])},
+                rows(found, "investigated", 8),
+            )
         )
         for raw in rows(found, "candidates"):
             try:
@@ -157,7 +176,7 @@ async def investigate(model, pr, data, anchors, make):
             except (KeyError, TypeError, ValueError):
                 reject(raw, "invalid", "Malformed or not on an added line.")
                 continue
-            c["evidence"] = [e for e in c["evidence"] if e["path"] in reads]
+            c["evidence"] = [e for e in c["evidence"] if e["path"] in group_reads]
             if c["evidence"]:
                 candidates.append(c)
             else:
@@ -165,7 +184,13 @@ async def investigate(model, pr, data, anchors, make):
     if candidates:
         tools = make(LIMITS["verify"]["max_tool_calls"])
         payload = dict(data, plan=plan, candidates=candidates)
-        result = await call(VERIFY, payload, tools.tools(), "verify")
+        payload.pop("base_context", None)
+        anchors_to_check = {(c["path"], c["line"]) for c in candidates}
+        payload["prior"] = [
+            item for item in pr.get("prior", []) if (item.get("path"), item.get("line")) in anchors_to_check
+        ][:12]
+        async with verification_tools(tools) as available:
+            result = await call(VERIFY, payload, available, "verify")
         reads |= read_paths(tools, sessions[-1])
         verdicts = {}
         for v in rows(result, "verdicts"):

@@ -3,8 +3,7 @@ import hashlib
 import hmac
 import json
 import os
-from contextlib import nullcontext
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request, Response
 

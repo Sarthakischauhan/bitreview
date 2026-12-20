@@ -1,25 +1,43 @@
-import os
-
 from fastapi import FastAPI, HTTPException
 
+from garmrr.agent.session import trace
+from garmrr.observability.tracing import span
+from garmrr.review.models import ReviewRequest, ReviewResult
 from garmrr.review.orchestrator import answer, review
+from garmrr.settings import Settings
 
 app = FastAPI()
 
 
-@app.post("/review")
-async def run(payload: dict):
+def summary(record):
+    return {
+        "stage": record["stage"],
+        "model": record.get("model"),
+        "session": record.get("session_id"),
+        "elapsed": record.get("elapsed"),
+        "usage": record.get("usage", {}),
+        "calls": len(record.get("tool_calls", [])),
+    }
+
+
+@app.post("/review", response_model=ReviewResult, response_model_exclude_none=True)
+async def run(payload: ReviewRequest):
+    data = payload.model_dump()
+    records = []
+    token = trace.set(records)
     try:
-        return await review(
-            os.getenv("REVIEW_MODEL", "openai:gpt-5.4-mini"), payload, payload["files"]
-        )
+        with span("garmrr.review", review_id=payload.review_id):
+            result = await review(Settings.load().model, data, data["files"])
+            return dict(result, stages=[summary(r) for r in records])
     except Exception:
         raise HTTPException(502, "Review failed") from None
+    finally:
+        trace.reset(token)
 
 
 @app.post("/answer")
 async def reply(payload: dict):
     try:
-        return await answer(os.getenv("REVIEW_MODEL", "openai:gpt-5.4-mini"), payload)
+        return await answer(Settings.load().model, payload)
     except Exception:
         raise HTTPException(502, "Answer failed") from None

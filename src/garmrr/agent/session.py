@@ -3,9 +3,14 @@ import hashlib
 import json
 import os
 import time
+import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
 from pathlib import Path
+
+from garmrr.agent.extensions import addons, specialize
+from garmrr.observability.tracing import span
+from garmrr.settings import Settings
 
 trace = ContextVar("trace", default=None)
 
@@ -28,6 +33,8 @@ async def live(model, system, data, tools, limits):
             system_prompt=system,
             config=HarnessConfig(**limits),
             tools=list(tools),
+            session_id=uuid.uuid4().hex,
+            addons=addons(Settings.load().session_dir),
         )
         result = await asyncio.wait_for(
             agent.run(json.dumps(data, ensure_ascii=False)),
@@ -37,22 +44,33 @@ async def live(model, system, data, tools, limits):
         "output_text": result.output_text,
         "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in result.tool_calls],
         "usage": result.usage.model_dump(),
+        "session_id": agent.session_id,
         "elapsed": round(time.monotonic() - started, 3),
     }
 
 
 async def complete(model, system, data, tools=(), limits=None, stage="ask"):
     """Run one harness session; CASSETTE_MODE=record|replay stores or reuses results."""
+    settings = Settings.load()
+    model = settings.stage_model(stage, model)
+    if stage == "investigate" and settings.skills:
+        system = specialize(system, data)
     mode = os.getenv("CASSETTE_MODE", "live")
     folder = os.getenv("CASSETTE_DIR")
     path = Path(folder) / f"{stage}-{key(model, system, data, tools)}.json" if folder else None
     if mode == "replay":
         record = json.loads(path.read_text())
     else:
-        record = await live(model, system, data, tools, dict(limits or {}))
+        with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
+            record = await live(model, system, data, tools, dict(limits or {}))
+            if observation is not None:
+                usage = record.get("usage", {})
+                observation.set_attribute("gen_ai.usage.input_tokens", usage.get("prompt_tokens", 0))
+                observation.set_attribute("gen_ai.usage.output_tokens", usage.get("completion_tokens", 0))
+                observation.set_attribute("garmrr.tool_calls", len(record.get("tool_calls", [])))
         if mode == "record" and path:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
     if (log := trace.get()) is not None:
-        log.append(dict(record, stage=stage))
+        log.append(dict(record, stage=stage, model=model))
     return record

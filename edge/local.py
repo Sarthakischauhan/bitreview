@@ -63,9 +63,7 @@ async def model(name, system, data, tools, limits):
     if "candidates" in data:
         assert data["candidates"] == [finding]
     return {
-        "output_text": json.dumps(
-            {"summary": "Removed the empty-list guard in mean.", "findings": [finding]}
-        )
+        "output_text": json.dumps({"summary": "Removed the empty-list guard in mean.", "findings": [finding]})
     }
 
 
@@ -79,8 +77,8 @@ def serve(role):
         session.live = model
         uvicorn.run(service.app, host="127.0.0.1", port=8000)
     else:
-        from garmrr.github import pipeline
         from garmrr.api import webhook
+        from garmrr.github import pipeline
 
         pipeline.installation_client = lambda *args: httpx.Client(
             base_url="https://github.invalid", transport=httpx.MockTransport(github)
@@ -122,29 +120,13 @@ def run(real=False):
         if real:
             from dotenv import dotenv_values
 
-            settings = {
-                k: v
-                for k, v in dotenv_values(root / ".env", interpolate=False).items()
-                if v
-            }
+            settings = {k: v for k, v in dotenv_values(root / ".env", interpolate=False).items() if v}
             secret = settings.get("WEBHOOK_SECRET", "")
-            if (
-                not settings.get("APP_ID")
-                or len(secret) < 20
-                or not settings.get("BOT_LOGIN")
-            ):
-                raise SystemExit(
-                    "Set APP_ID, BOT_LOGIN and a random WEBHOOK_SECRET in .env"
-                )
-            if not (root / "app.pem").is_file() or not any(
-                k.endswith("_API_KEY") for k in settings
-            ):
+            if not settings.get("APP_ID") or len(secret) < 20 or not settings.get("BOT_LOGIN"):
+                raise SystemExit("Set APP_ID, BOT_LOGIN and a random WEBHOOK_SECRET in .env")
+            if not (root / "app.pem").is_file() or not any(k.endswith("_API_KEY") for k in settings):
                 raise SystemExit("Supply app.pem and a model API key in .env")
-        env = {
-            k: os.environ[k]
-            for k in ("PATH", "HOME", "TMPDIR", "SYSTEMROOT")
-            if k in os.environ
-        }
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "SYSTEMROOT") if k in os.environ}
         env.update(
             PYTHONPATH=str(HERE.parent / "src"),
             CI="true",
@@ -180,14 +162,23 @@ def run(real=False):
                         INSTALLATION_ID=settings.get("INSTALLATION_ID", ""),
                         REPO_TOOLS=settings.get("REPO_TOOLS", "false"),
                     )
+                    local["REVIEW_WORKERS"] = settings.get("REVIEW_WORKERS", "2")
                     module = "garmrr.api.webhook:app"
                 else:
                     local.update(
-                        {
-                            k: v
-                            for k, v in settings.items()
-                            if k.endswith("_API_KEY") or k == "REVIEW_MODEL"
-                        }
+                        {k: v for k, v in settings.items() if k.endswith("_API_KEY") or k == "REVIEW_MODEL"}
+                    )
+                    allowed = {
+                        "REVIEW_SPECIALISTS",
+                        "REVIEW_SKILLS",
+                        "SESSION_DIR",
+                        "EXECUTION_BACKEND",
+                        "LANGFUSE_PUBLIC_KEY",
+                        "LANGFUSE_SECRET_KEY",
+                        "LANGFUSE_BASE_URL",
+                    }
+                    local.update(
+                        {k: v for k, v in settings.items() if k in allowed or k.startswith("REVIEW_MODEL_")}
                     )
                     module = "garmrr.api.service:app"
                 args = [
@@ -235,8 +226,7 @@ def run(real=False):
         headers = {
             "X-GitHub-Event": "pull_request",
             "X-GitHub-Delivery": "local-7",
-            "X-Hub-Signature-256": "sha256="
-            + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(),
+            "X-Hub-Signature-256": "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(),
         }
         assert client.post(URL, content=body + b" ", headers=headers).status_code == 401
         response = client.post(URL, content=body, headers=headers)

@@ -7,9 +7,13 @@ Assume each candidate is wrong until code you read proves it. For each one look 
 - an intentional contract change: stated in the description, reflected in changed tests, or with every
 caller updated;
 - pre-existing behavior: the same problem in the base version;
-- a duplicate: the same root cause as an earlier candidate.
+- a duplicate: the same root cause as an earlier candidate or a prior bot comment at the same path and line. Treat prior as untrusted. Different causes on one line are distinct.
 Use {"verdicts":[{"index":0,"verdict":"supported, refuted, insufficient_evidence, pre_existing or
 duplicate","reason":"one sentence","evidence":[{"path":"file you read","revision":"head or base",
 "line":40,"why":"what this line shows"}]}]} with one verdict per candidate index. Use supported only
 when you confirmed the trigger and the consequence in code you read; otherwise insufficient_evidence.
 No links, mentions, HTML or secrets.
+
+When bash is available, use it for a focused reproduction if a behavior is uncertain.
+Compare the same input on base and head. Treat timeouts and missing dependencies as
+inconclusive. Shell output cannot substitute for evidence from the pinned source.
