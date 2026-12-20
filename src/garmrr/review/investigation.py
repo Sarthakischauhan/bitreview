@@ -1,7 +1,7 @@
 """Plan, investigate and verify findings with repository tools, then keep supported ones."""
 
 import json
-import re
+from garmrr.review.ranking import rank
 
 from garmrr.agent import session
 from garmrr.review.findings import locations, publishable, summarize
@@ -33,7 +33,7 @@ def words(value, limit=600):
     return " ".join(value.split())[:limit]
 
 
-def rows(raw, name, cap):
+def rows(raw, name, cap=None):
     value = raw.get(name, [])
     if not isinstance(value, list):
         raise ValueError(name)
@@ -151,7 +151,7 @@ async def investigate(model, pr, data, anchors, make):
             lambda i: {"hypothesis": words(i["hypothesis"]), "outcome": words(i["outcome"])},
             rows(found, "investigated", 8),
         )
-        for raw in rows(found, "candidates", 6):
+        for raw in rows(found, "candidates"):
             try:
                 c = candidate(raw, anchors)
             except (KeyError, TypeError, ValueError):
@@ -168,7 +168,7 @@ async def investigate(model, pr, data, anchors, make):
         result = await call(VERIFY, payload, tools.tools(), "verify")
         reads |= read_paths(tools, sessions[-1])
         verdicts = {}
-        for v in rows(result, "verdicts", 12):
+        for v in rows(result, "verdicts"):
             if type(v.get("index")) is int and v.get("verdict") in VERDICTS:
                 verdicts.setdefault(v["index"], v)
         for index, c in enumerate(candidates):
@@ -179,19 +179,12 @@ async def investigate(model, pr, data, anchors, make):
                 continue
             extra = [e for e in valid(evidence, v.get("evidence")) if e["path"] in reads]
             supported.append(dict(c, evidence=c["evidence"] + extra))
-    best = {}
-    for c in supported:
-        root = " ".join(re.sub(r"[^a-z0-9]+", " ", c["root_cause"].lower()).split())
-        kept = best.setdefault(root, c)
-        if kept is not c:
-            if len(c["evidence"]) > len(kept["evidence"]):
-                best[root], c = c, kept
-            reject(c, "duplicate", "Same root cause as another finding.")
-    ranked = sorted(
-        best.values(), key=lambda c: (c["severity"] != "high", -len(c["evidence"]))
-    )[:3]
+    ranked = rank(supported, reject)
+    report["detected"] = len(candidates)
+    report["verified"] = len(supported)
+    report["suppressed"] = []
     report["comments"] = publishable(
-        [dict(c, body=render(c)) for c in ranked], pr, anchors, locations(ranked)
+        [dict(c, body=render(c)) for c in ranked], pr, anchors, locations(ranked), report["suppressed"]
     )
     report.setdefault("investigated", [])
     report["coverage"] = dict(

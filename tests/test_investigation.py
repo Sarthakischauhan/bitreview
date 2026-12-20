@@ -18,7 +18,7 @@ from garmrr.github import pipeline
 
 NAMES = ["read_file", "search_code", "find_references", "find_callers",
          "read_base_version", "git_history", "find_related_tests"]
-diff = [{"filename": "a.py", "patch": "@@ -1,1 +1,5 @@\n-a\n+b\n+c\n+d\n+e"}]
+diff = [{"filename": "a.py", "patch": "@@ -1,1 +1,5 @@\n-a\n+b\n+c\n+d\n+e\n+f"}]
 pr = {"title": "Return zero for empty input", "body": "Empty lists now return 0."}
 plan = {
     "intent": "Return zero for empty input.",
@@ -138,6 +138,13 @@ class Loop(unittest.TestCase):
              (4, "insufficient_evidence", "No verdict.")],
         )
 
+    def test_all_five_supported_findings_reach_publication_policy(self):
+        items = [found(n, root=f"Independent failure {n}") for n in range(1, 6)]
+        report = self.review({"plan": [plan], "investigate": [{"candidates": items}],
+                              "verify": [{"verdicts": [verdict(n) for n in range(5)]}]}, reads={"b.py"})
+        self.assertEqual([c["line"] for c in report["comments"]], list(range(1, 6)))
+        self.assertEqual((report["detected"], report["verified"]), (5, 5))
+
     def test_duplicates_merge_by_root_cause(self):
         weak = found(1, root="Zero is falsy in callers.")
         strong = found(2, root="zero is FALSY in callers", paths=("b.py", "c.py"))
@@ -190,7 +197,7 @@ class Loop(unittest.TestCase):
     def test_no_snapshot_uses_diff_only(self):
         script = {"ask": [{"summary": "Change", "findings": []}]}
         report = self.review(script, snapshot=False)
-        self.assertEqual(report, {"summary": "Change", "comments": [],
+        self.assertEqual(report, {"summary": "Change", "comments": [], "detected": 0, "verified": 0, "suppressed": [], "rejected": [],
                                   "coverage": {"mode": "diff"}})
         self.assertEqual(self.stages(), ["ask"])
         self.assertEqual(FakeTools.made, [])

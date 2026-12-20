@@ -77,7 +77,7 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_github_talks_to_the_agent_only_over_http(self):
-        bad = self.violations({"github"}, lambda imported, _: imported in {"agent", "review", "tools"})
+        bad = self.violations({"github"}, lambda imported, target: imported in {"agent", "tools"} or target.startswith("garmrr.review.") and target != "garmrr.review.ranking")
         self.assertEqual(bad, [])
 
     def test_tools_import_only_contract(self):

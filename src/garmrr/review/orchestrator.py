@@ -23,7 +23,7 @@ async def run(model, system, data, tools=(), limits=None, stage="ask"):
 async def ask(model, task, data):
     output = json.loads(await run(model, POLICY + "\n" + task, data))
     findings = output["findings"]
-    if not isinstance(findings, list) or len(findings) > 3:
+    if not isinstance(findings, list):
         raise ValueError("Invalid findings")
     return output
 
@@ -32,6 +32,7 @@ async def diff_review(model, pr, data, anchors):
     result = await ask(model, "Identify changed behavior and concrete defects.", data)
     report = {"summary": summarize(result["summary"]), "comments": []}
     candidates = result["findings"]
+    report.update(detected=len(candidates), verified=0, suppressed=[], rejected=[])
     if not candidates or not anchors:
         return report
     verified = await ask(
@@ -39,8 +40,12 @@ async def diff_review(model, pr, data, anchors):
         "Try to disprove each candidate. Return only surviving defects at their original locations.",
         dict(data, candidates=candidates),
     )
+    report["verified"] = len(verified["findings"])
+    kept = locations(verified["findings"])
+    report["rejected"] = [dict(path=p, line=n, verdict="unconfirmed", reason="Not returned by verifier")
+                          for p,start,n in locations(candidates) - kept]
     report["comments"] = publishable(
-        verified["findings"], pr, anchors, locations(candidates)
+        verified["findings"], pr, anchors, locations(candidates), report["suppressed"]
     )
     return report
 

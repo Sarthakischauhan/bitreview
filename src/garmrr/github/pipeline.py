@@ -14,6 +14,7 @@ from garmrr.config import (
     settings,
 )
 from garmrr.github import threads
+from garmrr.review.ranking import select_comments
 from garmrr.github.app import allowed, installation_client, pages
 from garmrr.github.feedback import learn
 from garmrr.github.snapshot import prepare
@@ -82,6 +83,7 @@ async def process(api, db, path, pr, publish):
             return
     comments = []
     summaries = []
+    suppressed = []
     warnings = set()
     if batches:
         paths = config.get("guidance", GUIDANCE)
@@ -98,10 +100,15 @@ async def process(api, db, path, pr, publish):
         summaries.append("- " + report["summary"])
         warnings.add((report.get("coverage") or {}).get("warning"))
         comments.extend(report["comments"])
+        suppressed.extend(report.get("suppressed", []))
     if publish and comments:
-        comments = unseen(api, path, comments)
-    comments.sort(key=lambda c: not c["body"].startswith("**High**"))
-    comments = comments[: config.get("max_comments", 5)]
+        fresh_comments = unseen(api, path, comments)
+        suppressed.extend(dict(path=c["path"], line=c["line"], reason="already_posted")
+                          for c in comments if c not in fresh_comments)
+        comments = fresh_comments
+    comments = select_comments(comments, config.get("max_comments", 5), suppressed)
+    if suppressed:
+        print(path, "suppressed", suppressed, flush=True)
     current = api.get(path).raise_for_status().json()
     if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
         return
