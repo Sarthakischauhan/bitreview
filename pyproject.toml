@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "bitreview"
+name = "garmrr"
 version = "0.1.0"
 description = "Self-hosted GitHub pull request reviews"
 readme = "README.md"

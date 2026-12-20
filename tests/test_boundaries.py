@@ -8,15 +8,15 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def area(module):
-    """bitreview.agent.review -> agent, bitreview.contract -> contract, bitreview -> ''."""
+    """garmrr.agent.review -> agent, garmrr.contract -> contract, garmrr -> ''."""
     parts = module.split(".")
     return parts[1] if len(parts) > 1 else ""
 
 
 def modules():
-    """Every module under src/bitreview with the bitreview modules and names it imports, lazy imports included."""
+    """Every module under src/garmrr with the garmrr modules and names it imports, lazy imports included."""
     found = {}
-    for path in sorted((SRC / "bitreview").rglob("*.py")):
+    for path in sorted((SRC / "garmrr").rglob("*.py")):
         parts = path.relative_to(SRC).with_suffix("").parts
         name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
         imports = []
@@ -31,13 +31,13 @@ def modules():
                     imports.append((node.module, a.name, node.lineno))
         found[name] = [
             (target, alias, line) for target, alias, line in imports
-            if target.split(".")[0] == "bitreview" or target.startswith("relative")
+            if target.split(".")[0] == "garmrr" or target.startswith("relative")
         ]
     return found
 
 
 def targets(target, alias):
-    """`from bitreview.agent import review` imports bitreview.agent.review; `from bitreview.config import x` imports config."""
+    """`from garmrr.agent import review` imports garmrr.agent.review; `from garmrr.config import x` imports config."""
     if alias:
         path = SRC.joinpath(*target.split("."), alias)
         if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
@@ -61,11 +61,11 @@ class Boundaries(unittest.TestCase):
         return bad
 
     def test_scanner_sees_imports(self):
-        self.assertIn("bitreview.github.pipeline", self.modules)
-        imported = {targets(t, a) for t, a, _ in self.modules["bitreview.github.pipeline"]}
-        self.assertIn("bitreview.config", imported)
-        lazy = {targets(t, a) for t, a, _ in self.modules["bitreview.agent.review"]}
-        self.assertIn("bitreview.tools.repository", lazy)
+        self.assertIn("garmrr.github.pipeline", self.modules)
+        imported = {targets(t, a) for t, a, _ in self.modules["garmrr.github.pipeline"]}
+        self.assertIn("garmrr.config", imported)
+        lazy = {targets(t, a) for t, a, _ in self.modules["garmrr.agent.review"]}
+        self.assertIn("garmrr.tools.repository", lazy)
 
     def test_imports_are_absolute(self):
         relative = [f"{n}:{line}" for n, imports in self.modules.items()
@@ -84,7 +84,7 @@ class Boundaries(unittest.TestCase):
         bad = self.violations({"tools"}, lambda imported, own: imported not in {"contract", own})
         self.assertEqual(bad, [])
 
-    def test_contract_imports_nothing_from_bitreview(self):
+    def test_contract_imports_nothing_from_garmrr(self):
         bad = self.violations({"contract"}, lambda imported, _: True)
         self.assertEqual(bad, [])
 

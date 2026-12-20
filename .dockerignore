@@ -1,8 +1,8 @@
 *
 !Dockerfile
 !src
-!src/bitreview
-!src/bitreview/**
+!src/garmrr
+!src/garmrr/**
 **/__pycache__
 **/*.pyc
 !deploy

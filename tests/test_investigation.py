@@ -12,9 +12,9 @@ from unittest.mock import patch
 import httpx
 from core_harness.tools import Tool
 
-from bitreview.agent import investigation
-from bitreview.agent import review as reviewer
-from bitreview.github import pipeline
+from garmrr.agent import investigation
+from garmrr.agent import review as reviewer
+from garmrr.github import pipeline
 
 NAMES = ["read_file", "search_code", "find_references", "find_callers",
          "read_base_version", "git_history", "find_related_tests"]
@@ -60,10 +60,10 @@ class Loop(unittest.TestCase):
         self.root = Path(folder.name)
         (self.root / "snap-head").mkdir()
         (self.root / "snap-base").mkdir()
-        fake = types.ModuleType("bitreview.tools.repository")
+        fake = types.ModuleType("garmrr.tools.repository")
         fake.RepoTools = FakeTools
         fake.resolve = lambda ref: self.root / ref if ref else None
-        modules = patch.dict(sys.modules, {"bitreview.tools.repository": fake})
+        modules = patch.dict(sys.modules, {"garmrr.tools.repository": fake})
         modules.start()
         self.addCleanup(modules.stop)
         FakeTools.made = []
@@ -88,7 +88,7 @@ class Loop(unittest.TestCase):
             default = {"head": "snap-head", "base": "snap-base", "history": None}
             payload["snapshot"] = default if snapshot is True else snapshot
             payload["exclude"] = ["secret/*"]
-        with patch("bitreview.agent.session.complete", complete):
+        with patch("garmrr.agent.session.complete", complete):
             return asyncio.run(reviewer.review("m", payload, diff))
 
     def stages(self):
@@ -197,7 +197,7 @@ class Loop(unittest.TestCase):
         gone = self.review(script, snapshot={"head": "gone"})
         self.assertEqual(gone["coverage"]["warning"], reviewer.NO_CONTEXT)
         self.assertEqual(self.stages(), ["ask", "ask"])
-        with patch.dict(sys.modules, {"bitreview.tools.repository": None}):
+        with patch.dict(sys.modules, {"garmrr.tools.repository": None}):
             self.assertIsNone(reviewer.repository({"snapshot": {"head": "snap-head"}}))
 
     def test_worker_appends_warning(self):
@@ -223,7 +223,7 @@ class Loop(unittest.TestCase):
         with (
             httpx.Client(base_url="https://example.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("bitreview.github.pipeline.review", return_value=report),
+            patch("garmrr.github.pipeline.review", return_value=report),
         ):
             asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
         db.close()

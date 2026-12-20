@@ -3,9 +3,9 @@
 import json
 import re
 
-from bitreview.agent import session
-from bitreview.agent.findings import locations, publishable, summarize
-from bitreview.agent.prompts import INVESTIGATE, PLAN, VERIFY
+from garmrr.agent import session
+from garmrr.agent.findings import locations, publishable, summarize
+from garmrr.agent.prompts import INVESTIGATE, PLAN, VERIFY
 
 FOCUS = {"correctness", "regression", "concurrency", "performance", "api", "tests"}
 VERDICTS = {"supported", "refuted", "insufficient_evidence", "pre_existing", "duplicate"}

@@ -2,28 +2,28 @@
 
 Replay labeled pull requests through the reviewer, score its findings against known defects and compare runs. This is milestone 1 of the [roadmap](../PLAN.md).
 
-Run these from the repository root with `src` importable (`pip install -e .` or `PYTHONPATH=src`). The runner code lives in `src/bitreview/eval`; cases and adjudications stay here.
+Run these from the repository root with `src` importable (`pip install -e .` or `PYTHONPATH=src`). The runner code lives in `src/garmrr/eval`; cases and adjudications stay here.
 
 ```sh
 # Record model responses once (needs the model key)
-python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
+python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
 # Replay them offline, as CI does
-python -m bitreview.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
+python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
 # Same cases with read-only repository tools
-python -m bitreview.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
+python -m garmrr.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
 # Per-PR and aggregate differences, missed defects and noise examples
-python -m bitreview.eval.compare eval/results/diff.json eval/results/tools.json
+python -m garmrr.eval.compare eval/results/diff.json eval/results/tools.json
 # Score a report again after adding adjudications
-python -m bitreview.eval.grade eval/results/tools.json --write
+python -m garmrr.eval.grade eval/results/tools.json --write
 ```
 
 Other options: `--case ID` (repeatable), `--split dev|heldout|all`, `--model`, `--cases DIR`, `--adjudications FILE`, `--price-in` and `--price-out` in USD per million tokens (default 0.25 and 2.0). `--cassette-mode live` calls the model without storing anything. Record and replay need `--cassettes`, and replay is the default so a forgotten flag never spends money. Keep separate cassette folders per mode and model. A replay with a changed prompt, model or input misses its cassette, and the case is reported as an error.
 
 ## What a run does
 
-For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.bitreview.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `bitreview.agent.review.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
+For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `garmrr.agent.review.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
 
-Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/bitreview/agent/prompts.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
+Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/agent/prompts.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
 
 ## Case format
 
@@ -88,10 +88,10 @@ Reports also give the number of PRs, clean PRs, errors, defects, findings, adjud
 
 ## Importing benchmark and Symphony PRs
 
-`bitreview.eval.import_git` builds a case from a local checkout. It does not use the network, so download and pin datasets first.
+`garmrr.eval.import_git` builds a case from a local checkout. It does not use the network, so download and pin datasets first.
 
 ```sh
-python -m bitreview.eval.import_git --repo ~/src/symphony --base <base-sha> --head <head-sha> \
+python -m garmrr.eval.import_git --repo ~/src/symphony --base <base-sha> --head <head-sha> \
   --labels labels/symphony-412.json --source symphony --dataset-version 2026-12-19
 ```
 

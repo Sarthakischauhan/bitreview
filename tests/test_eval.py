@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bitreview.agent import prompts
-from bitreview.agent import review as reviewer
-from bitreview.eval import compare, grade, import_git, replay
+from garmrr.agent import prompts
+from garmrr.agent import review as reviewer
+from garmrr.eval import compare, grade, import_git, replay
 
 CASES = Path(__file__).resolve().parent.parent / "eval" / "cases"
 
@@ -197,7 +197,7 @@ class Runner(unittest.TestCase):
             return {"summary": "s", "comments": [], "coverage": "tools"}
 
         case = json.loads((CASES / "py-return-contract-caller.json").read_text())
-        with tempfile.TemporaryDirectory() as folder, patch("bitreview.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
             report = run("--case", case["id"], "--mode", "tools", "--cassette-mode", "live",
                          "--out", f"{folder}/r.json")
         refs = {k: f"{case['id']}/{k}" for k in ("base", "head")}
@@ -227,7 +227,7 @@ class Runner(unittest.TestCase):
                 {"path": files[0]["filename"], "line": 5, "side": "RIGHT", "body": "**High** · h"},
             ]}
 
-        with tempfile.TemporaryDirectory() as folder, patch("bitreview.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
             report = run("--case", "py-config-default-flip", "--case", "py-ack-before-commit",
                          "--cassette-mode", "live", "--out", f"{folder}/r.json")
             saved = json.loads(Path(folder, "r.json").read_text())
@@ -242,14 +242,14 @@ class Runner(unittest.TestCase):
 
     def test_excluded_and_skipped(self):
         case = json.loads((CASES / "docs-only.json").read_text())
-        case["common"][".bitreview.json"] = json.dumps({"exclude": ["docs/*"]})
+        case["common"][".garmrr.json"] = json.dumps({"exclude": ["docs/*"]})
         case["head"]["big.txt"] = "x\n" * 30000
         args = replay.parser().parse_args(["--cassette-mode", "live"])
 
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with patch("bitreview.agent.review.review", review):
+        with patch("garmrr.agent.review.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md"], ["docs/config.md"], ["big.txt"]))
 
@@ -257,7 +257,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with tempfile.TemporaryDirectory() as folder, patch("bitreview.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
             first = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/a.json")
             with patch.object(prompts, "POLICY", prompts.POLICY + " "):
                 second = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/b.json")
@@ -285,11 +285,11 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("bitreview.agent.session.live", scripted):
+            with patch("garmrr.agent.session.live", scripted):
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("bitreview.agent.session.live", offline):
+            with patch("garmrr.agent.session.live", offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")

@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 import jwt
-from bitreview.github import app, webhook
+from garmrr.github import app, webhook
 
 
 class Deploy(unittest.TestCase):

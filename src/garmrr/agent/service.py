@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI, HTTPException
 
-from bitreview.agent.review import answer, review
+from garmrr.agent.review import answer, review
 
 app = FastAPI()
 

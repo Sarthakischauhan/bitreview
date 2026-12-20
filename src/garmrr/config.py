@@ -2,7 +2,7 @@ import base64
 import json
 from fnmatch import fnmatchcase
 
-from bitreview.contract import TRUSTED
+from garmrr.contract import COMMANDS, TRUSTED
 
 KEYS = {
     "rules",
@@ -17,7 +17,7 @@ GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
 
 
 def settings(api, root, sha):
-    response = api.get(root + "/contents/.bitreview.json", params={"ref": sha})
+    response = api.get(root + "/contents/.garmrr.json", params={"ref": sha})
     if response.status_code == 404:
         return {}
     content = response.raise_for_status().json()
@@ -69,7 +69,7 @@ def commands(comments):
     request, full, paused, helps = 0, False, False, []
     for c in sorted(comments, key=lambda c: c["id"]):
         words = (c.get("body") or "").split()
-        if c.get("author_association") not in TRUSTED or words[:1] != ["/bitreview"]:
+        if c.get("author_association") not in TRUSTED or (not words or words[0] not in COMMANDS):
             continue
         kind = " ".join(words[1:]) or "review"
         if kind in ("review", "full"):

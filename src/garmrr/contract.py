@@ -8,9 +8,12 @@ endpoints. Nothing validates them at runtime.
 from typing import NotRequired, TypedDict
 
 # GitHub author associations whose commands, thread replies and dismissals count.
+# Slash commands start with the app slug; /garmr is accepted as a typo-friendly alias.
+COMMANDS = ("/garmrr", "/garmr")
+
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
-# Replies that dismiss a Bitreview finding. A thread reply that is exactly one of these
+# Replies that dismiss a Garmr finding. A thread reply that is exactly one of these
 # gets no answer; a reply that contains one marks the finding rejected.
 DISMISS = ("not an issue", "false positive", "won't fix", "wont fix", "ignore")
 
@@ -94,7 +97,7 @@ class ThreadMessage(TypedDict):
 
 
 class AnswerRequest(TypedDict):
-    """POST /answer: a reply to one of Bitreview's inline comments."""
+    """POST /answer: a reply to one of Garmr's inline comments."""
 
     question: str
     thread: list[ThreadMessage]

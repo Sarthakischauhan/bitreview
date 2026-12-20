@@ -3,7 +3,7 @@ import re
 
 import httpx
 
-from bitreview.contract import DISMISS, TRUSTED
+from garmrr.contract import DISMISS, TRUSTED
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
 

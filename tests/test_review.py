@@ -11,8 +11,8 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from bitreview.agent import service
-from bitreview.github import pipeline, threads, webhook
+from garmrr.agent import service
+from garmrr.github import pipeline, threads, webhook
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return"}
@@ -28,7 +28,7 @@ pr = {
 class Tests(unittest.TestCase):
     def test_agent(self):
         with patch(
-            "bitreview.agent.review.ask",
+            "garmrr.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": [finding, finding, dict(finding, line=4)]},
@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
 
     def test_refuted(self):
         with patch(
-            "bitreview.agent.review.ask",
+            "garmrr.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": []},
@@ -58,7 +58,7 @@ class Tests(unittest.TestCase):
     def suggest(self, *found):
         diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
         with patch(
-            "bitreview.agent.review.ask",
+            "garmrr.agent.review.ask",
             side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
         ):
             return (
@@ -93,7 +93,7 @@ class Tests(unittest.TestCase):
         high = dict(finding, line=4, severity="high")
         changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
         with patch(
-            "bitreview.agent.review.ask",
+            "garmrr.agent.review.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding, high]},
                 {"findings": [finding, high]},
@@ -122,7 +122,7 @@ class Tests(unittest.TestCase):
                 return httpx.Response(201, json={})
             if req.url.path.endswith("/comments"):
                 return httpx.Response(200, json=[])
-            if req.url.path.endswith(".bitreview.json") and config:
+            if req.url.path.endswith(".garmrr.json") and config:
                 return httpx.Response(200, json=encode(json.dumps(config).encode()))
             if "/contents/" in req.url.path:
                 return httpx.Response(404)
@@ -140,7 +140,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "bitreview.github.pipeline.review",
+                "garmrr.github.pipeline.review",
                 return_value={"summary": "Change", "comments": [finding] * found},
             ) as self.review,
         ):
@@ -188,7 +188,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "bitreview.github.pipeline.review",
+                "garmrr.github.pipeline.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -208,9 +208,9 @@ class Tests(unittest.TestCase):
 
     def test_paused(self):
         db = self.state()
-        said = [dict(id=1, body="/bitreview pause", author_association="OWNER")]
+        said = [dict(id=1, body="/garmrr pause", author_association="OWNER")]
         self.assertEqual(self.bot(db, issue=said), [])
-        said.append(dict(id=2, body="/bitreview", author_association="MEMBER"))
+        said.append(dict(id=2, body="/garmrr", author_association="MEMBER"))
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
 
@@ -225,7 +225,7 @@ class Tests(unittest.TestCase):
         self.assertIn("incremental since 0123456", posts[0][1]["body"])
         self.assertEqual(db.execute("select sha from reviewed").fetchone(), ("def",))
         forced = dict(ahead, status="diverged")
-        for diff, said in [(forced, []), (ahead, ["/bitreview full"])]:
+        for diff, said in [(forced, []), (ahead, ["/garmrr full"])]:
             issue = [dict(id=1, body=b, author_association="OWNER") for b in said]
             posts = self.bot(self.state("0"), "def", issue, compare=diff, changed=two)
             self.assertEqual(len(self.review.call_args.args[1]), 2)
@@ -241,13 +241,13 @@ class Tests(unittest.TestCase):
     def test_help(self):
         db = self.state()
         said = [
-            dict(id=1, body="/bitreview help", author_association="OWNER"),
-            dict(id=2, body="/bitreview help", author_association="NONE"),
+            dict(id=1, body="/garmrr help", author_association="OWNER"),
+            dict(id=2, body="/garmrr help", author_association="NONE"),
         ]
         posts = self.bot(db, issue=said) + self.bot(db, issue=said)
         replies = [body for path, body in posts if "issues" in path]
         self.assertEqual(len(replies), 1)
-        self.assertIn("/bitreview pause", replies[0]["body"])
+        self.assertIn("/garmrr pause", replies[0]["body"])
 
     def handle(self, job, allow=""):
         seen = []
@@ -259,9 +259,9 @@ class Tests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("bitreview.github.app.app_token", return_value="jwt"),
-            patch("bitreview.github.pipeline.process") as process,
-            patch("bitreview.github.threads.answer") as answer,
+            patch("garmrr.github.app.app_token", return_value="jwt"),
+            patch("garmrr.github.pipeline.process") as process,
+            patch("garmrr.github.threads.answer") as answer,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
             asyncio.run(pipeline.handle(None, job, httpx.MockTransport(respond)))
@@ -308,7 +308,7 @@ class ChatTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("bitreview.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
+            patch("garmrr.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
                 asyncio.run(threads.answer(api, db, "/r/pulls/1", pr, publish, comments))
@@ -357,7 +357,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
 
     def test_agent_answer(self):
-        with patch("bitreview.agent.review.run", return_value="  It was wrong.  ") as run:
+        with patch("garmrr.agent.review.run", return_value="  It was wrong.  ") as run:
             result = TestClient(service.app).post(
                 "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
             )
@@ -376,7 +376,7 @@ def encode(content):
 
 
 def load(config):
-    from bitreview.config import settings
+    from garmrr.config import settings
 
     content = json.dumps(config).encode()
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=encode(content)))
@@ -414,7 +414,7 @@ class PolicyTests(unittest.TestCase):
                 load(bad)
 
     def test_path_rules(self):
-        from bitreview.config import batch_rules
+        from garmrr.config import batch_rules
 
         config = {
             "rules": ["Base."],
@@ -433,7 +433,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(batch_rules({}, batch("a")), [])
 
     def test_guidance(self):
-        from bitreview.config import guidance
+        from garmrr.config import guidance
 
         requested = []
 
@@ -466,29 +466,30 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_commands(self):
-        from bitreview.config import commands
+        from garmrr.config import commands
 
         said = lambda *bodies, who="OWNER": [
             dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
         ]
-        self.assertEqual(commands(said("/bitreview review ")), (1, False, False, []))
-        self.assertEqual(commands(said("/bitreview full", "x")), (1, True, False, []))
+        self.assertEqual(commands(said("/garmrr review ")), (1, False, False, []))
+        self.assertEqual(commands(said("/garmrr full", "x")), (1, True, False, []))
         self.assertEqual(
-            commands(said("/bitreview pause", "/bitreview full", "/bitreview resume")),
+            commands(said("/garmrr pause", "/garmrr full", "/garmrr resume")),
             (2, True, False, []),
         )
         self.assertEqual(
-            commands(said("/bitreview", "/bitreview pause", "/bitreview help")),
+            commands(said("/garmrr", "/garmrr pause", "/garmrr help")),
             (1, False, True, [3]),
         )
         self.assertEqual(
-            commands(said("/bitreview", "/bitreview pause", who="CONTRIBUTOR")),
+            commands(said("/garmrr", "/garmrr pause", who="CONTRIBUTOR")),
             (0, False, False, []),
         )
-        self.assertEqual(commands(said("/bitreview x", "/bitreviewx"))[0], 0)
+        self.assertEqual(commands(said("/garmrr x", "/garmrrx"))[0], 0)
+        self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
-        from bitreview.config import select
+        from garmrr.config import select
 
         batch, skipped, excluded = select(
             [
@@ -503,7 +504,7 @@ class PolicyTests(unittest.TestCase):
     def test_config_and_context(self):
         import base64
 
-        from bitreview.config import base_context, settings
+        from garmrr.config import base_context, settings
 
         def handle(req):
             self.assertEqual(req.url.params["ref"], "base")
@@ -532,7 +533,7 @@ class PolicyTests(unittest.TestCase):
             )
 
     def test_anchor(self):
-        from bitreview.agent.review import changes
+        from garmrr.agent.review import changes
 
         _, anchors = changes(
             [
@@ -554,7 +555,7 @@ class WebhookTests(unittest.TestCase):
         headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
         with (
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("bitreview.github.webhook.enqueue") as enqueue,
+            patch("garmrr.github.webhook.enqueue") as enqueue,
         ):
             response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]
@@ -571,7 +572,7 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(route("pull_request", pr_event("synchronize"))[3], "review")
         self.assertIsNone(route("pull_request", pr_event("closed")))
         self.assertIsNone(route("pull_request", dict(pr_event("opened"), installation=None)))
-        comment = {"body": "/bitreview full", "author_association": "MEMBER", "user": {"type": "User"}}
+        comment = {"body": "/garmrr full", "author_association": "MEMBER", "user": {"type": "User"}}
         issue = dict(self.base, action="created", issue={"number": 7, "pull_request": {}}, comment=comment)
         self.assertEqual(route("issue_comment", issue), (1, "o/r", 7, "review"))
         outsider = dict(comment, author_association="NONE")

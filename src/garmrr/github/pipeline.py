@@ -4,7 +4,7 @@ import os
 
 import httpx
 
-from bitreview.config import (
+from garmrr.config import (
     GUIDANCE,
     base_context,
     batch_rules,
@@ -13,10 +13,10 @@ from bitreview.config import (
     select,
     settings,
 )
-from bitreview.github import threads
-from bitreview.github.app import allowed, installation_client, pages
-from bitreview.github.feedback import learn
-from bitreview.github.snapshot import prepare
+from garmrr.github import threads
+from garmrr.github.app import allowed, installation_client, pages
+from garmrr.github.feedback import learn
+from garmrr.github.snapshot import prepare
 
 
 async def review(pr, files):
@@ -57,7 +57,7 @@ async def process(api, db, path, pr, publish):
     fresh = request and not served
     if (paused or not config.get("automatic", True)) and not fresh:
         return
-    marker = f"<!-- bitreview:{sha}:{request} -->"
+    marker = f"<!-- garmrr:{sha}:{request} -->"
     if publish and any(
         (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
         and marker in (r["body"] or "")
@@ -118,7 +118,7 @@ async def process(api, db, path, pr, publish):
             json=dict(
                 commit_id=sha,
                 event="COMMENT",
-                body="\n".join([marker, "## Bitreview", coverage, "", *summaries]),
+                body="\n".join([marker, "## Garmr", coverage, "", *summaries]),
                 comments=comments,
             ),
         ).raise_for_status()
@@ -136,11 +136,13 @@ async def process(api, db, path, pr, publish):
         db.execute("insert or replace into reviewed values (?,?)", (state, sha))
 
 
-HELP = """Bitreview commands, posted as a whole top-level PR comment:
-- `/bitreview` or `/bitreview review`: review commits added since the last review now
-- `/bitreview full`: review the whole PR diff now
-- `/bitreview pause` and `/bitreview resume`: stop or restart automatic reviews
-- `/bitreview help`: show this list"""
+HELP = """Garmr commands, posted as a whole top-level PR comment:
+- `/garmrr` or `/garmrr review`: review commits added since the last review now
+- `/garmrr full`: review the whole PR diff now
+- `/garmrr pause` and `/garmrr resume`: stop or restart automatic reviews
+- `/garmrr help`: show this list
+
+`/garmr` works as a shorter alias."""
 
 
 def answer(api, db, thread, helps):
