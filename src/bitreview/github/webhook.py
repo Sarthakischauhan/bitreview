@@ -85,6 +85,11 @@ async def lifespan(_):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.get("/healthz")
+async def health():
+    return {"ok": True}
+
+
 @app.post("/webhook")
 async def receive(request: Request):
     if int(request.headers.get("content-length") or 0) > 26_000_000:
