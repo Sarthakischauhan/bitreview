@@ -1,0 +1,36 @@
+# One always-on machine runs both services (deploy/start.sh). Rename the app before the first deploy.
+app = "bitreview-sarthak"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "all"
+
+[env]
+  PUBLISH = "false"
+  REPO_TOOLS = "true"
+  REVIEW_MODEL = "openai:gpt-5.4-mini"
+
+[[mounts]]
+  source = "bitreview_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Reviews run after the webhook returns, so the machine must not stop between requests.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1gb"

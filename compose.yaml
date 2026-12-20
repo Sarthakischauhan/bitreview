@@ -8,8 +8,12 @@ services:
       - snapshots:/snapshots:ro
     environment:
       SNAPSHOT_ROOT: /snapshots
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       REVIEW_MODEL: ${REVIEW_MODEL:-openai:gpt-5.4-mini}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
   worker:
     build:
       context: .
@@ -24,6 +28,7 @@ services:
       - ./app.pem:/run/app.pem:ro
     environment:
       STATE_DB: /state/reviews.sqlite3
+      APP_PRIVATE_KEY_PATH: /run/app.pem
       APP_ID: ${APP_ID:?required}
       INSTALLATION_ID: ${INSTALLATION_ID:-}
       BOT_LOGIN: ${BOT_LOGIN:?required}
