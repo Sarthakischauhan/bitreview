@@ -54,3 +54,19 @@ class Deploy(unittest.TestCase):
         self.assertEqual(data["PUBLISH"], "false")
         self.assertNotIn("UNRELATED", data)
         self.assertIn("ANTHROPIC_API_KEY", data)
+
+    def test_ingress_contract(self):
+        from deploy.check_ingress import check
+        from tempfile import TemporaryDirectory
+        import httpx
+
+        with TemporaryDirectory() as tmp, patch.dict(
+            os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture", EMBEDDED_WORKER="true"
+        ), TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get, patch.object(
+            webhook, "enqueue"
+        ) as enqueue:
+            get.return_value = httpx.Response(200, json={"ok": True})
+            check(client, "fixture")
+            with self.assertRaisesRegex(SystemExit, "expected 202, got 401"):
+                check(client, "different")
+            enqueue.assert_not_called()
