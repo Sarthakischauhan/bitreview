@@ -9,13 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Silkscreen&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;
---bg:light-dark(#ffffff,#110b1d);--ink:light-dark(#18121f,#f2edfb);--mute:light-dark(#5d566b,#b4abc6);
---soft:light-dark(#f5f1fd,#1b1330);--line:light-dark(#e6e0f2,#2c2242);
---p:#6D3FD9;--pl:#CDBBFF;--pd:#2A1B47;--pink:#FF8FC2;--pt:light-dark(#5a2fc4,#b79bff);
+:root{color-scheme:dark;
+--bg:#000;--ink:#fff;--mute:#a1a1a1;
+--soft:#121212;--line:#262626;
+--p:#fff;--pl:#CDBBFF;--pd:#000;--pink:#FF8FC2;--pt:#fff;
 --gh:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;
 --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:80px;scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -61,14 +61,16 @@ nav .btn{min-height:40px;padding:0 18px;font-size:15px}
 .fine{font-size:14px;color:var(--mute)}
 
 /* scenes */
-.band{position:relative;margin:0 auto;max-width:1300px;border-radius:28px;overflow:hidden;background:var(--pd)}
+.band{position:relative;margin:0 auto;max-width:1300px;border-radius:28px;overflow:hidden;background:#000;border:1px solid var(--line)}
 .scene{position:absolute;inset:0}
 .scene svg{width:100%;height:100%;display:block}
 .stage{position:relative;padding:72px 28px 0}
 @media(max-width:600px){.band{border-radius:18px;margin:0 10px}.stage{padding:64px 10px 0}}
 
 /* browser + github */
-.win{position:relative;max-width:1040px;margin:0 auto;background:#fff;color:#1f2328;border-radius:14px 14px 0 0;box-shadow:0 24px 60px rgba(20,8,48,.45);font:14px/1.5 var(--gh);text-align:left}
+.shot{position:relative;max-width:100%}.hero-shot{max-width:1040px;margin:0 auto}
+.shot>.win{transform-origin:top left}
+.win{position:relative;margin:0 auto;background:#fff;color:#1f2328;border-radius:14px 14px 0 0;box-shadow:0 24px 60px rgba(0,0,0,.6);font:14px/1.5 var(--gh);text-align:left}
 .win.full{border-radius:14px}
 .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#f1eff5;border-radius:14px 14px 0 0;border-bottom:1px solid #e1dde9}
 .bar i{width:12px;height:12px;border-radius:50%;background:#ff5f57;flex:none}.bar i+i{background:#febc2e}.bar i+i+i{background:#28c840}
@@ -103,7 +105,7 @@ nav .btn{min-height:40px;padding:0 18px;font-size:15px}
 .cm+.cm{margin-top:12px}
 .ch{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:14px;flex-wrap:wrap}
 .cm>.ch{background:#f6f8fa;border-bottom:1px solid #d1d9e0;border-radius:8px 8px 0 0}
-.av{width:24px;height:24px;border-radius:50%;overflow:hidden;background:var(--p);flex:none}
+.av{width:24px;height:24px;border-radius:50%;overflow:hidden;background:#6D3FD9;flex:none}
 .av.me{background:#24292f;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:600}
 .bot{border:1px solid #d1d9e0;border-radius:999px;padding:0 7px;font-size:12px;color:#59636e}
 .ago{color:#59636e}
@@ -122,9 +124,9 @@ nav .btn{min-height:40px;padding:0 18px;font-size:15px}
 .reviewed{display:flex;align-items:center;gap:8px;font-size:14px;color:#59636e;margin:4px 0 10px;flex-wrap:wrap}
 .reviewed b{color:#1f2328}
 .peek{position:absolute;width:76px;height:76px;top:-56px;right:56px;z-index:2}
-.bubble{position:absolute;top:-66px;right:142px;background:#fff;color:var(--pd);font-size:12px;padding:6px 10px;border-radius:4px;box-shadow:3px 3px 0 var(--pd);white-space:nowrap}
+.bubble{position:absolute;top:-66px;right:142px;background:#fff;color:var(--pd);font-size:12px;padding:6px 10px;border-radius:4px;box-shadow:3px 3px 0 #6D3FD9;white-space:nowrap}
 .bubble::after{content:"";position:absolute;right:-8px;top:12px;border:5px solid transparent;border-left-color:#fff}
-@media(max-width:600px){.peek{width:58px;height:58px;top:-42px;right:22px}.bubble{right:88px;top:-52px}.gbody{padding:12px 10px 16px}.ghead{padding:12px 12px 0}.pr{font-size:18px}.thread{padding:8px}}
+@media(max-width:600px){.peek{width:58px;height:58px;top:-42px;right:22px}.bubble{right:88px;top:-52px}}
 
 /* strip */
 .strip{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:center;padding:28px 20px 0;color:var(--mute);font-size:15px}
@@ -160,7 +162,7 @@ section,section.wrap{padding-top:104px}
 .vf{display:grid;gap:8px}
 .vf div{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 .vf em{font-style:normal;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;flex:none}
-.vf .ok{background:#d6f5df;color:#116329}.vf .no{background:var(--line);color:var(--mute)}
+.vf .ok{background:#fff;color:#000}.vf .no{background:var(--line);color:var(--mute)}
 .vf .x span{text-decoration:line-through;color:var(--mute)}
 .sample{font-size:13px;color:var(--mute);margin-top:14px}
 
@@ -168,11 +170,11 @@ section,section.wrap{padding-top:104px}
 .gal{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;padding:30px max(20px,calc((100vw - 1140px)/2)) 40px;scroll-padding-inline:max(20px,calc((100vw - 1140px)/2));scrollbar-width:thin}
 .galdog{position:absolute;width:64px;height:64px;right:max(20px,calc((100vw - 1140px)/2));bottom:0;z-index:1}
 .gal>.slide{flex:0 0 min(900px,88vw);scroll-snap-align:start}
-.galband{position:relative;margin-top:40px;background:var(--pd);overflow:hidden}
+.galband{position:relative;margin-top:40px;background:#000;overflow:hidden;border-block:1px solid var(--line)}
 .galband .scene{opacity:1}
 .galband .gal{position:relative}
 .slide .win{border-radius:14px}
-.slide figcaption{color:#e9e1ff;font-size:14px;margin:14px 4px 0}
+.slide figcaption{color:#cfcfcf;font-size:14px;margin:14px 4px 0}
 .slide figcaption b{color:#fff;font-weight:600}
 .galnav{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap}
 .galnav div{display:flex;gap:10px}
@@ -189,11 +191,11 @@ section,section.wrap{padding-top:104px}
 @media(max-width:480px){.cmds div{grid-template-columns:minmax(0,1fr);gap:2px}}
 
 /* config */
-.cfg{position:relative;background:#1b1230;color:#e8e0fb;border-radius:18px;padding:20px 20px 22px;font:13.5px/1.65 var(--mono)}
-.cfg .ct{display:flex;justify-content:space-between;align-items:center;color:#a99cc8;font-size:13px;margin-bottom:10px}
-.cfg button{background:#2f2150;color:#fff;border:0;border-radius:8px;padding:0 14px;min-height:36px;font:500 13px Inter,sans-serif;cursor:pointer}
+.cfg{position:relative;background:#0d0d0d;border:1px solid var(--line);color:#ededed;border-radius:18px;padding:20px 20px 22px;font:13.5px/1.65 var(--mono)}
+.cfg .ct{display:flex;justify-content:space-between;align-items:center;color:#8a8a8a;font-size:13px;margin-bottom:10px}
+.cfg button{background:#262626;color:#fff;border:0;border-radius:8px;padding:0 14px;min-height:36px;font:500 13px Inter,sans-serif;cursor:pointer}
 .cfg pre{margin:0}
-.cfg .s{color:#ffb3d6}.cfg .k{color:#cdbbff}.cfg .m{color:#8f82ad}
+.cfg .s{color:#bdbdbd}.cfg .k{color:#fff}.cfg .m{color:#777}
 @media(max-width:900px){.cfg{margin-top:70px}}
 .house{position:absolute;width:110px;height:96px;right:18px;top:-80px}
 .facts{display:grid;gap:14px;margin-top:24px}
@@ -208,7 +210,7 @@ section,section.wrap{padding-top:104px}
 .where{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:40px}
 @media(max-width:800px){.where{grid-template-columns:minmax(0,1fr)}}
 .where .card{padding:0;overflow:hidden}
-.where .art{height:190px;position:relative;background:var(--pd)}
+.where .art{height:190px;position:relative;background:#000;border-bottom:1px solid var(--line)}
 .where .art .dog{position:absolute;width:84px;height:84px;bottom:0;left:50%;transform:translateX(-50%)}
 .where .txt{padding:22px 24px 26px;display:grid;gap:10px}
 .where .txt p{color:var(--mute)}
@@ -222,11 +224,11 @@ section,section.wrap{padding-top:104px}
 .wont div span{display:block;color:var(--mute);font:400 14px Inter,sans-serif;letter-spacing:0;margin-top:6px}
 
 /* end */
-.end{margin-top:110px;position:relative;background:var(--pd);color:#fff;text-align:center;overflow:hidden}
+.end{margin-top:110px;position:relative;background:#000;border-top:1px solid var(--line);color:#fff;text-align:center;overflow:hidden}
 .end .in{position:relative;padding:90px 20px 300px}
 .end h2{font-size:clamp(40px,7vw,78px)}
-.end p{color:#d9cdfb;margin-top:14px;font-size:18px}
-.end .btn.dark{background:#fff;color:var(--pd)}
+.end p{color:#bdbdbd;margin-top:14px;font-size:18px}
+.end .btn.dark{background:#fff;color:#000}
 .end .btn.lite{background:rgba(255,255,255,.14);color:#fff}
 .zz{position:absolute;bottom:126px;left:50%;margin-left:72px;color:#fff;font-size:20px}
 .zz span{display:inline-block;animation:z 2.4s infinite}
@@ -260,7 +262,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
 <main id="top">
 <div class="hero wrap">
   <span class="pill">reviews every pull request on <b>github</b> · runs on <b>your own box</b> · uses <b>your model key</b></span>
-  <h1>meet <span class="dog" data-dog="ink" title="woof" id="hdog"></span> garmrr</h1>
+  <h1>meet <span class="dog" data-dog="full" title="woof" id="hdog"></span> garmrr</h1>
   <p class="lede">a good dog for your pull requests. it reads the diff, <b>sniffs through the repo</b>, then <b>tries to prove itself wrong</b> before it barks.</p>
   <div class="ctas">
     <a class="btn dark" href="https://github.com/Sarthakischauhan/garmrr/blob/main/SETUP.md"><span class="dog" data-dog="tile"></span>set up your own</a>
@@ -272,9 +274,10 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
 <div class="band">
   <div class="scene" data-scene="hero"></div>
   <div class="stage">
-    <div class="win" id="herowin">
+    <div class="shot hero-shot" data-w="1040">
       <span class="bubble px">3 found. 3 survived.</span>
       <span class="dog peek" data-dog="peek"></span>
+      <div class="win" id="herowin"></div>
     </div>
   </div>
 </div>
@@ -282,7 +285,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
 <div class="strip" id="strip"></div>
 
 <section class="wrap">
-  <p class="what">open a pull request. <span class="dog" data-dog="ink"></span> garmrr reads it, <span class="mute">digs through the callers, the tests and the git history,</span> and leaves a few comments that are worth your time.</p>
+  <p class="what">open a pull request. <span class="dog" data-dog="full"></span> garmrr reads it, <span class="mute">digs through the callers, the tests and the git history,</span> and leaves a few comments that are worth your time.</p>
 </section>
 
 <section class="wrap" id="how">
@@ -292,7 +295,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
   </div>
   <div class="steps">
     <article class="card">
-      <span class="dog peek2" data-dog="peekink"></span>
+      <span class="dog peek2" data-dog="peek"></span>
       <span class="tag">1 · plan</span>
       <h3>picks where bugs would hide</h3>
       <p>reads the diff and your description, lists the changed symbols, the rules they must keep and the risky spots.</p>
@@ -306,7 +309,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
       </div>
     </article>
     <article class="card">
-      <span class="dog peek2 r flip" data-dog="peekink"></span>
+      <span class="dog peek2 r flip" data-dog="peek"></span>
       <span class="tag">2 · investigate</span>
       <h3>digs, one hunch at a time</h3>
       <p>read-only tools over base and head snapshots. every result is cited as <code>path@head:LINE</code>. 40 calls, then it stops digging.</p>
@@ -317,7 +320,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
       </div>
     </article>
     <article class="card">
-      <span class="dog peek2" data-dog="peekink"></span>
+      <span class="dog peek2" data-dog="peek"></span>
       <span class="tag">3 · verify</span>
       <h3>tries to prove itself wrong</h3>
       <p>a fresh session checks guards, intent and base behaviour. findings without evidence from files it actually read get dropped.</p>
@@ -353,13 +356,13 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
       <p class="intro" style="margin-top:18px;color:var(--mute);font-size:19px">new commits get reviewed on their own. or comment one of these on the pr. owners, members and collaborators only.</p>
       <div class="cmds" id="cmds"></div>
     </div>
-    <div class="win full" id="helpwin"></div>
+    <div class="shot" data-w="600"><div class="win full" id="helpwin"></div></div>
   </div>
 </section>
 
 <section class="wrap">
   <div class="two">
-    <div><div class="win full rxdemo" id="rxwin"></div><p class="sample">an illustration of how feedback looks.</p></div>
+    <div><div class="shot rxdemo" data-w="560"><div class="win full" id="rxwin"></div></div><p class="sample">an illustration of how feedback looks.</p></div>
     <div>
       <h2>👎 means no treat.</h2>
       <div class="facts">
@@ -505,31 +508,31 @@ function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
 function scene(kind){
   const W=kind==="hero"||kind==="end"||kind==="gal"?360:120,H=kind==="hero"?150:kind==="end"?130:kind==="gal"?120:48;
   const r=rnd({hero:7,end:21,gal:5,cloud:3,home:9}[kind]);
-  const sky=kind==="home"?["#21143a","#2A1B47","#33205a"]:["#1d1233","#24163f","#2A1B47","#33205a","#3e2671","#4b2d8c"];
+  const sky=kind==="home"?["#000","#060606","#0c0c0c"]:["#000","#030303","#070707","#0b0b0b","#101010","#161616"];
   let o="";const band=Math.ceil(H/sky.length);
   sky.forEach((c,i)=>o+=`<rect x="0" y="${i*band}" width="${W}" height="${band+1}" fill="${c}"/>`);
   const n=Math.round(W*H/(kind==="end"?380:140));
-  for(let i=0;i<n;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H*.7),c=r()>.7?"#CDBBFF":"#ffffff",op=(.35+r()*.65).toFixed(2);
+  for(let i=0;i<n;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H*.7),c=r()>.7?"#9a9a9a":"#ffffff",op=(.35+r()*.65).toFixed(2);
     o+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${c}" opacity="${op}"/>`;
     if(r()>.93)o+=`<rect x="${x-1}" y="${y}" width="3" height="1" fill="${c}" opacity=".5"/><rect x="${x}" y="${y-1}" width="1" height="3" fill="${c}" opacity=".5"/>`}
   if(kind!=="gal"&&kind!=="home"){const mx=kind==="cloud"?92:Math.round(W*.16),my=kind==="cloud"?10:14,R=kind==="cloud"?5:8;
-    for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)if(x*x+y*y<=R*R)o+=`<rect x="${mx+x}" y="${my+y}" width="1" height="1" fill="${(x-2)*(x-2)+(y+1)*(y+1)<4||(x+3)*(x+3)+(y-3)*(y-3)<3?"#CDBBFF":"#f4efff"}"/>`}
+    for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)if(x*x+y*y<=R*R)o+=`<rect x="${mx+x}" y="${my+y}" width="1" height="1" fill="${(x-2)*(x-2)+(y+1)*(y+1)<4||(x+3)*(x+3)+(y-3)*(y-3)<3?"#cfcfcf":"#f5f5f5"}"/>`}
   const hill=(base,amp,col,f,ph)=>{let s="";for(let x=0;x<W;x++){const h=Math.round(base+amp*Math.sin(x*f+ph)+amp*.5*Math.sin(x*f*2.7+ph*2));s+=`<rect x="${x}" y="${H-h}" width="1" height="${h}" fill="${col}"/>`}return s};
   if(kind==="cloud"){
-    [[18,30,26],[70,34,22]].forEach(([cx,cy,w])=>{o+=`<rect x="${cx}" y="${cy}" width="${w}" height="5" fill="#CDBBFF"/><rect x="${cx+4}" y="${cy-3}" width="${w-10}" height="3" fill="#CDBBFF"/><rect x="${cx+8}" y="${cy-5}" width="${w-18}" height="2" fill="#e6dcff"/>`});
-    o+=hill(6,1,"#1a1030",.11,1);
+    [[18,30,26],[70,34,22]].forEach(([cx,cy,w])=>{o+=`<rect x="${cx}" y="${cy}" width="${w}" height="5" fill="#3a3a3a"/><rect x="${cx+4}" y="${cy-3}" width="${w-10}" height="3" fill="#3a3a3a"/><rect x="${cx+8}" y="${cy-5}" width="${w-18}" height="2" fill="#555"/>`});
+    o+=hill(6,1,"#1c1c1c",.11,1);
   } else if(kind==="home"){
-    o+=hill(10,2,"#1a1030",.07,2);
-    const hx=78;o+=`<rect x="${hx}" y="${H-26}" width="22" height="16" fill="#3e2671"/><rect x="${hx+8}" y="${H-18}" width="6" height="8" fill="#ffd37a"/>`;
-    for(let i=0;i<8;i++)o+=`<rect x="${hx-3+i}" y="${H-27-i}" width="${28-2*i}" height="1" fill="#FF8FC2"/>`;
-    o+=`<rect x="${hx+17}" y="${H-23}" width="3" height="3" fill="#ffd37a"/>`;
+    o+=hill(10,2,"#1c1c1c",.07,2);
+    const hx=78;o+=`<rect x="${hx}" y="${H-26}" width="22" height="16" fill="#2a2a2a"/><rect x="${hx+8}" y="${H-18}" width="6" height="8" fill="#ffffff"/>`;
+    for(let i=0;i<8;i++)o+=`<rect x="${hx-3+i}" y="${H-27-i}" width="${28-2*i}" height="1" fill="#ffffff"/>`;
+    o+=`<rect x="${hx+17}" y="${H-23}" width="3" height="3" fill="#ffffff"/>`;
   } else {
-    o+=hill(H*.36,H*.05,"#3a2266",.045,0.5)+hill(H*.22,H*.04,"#2b1950",.07,2.1)+hill(H*.1,H*.02,"#1a1030",.11,4);
+    o+=hill(H*.36,H*.05,"#2a2a2a",.045,0.5)+hill(H*.22,H*.04,"#1f1f1f",.07,2.1)+hill(H*.1,H*.02,"#1c1c1c",.11,4);
     if(kind==="end"){
       const gx=Math.round(W/2)-22,gy=H-Math.round(H*.1)-30;
-      o+=`<rect x="${gx}" y="${gy}" width="6" height="32" fill="#6b5a92"/><rect x="${gx+38}" y="${gy}" width="6" height="32" fill="#6b5a92"/><rect x="${gx-3}" y="${gy-5}" width="50" height="5" fill="#8a78b5"/><rect x="${gx}" y="${gy-8}" width="44" height="3" fill="#6b5a92"/>`;
-      o+=`<rect x="${gx+1}" y="${gy+2}" width="1" height="28" fill="#8a78b5"/><rect x="${gx+39}" y="${gy+2}" width="1" height="28" fill="#8a78b5"/>`;
-      o+=`<rect x="${gx+20}" y="${gy-12}" width="4" height="4" fill="#FF8FC2"/><rect x="${gx+21}" y="${gy-13}" width="2" height="1" fill="#ffd1e6"/>`;
+      o+=`<rect x="${gx}" y="${gy}" width="6" height="32" fill="#4a4a4a"/><rect x="${gx+38}" y="${gy}" width="6" height="32" fill="#4a4a4a"/><rect x="${gx-3}" y="${gy-5}" width="50" height="5" fill="#6e6e6e"/><rect x="${gx}" y="${gy-8}" width="44" height="3" fill="#4a4a4a"/>`;
+      o+=`<rect x="${gx+1}" y="${gy+2}" width="1" height="28" fill="#6e6e6e"/><rect x="${gx+39}" y="${gy+2}" width="1" height="28" fill="#6e6e6e"/>`;
+      o+=`<rect x="${gx+20}" y="${gy-12}" width="4" height="4" fill="#ffffff"/><rect x="${gx+21}" y="${gy-13}" width="2" height="1" fill="#ffffff"/>`;
     }
   }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" shape-rendering="crispEdges" aria-hidden="true">${o}</svg>`;
@@ -539,8 +542,9 @@ const end=document.querySelector(".end");const sd=document.createElement("span")
 Object.assign(sd.style,{position:"absolute",width:"120px",height:"120px",bottom:"8px",left:"50%",transform:"translateX(-50%)"});end.appendChild(sd);
 
 /* doghouse for config */
+const HC={P:"#ffffff",S:"#3a3a3a",K:"#000000"};
 const HOUSE=["......PPPPPPPP......",".....PPPPPPPPPP.....","....PPPPPPPPPPPP....","...PPPPPPPPPPPPPP...","..PPPPPPPPPPPPPPPP..",".PPPPPPPPPPPPPPPPPP.","PPPPPPPPPPPPPPPPPPPP","..SSSSSSSSSSSSSSSS..","..SSSSSSKKKKSSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS.."];
-document.querySelectorAll("[data-house]").forEach(e=>{e.innerHTML=`<svg viewBox="0 0 20 14" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%">${HOUSE.flatMap((r,y)=>[...r].map((c,x)=>C[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${C[c]}"/>`:"")).join("")}</svg>`});
+document.querySelectorAll("[data-house]").forEach(e=>{e.innerHTML=`<svg viewBox="0 0 20 14" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%">${HOUSE.flatMap((r,y)=>[...r].map((c,x)=>HC[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${HC[c]}"/>`:"")).join("")}</svg>`});
 
 /* github rendering */
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -577,7 +581,7 @@ const slides=[
  {url:"github.com/Sarthakischauhan/symphony/pull/270/files",head:prHead("f",true),body:`<div class="file">${fhead("")}<div class="diff">${lines([["a","",606,"  const width = Math.max(4, String(startLine).length);"],["c",614,607,"  const code: string[] = [];"],["d",615,"","  for (const line of lines) {"],["d",616,"","    const own = prefix(code.length, width);"],["d",617,"","    if (!line.startsWith(own)) break;"],["d",618,"","    code.push(line.slice(own.length));"],['a',"",608,'  for (const line of text.split("\\n")) {'],["a","",609,'    const [label, content] = line.split("|", 2);']])}${thread(F2)}${lines([["a","",610,"    const expected = String(startLine + code.length).padStart(width);"],["a","",611,"    if (label !== expected || content === undefined) break;"],["a","",612,"    code.push(content);"]])}</div></div>`,cap:"<b>the edge case.</b> a pipe inside a line of code. the refactor would quietly cut <code style=\"background:rgba(255,255,255,.15);padding:1px 5px;border-radius:5px\">echo a | cat</code> in half."},
  {url:"github.com/Sarthakischauhan/symphony/pull/270/files",head:prHead("f",true),body:`<div class="file">${fhead("")}<div class="diff">${lines([["c",142,144,"export function contextOf(payload: Record<string, unknown>): ContextGauge | null {"],["c",143,145,"  const used = count(payload.tokens_used);"],["d",144,"","  if (used === undefined) return null;"],["d",145,"","  const limit = count(payload.context_limit);"],["d",146,"","  return { used, limit: limit ? limit : null };"],["a","",146,"  if (!used) return null;"]])}${thread(F1)}</div></div>`,cap:"<b>the one-click fix.</b> when the fix is small, it comes as a suggested change you can commit from github."}
 ];
-document.getElementById("gal").innerHTML=slides.map(s=>`<figure class="slide" style="margin:0"><div class="win">${chrome(s.url,s.head,s.body)}</div><figcaption>${s.cap}</figcaption></figure>`).join("");
+document.getElementById("gal").innerHTML=slides.map(s=>`<figure class="slide" style="margin:0"><div class="shot" data-w="900"><div class="win">${chrome(s.url,s.head,s.body)}</div></div><figcaption>${s.cap}</figcaption></figure>`).join("");
 const gal=document.getElementById("gal");
 const go=d=>{const w=gal.querySelector(".slide").getBoundingClientRect().width+22;gal.scrollBy({left:d*w,behavior:"smooth"})};
 document.getElementById("prev").onclick=()=>go(-1);document.getElementById("next").onclick=()=>go(1);
@@ -618,6 +622,11 @@ const CFG=`{
 document.getElementById("cfg").innerHTML=esc(CFG).replace(/("[^"]*")(\s*:)/g,'<span class="k">$1</span>$2').replace(/(:\s*|\[|,\s*)("[^"]*")/g,'$1<span class="s">$2</span>');
 const cb=document.getElementById("copy");
 cb.onclick=async()=>{try{await navigator.clipboard.writeText(CFG);cb.textContent="copied"}catch{cb.textContent="select and copy"}setTimeout(()=>cb.textContent="copy",1800)};
+
+/* keep github windows at desktop size, scaled like a screenshot */
+const fit=()=>document.querySelectorAll(".shot").forEach(sh=>{const w=+sh.dataset.w,win=sh.querySelector(".win"),k=Math.min(1,sh.clientWidth/w);win.style.width=w+"px";win.style.transform=`scale(${k})`;sh.style.height=win.offsetHeight*k+"px";sh.style.setProperty("--k",k)});
+const fro=new ResizeObserver(fit);document.querySelectorAll(".shot").forEach(e=>fro.observe(e));fit();
+document.fonts?.ready.then(fit);
 
 /* the hero dog wags */
 const hd=document.getElementById("hdog");let wag=0;
