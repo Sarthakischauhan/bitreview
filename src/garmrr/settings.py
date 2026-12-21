@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
     specialists: int = Field(default=1, ge=1)
-    backend: str = Field(default="snapshot", pattern="^(snapshot|e2b)$")
+    backend: str = Field(default="snapshot", pattern="^(snapshot|e2b|docker)$")
     session_dir: Path | None = None
     skills: bool = False
 

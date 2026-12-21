@@ -27,6 +27,12 @@ async def live(model, system, data, tools, limits, *, skills=None, session_id=No
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig
 
+    from garmrr.execution.addon import VerificationTools
+
+    extensions = addons(Settings.load().session_dir, skills)
+    if isinstance(tools, VerificationTools):
+        extensions.append(tools.addon)
+        tools = tools.base
     started = time.monotonic()
     async with aclosing(build_default_registry()) as registry:
         agent = CoreHarness(
@@ -38,7 +44,7 @@ async def live(model, system, data, tools, limits, *, skills=None, session_id=No
             session_id=session_id or uuid.uuid4().hex,
             agent_id=run_id,
             sink=sink,
-            addons=addons(Settings.load().session_dir, skills),
+            addons=extensions,
         )
         result = await asyncio.wait_for(
             agent.run(json.dumps(data, ensure_ascii=False)),

@@ -1,4 +1,4 @@
-"""Optional isolated execution for the verification pass. Never execute locally."""
+"""Optional isolated execution for the verification pass. No host shell."""
 
 import asyncio
 import io
@@ -26,13 +26,14 @@ def archive(repository):
 @asynccontextmanager
 async def verification_tools(repository):
     tools = repository.tools()
-    if Settings.load().backend == "snapshot":
+    backend = Settings.load().backend
+    if backend == "snapshot":
         yield tools
         return
-    from core_harness import Tool
-    from e2b import AsyncSandbox
+    from garmrr.execution.addon import VerificationTools
 
     sandbox = None
+    execute = None
     lock = asyncio.Lock()
     budget = policy().sandbox
     remaining = budget.commands
@@ -45,7 +46,13 @@ async def verification_tools(repository):
                 return "Command budget exceeded"
             if remaining is not None:
                 remaining -= 1
+            if execute is not None:
+                return await execute(command)
+            if backend != "e2b":
+                raise RuntimeError("Sandbox unavailable")
             if sandbox is None:
+                from e2b import AsyncSandbox
+
                 data = await asyncio.to_thread(archive, repository)
                 sandbox = await AsyncSandbox.create(
                     timeout=budget.lifetime_seconds,
@@ -64,8 +71,15 @@ async def verification_tools(repository):
             )
             return result.stdout[:8000]
 
+    if backend == "docker":
+        from garmrr.execution.docker import workspace
+
+        data = await asyncio.to_thread(archive, repository)
+        async with workspace(data, budget) as execute:
+            yield VerificationTools(tools, bash)
+        return
     try:
-        yield [*tools, Tool(bash)]
+        yield VerificationTools(tools, bash)
     finally:
         if sandbox is not None:
             await asyncio.shield(sandbox.kill())
