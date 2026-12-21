@@ -58,17 +58,7 @@ An existing app from the polling version works too: turn on webhooks, add the th
 
 ## 3a. Run on Fly.io (always on)
 
-Needs [flyctl](https://fly.io/docs/flyctl/install/) and a Fly account. One always-on 1 GB machine with a 1 GB volume runs both services, so the GitHub key and the model key share that machine; use Docker Compose when you want them in separate containers.
-
-```sh
-fly launch --no-deploy --copy-config --name <your-app-name>
-fly volumes create garmrr_data --size 1
-fly secrets set APP_ID=<id> BOT_LOGIN='garmrr[bot]' WEBHOOK_SECRET=<secret> \
-  OPENAI_API_KEY=<key> APP_PRIVATE_KEY="$(cat app.pem)"
-fly deploy
-```
-
-Your webhook URL is `https://<your-app-name>.fly.dev/webhook`. Logs: `fly logs`.
+Follow the [three-hour rollout](docs/tonight.md) to stage secrets, deploy one persistent machine and test before publishing.
 
 ## 3b. Run on your machine
 

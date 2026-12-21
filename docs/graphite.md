@@ -19,7 +19,7 @@ flowchart LR
 | Verification | Not documented | Separate verifier session; evidence must come from files actually read |
 | Comment types | Logic, edge cases, security, performance, accidentally committed code | High or medium severity only |
 | Fixes | Committable suggestion on every comment | Suggestion only when small and certain |
-| Size limit | Skips PRs over 200,000 characters | Up to 4 batches of 42,000 patch characters |
+| Size limit | Skips PRs over 200,000 characters | Configurable batch target, no default batch count limit |
 | Custom rules | UI prompts, file-based rules by glob, templates | `.garmrr.json` rules, path rules, guidance files |
 | Exclusions | By category, path, pattern, `linguist-generated`, PR filters | By path glob and `min_severity` |
 | Feedback | Accepted = led to a code change; upvote and downvote rates; per-rule metrics | Reactions and dismissal replies; rejected findings sent back to the model |

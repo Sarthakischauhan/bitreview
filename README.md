@@ -86,7 +86,7 @@ The model can call `read_file`, `search_code`, `find_references`, `find_callers`
 
 - Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
 - Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
-- By default a tool set allows 40 calls and 120,000 bytes of output, then answers that the budget is exhausted. Snapshots are capped at 20,000 files and 300 MB, and the worker keeps the 30 most recent per repository.
+- Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. The worker retains up to 30 snapshots per repository.
 - If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
 
 ## Run it
@@ -95,9 +95,15 @@ Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then depl
 
 **Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
 
+## Run configuration
+
+[Three-hour deployment checklist](docs/tonight.md) · [Operator YAML](src/garmrr/runs.yaml)
+
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file for both processes or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output, stage runtime and agent response time uncapped. Provider costs can accumulate until a run ends or you cancel it.
+
 ## Review limits
 
-- Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
+- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Missing patches are skipped. Model context limits still apply.
 - A separate Symphony session challenges candidates using the configured verification model. Findings must point to proposed added lines. The default is read-only. Optional E2B commands run only during verification.
 - SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.

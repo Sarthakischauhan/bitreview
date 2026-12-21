@@ -29,3 +29,28 @@ class Deploy(unittest.TestCase):
     def test_health(self):
         response = TestClient(webhook.app).get("/healthz")
         self.assertEqual(response.json(), {"ok": True})
+
+    def test_readiness_checks_worker_and_agent(self):
+        from tempfile import TemporaryDirectory
+        import httpx
+
+        with TemporaryDirectory() as tmp, patch.dict(
+            os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture", EMBEDDED_WORKER="true"
+        ), TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get:
+            get.return_value = httpx.Response(200, json={"ok": True})
+            self.assertEqual(client.get("/readyz").status_code, 200)
+            get.side_effect = httpx.ConnectError("offline")
+            self.assertEqual(client.get("/readyz").status_code, 503)
+            webhook.app.state.threads = []
+            self.assertEqual(client.get("/readyz").status_code, 503)
+
+    def test_only_required_values_staged_in_dry_run(self):
+        from deploy.stage_secrets import collect
+
+        data = collect(dict(APP_ID="42", BOT_LOGIN="bot", WEBHOOK_SECRET="x"*32,
+                            OPENAI_API_KEY="fixture", PUBLISH="true", UNRELATED="private",
+                            REVIEW_MODEL_VERIFY="anthropic:example", ANTHROPIC_API_KEY="other"),
+                       "-----BEGIN PRIVATE KEY-----")
+        self.assertEqual(data["PUBLISH"], "false")
+        self.assertNotIn("UNRELATED", data)
+        self.assertIn("ANTHROPIC_API_KEY", data)

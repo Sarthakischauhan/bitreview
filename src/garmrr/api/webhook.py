@@ -5,11 +5,13 @@ import json
 import os
 from contextlib import asynccontextmanager, nullcontext
 
+import httpx
 from fastapi import FastAPI, Request, Response
 
 from garmrr.contract import COMMANDS, TRUSTED
 from garmrr.jobs.queue import enqueue
 from garmrr.jobs.worker import pool
+from garmrr.settings import policy
 
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
 
@@ -49,10 +51,12 @@ def route(event, payload):
 
 
 @asynccontextmanager
-async def lifespan(_):
+async def lifespan(application):
     if not os.getenv("WEBHOOK_SECRET"):
         raise RuntimeError("WEBHOOK_SECRET is required")
-    with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext():
+    policy()  # Fail startup on invalid operator YAML before accepting jobs.
+    with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext() as threads:
+        application.state.threads = threads
         yield
 
 
@@ -62,6 +66,21 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/healthz")
 async def health():
     return {"ok": True}
+
+
+@app.get("/readyz")
+async def ready(request: Request):
+    threads = getattr(request.app.state, "threads", None)
+    if not threads or not all(t.is_alive() for t in threads):
+        return Response(status_code=503)
+    try:
+        async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
+            health = await client.get(os.getenv("AGENT_URL", "http://agent:8000") + "/health")
+            if health.status_code == 200 and health.json().get("ok") is True:
+                return {"ok": True}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        pass
+    return Response(status_code=503)
 
 
 @app.post("/webhook")
