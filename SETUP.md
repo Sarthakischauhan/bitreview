@@ -73,6 +73,20 @@ After `./local.sh`, run a real patch-only review with `.venv/bin/garmrr review -
 | --- | --- |
 | `openai:gpt-5.4-mini` (default) | `OPENAI_API_KEY` |
 | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+| `vercel:openai/gpt-5.4-mini` | `AI_GATEWAY_API_KEY` |
+
+### Vercel AI Gateway
+
+Set `AI_GATEWAY_API_KEY` in .env. Symphony also accepts `VERCEL_AI_GATEWAY_API_KEY`. For gateway-only reviews, remove any direct `REVIEW_MODEL` or stage overrides and edit the existing defaults in runs.yaml.
+
+```yaml
+defaults:
+  provider: vercel
+  model: openai/gpt-5.4-mini
+  reasoning_effort: medium
+```
+
+Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_VERIFY=vercel:openai/gpt-5.4-mini`. Only stages using direct providers need their respective keys.
 
 ## 3a. Run on Fly.io (always on)
 

@@ -89,3 +89,25 @@ stages:
         for override in ({"provider": "x"}, {"model": "x"}, {"reasoning_effort": "typo"}):
             with self.assertRaises(ValidationError):
                 RunPolicy(stages={"verify": override})
+
+    async def test_gateway_uses_symphony_registry(self):
+        from core_harness import CoreHarness
+        from types import SimpleNamespace
+        from garmrr.agent import session
+        from garmrr.settings import Settings, provider_key_name
+
+        async def respond(harness, message):
+            self.assertIn("vercel", harness.registry.namespaces())
+            self.assertEqual(harness.model_id, "vercel:openai/gpt-5.4-mini")
+            self.assertEqual(harness.reasoning_effort, "medium")
+            return SimpleNamespace(output_text="ok", usage=SimpleNamespace(model_dump=dict), tool_calls=[])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gateway.yaml"
+            path.write_text("defaults: {provider: vercel, model: openai/gpt-5.4-mini, reasoning_effort: medium}")
+            self.assertEqual(provider_key_name("VERCEL", {}), "AI_GATEWAY_API_KEY")
+            for name in ("AI_GATEWAY_API_KEY", "VERCEL_AI_GATEWAY_API_KEY"):
+                env = {"GARMRR_RUN_CONFIG": str(path), name: "fixture"}
+                with patch.dict(os.environ, env, clear=True), patch.object(CoreHarness, "run", respond):
+                    self.assertEqual(provider_key_name("vercel", env), name)
+                    await session.complete(Settings.load().model, "test", {})

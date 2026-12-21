@@ -41,7 +41,7 @@ Supply these secret environment variables through the dashboard. Nothing secret 
 | APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
 | QUEUE_SECRET | New random value from step 1 |
 | SPRITES_TOKEN | Prefix-limited Fly token |
-| OPENAI_API_KEY | Key for the configured model |
+| OPENAI_API_KEY | For [Vercel AI Gateway](../SETUP.md#vercel-ai-gateway), replace this key in render.yaml with AI_GATEWAY_API_KEY. Include both for mixed routing. |
 
 The Blueprint uses garmrr[bot], one job worker and PUBLISH=false. Use the deployed origin shown by Render. Wait for readiness before connecting GitHub.
 

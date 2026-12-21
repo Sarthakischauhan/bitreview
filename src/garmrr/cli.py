@@ -13,7 +13,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr.settings import Settings
+from garmrr.settings import Settings, provider_key_name
 from garmrr.storage.database import connect
 
 
@@ -23,7 +23,7 @@ def doctor():
                  for stage in ("plan", "investigate", "verify", "ask")}
     secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
     required = ["APP_ID", "BOT_LOGIN", secret]
-    required.extend(f"{provider}_API_KEY" for provider in sorted(providers))
+    required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
     if cfg.backend == "e2b":
         required.append("E2B_API_KEY")
     if cfg.backend == "sprites":
@@ -118,7 +118,7 @@ def main():
             f.write(
                 "BOT_LOGIN=garmrr[bot]\nAPP_ID=\nWEBHOOK_SECRET="
                 + secrets.token_hex(32)
-                + "\nOPENAI_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
+                + "\nOPENAI_API_KEY=\nAI_GATEWAY_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
             )
         print("Created .env. Configure the same webhook secret in GitHub.")
         return

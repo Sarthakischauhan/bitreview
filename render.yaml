@@ -35,6 +35,7 @@ services:
         sync: false
       - key: QUEUE_SECRET
         sync: false
+      # For Vercel-only deployments replace OPENAI_API_KEY with AI_GATEWAY_API_KEY.
       - key: OPENAI_API_KEY
         sync: false
       - key: SPRITES_TOKEN

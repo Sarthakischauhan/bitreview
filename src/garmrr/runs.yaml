@@ -1,5 +1,6 @@
 # Trusted deployment settings. null disables a nullable budget.
 defaults:
+  # Vercel AI Gateway uses provider: vercel and model: openai/gpt-5.4-mini
   provider: openai
   model: gpt-5.4-mini
   reasoning_effort: null  # Provider default. Set low, medium or high if supported.

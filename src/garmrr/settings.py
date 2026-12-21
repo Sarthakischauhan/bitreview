@@ -9,6 +9,17 @@ import yaml
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 
 
+def provider_key_name(provider, values):
+    """Use Symphony's credential names without loading agent extras on workers."""
+    from core_ai import find_provider
+
+    spec = find_provider(provider)
+    if spec is None:
+        return provider.upper() + "_API_KEY"
+    names = (spec.env_key, *spec.env_aliases)
+    return next((name for name in names if (values.get(name) or "").strip()), spec.env_key)
+
+
 class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
     specialists: int = Field(default=1, ge=1)

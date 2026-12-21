@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from garmrr.settings import policy
+from garmrr.settings import policy, provider_key_name
 
 
 def collect(values, pem):
@@ -25,7 +25,7 @@ def collect(values, pem):
         provider, sep, name = model.partition(":")
         if not sep or not name or not re.fullmatch("[a-zA-Z0-9_]+", provider):
             raise SystemExit("Use provider:model for each model")
-        keys.add(provider.upper() + "_API_KEY")
+        keys.add(provider_key_name(provider, values))
     missing = sorted(key for key in keys if not values.get(key))
     if missing:
         raise SystemExit("Missing " + ", ".join(missing))
