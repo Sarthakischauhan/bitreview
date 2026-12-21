@@ -7,7 +7,7 @@ from garmrr.agent.prompts import ANSWER, POLICY
 from garmrr.settings import policy
 from garmrr.agent.runtime import StageCancelled
 from garmrr.review import investigation
-from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
+from garmrr.review.findings import UNSAFE, changes, locations, publishable, review_input, summarize  # noqa: F401
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 
@@ -89,17 +89,7 @@ def repository(pr):
 
 
 async def review(model, pr, files):
-    patches, anchors = changes(files)
-
-    data = dict(
-        rules=pr.get("rules", []),
-        guidance=pr.get("guidance", {}),
-        base_context=pr.get("base_context", {}),
-        title=pr["title"],
-        description=(pr.get("body") or "")[:3000],
-        patches=patches,
-        rejected_feedback=pr.get("rejected", []),
-    )
+    data, anchors = review_input(pr, files)
     if policy().request_chars is not None and len(json.dumps(data)) > policy().request_chars:
         raise ValueError("Patch exceeds budget")
     if make := repository(pr):

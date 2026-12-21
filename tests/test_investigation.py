@@ -118,7 +118,12 @@ class Loop(unittest.TestCase):
         )
         body = ("**Zero is falsy in callers**\n\nWhen the list is empty, report() skips the row instead of a zero row. "
                 "Totals vanish from exports.\n\nCompare with None.")
-        self.assertEqual(report["comments"], [dict(path="a.py", line=1, side="RIGHT", severity="high", body=body)])
+        legacy = "When the list is empty: report() skips the row instead of a zero row. Totals vanish from exports. Fix: Compare with None."
+        self.assertEqual(report["comments"], [dict(path="a.py", line=1, side="RIGHT", severity="high",
+                                                   body=body, legacy_body=legacy)])
+        posted = dict(path="a.py", line=1, body="**High** · " + legacy, user={"login": "bot"})
+        with patch.dict(os.environ, BOT_LOGIN="bot"), patch.object(pipeline, "pages", return_value=[posted]):
+            self.assertEqual(pipeline.unseen(None, "/pr", report["comments"]), [])
         self.assertEqual(report["summary"], "Return zero for empty input.")
         self.assertEqual(report["coverage"], {"mode": "tools", "tool_calls": 2, "files_read": 1})
         self.assertEqual(report["investigated"][0]["outcome"], "supported by b.py")

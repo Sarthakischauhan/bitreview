@@ -32,7 +32,7 @@ def summarize(summary):
     return " ".join(summary.split())[:400]
 
 
-def publishable(items, pr, anchors, proposed, suppressed=None):
+def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=None):
     """Turn findings into inline comments on proposed added lines, deduplicated by location and text."""
     suppressed = [] if suppressed is None else suppressed
     comments = []
@@ -73,6 +73,8 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
                     fix = None
             if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix:
                 body += f"\n\n```suggestion\n{fix}\n```"
+            if legacy_render:
+                comment["legacy_body"] = legacy_render(item) + body[len(item["body"].strip()):]
             comments.append(dict(comment, body=body))
         else:
             skip("invalid_anchor" if key not in allowed else "invalid_body")
@@ -81,3 +83,18 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
 
 def locations(findings):
     return {(f["path"], s if type(s := f.get("start_line")) is int else None, f["line"]) for f in findings}
+
+
+def review_input(pr, files):
+    patches, anchors = changes(files)
+
+    data = dict(
+        rules=pr.get("rules", []),
+        guidance=pr.get("guidance", {}),
+        base_context=pr.get("base_context", {}),
+        title=pr["title"],
+        description=(pr.get("body") or "")[:3000],
+        patches=patches,
+        rejected_feedback=pr.get("rejected", []),
+    )
+    return data, anchors

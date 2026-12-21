@@ -84,7 +84,8 @@ def commands(comments):
 
 
 def select(files, config):
-    budget = policy().worker
+    config_policy = policy()
+    budget = config_policy.worker
     batches = []
     size = 0
     skipped = 0
@@ -94,7 +95,7 @@ def select(files, config):
             excluded += 1
             continue
         patch = file.get("patch")
-        if not patch:
+        if not patch or (config_policy.request_chars and len(patch) > config_policy.request_chars):
             skipped += 1
             continue
         if not batches or (budget.patch_chars and size + len(patch) > budget.patch_chars):

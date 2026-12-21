@@ -117,8 +117,10 @@ def read_paths(tools, record):
     return paths
 
 
-def render(c):
+def render(c, *, legacy=False):
     trigger, actual, expected = (c[k].rstrip(" .:") for k in ("trigger", "actual", "expected"))
+    if legacy:
+        return f"{trigger}: {actual} instead of {expected}. {c['impact']} Fix: {c['fix']}"[:1200]
     body = (f"**{c['root_cause'].rstrip('.')}**\n\n"
             f"{trigger}, {actual} instead of {expected}. {c['impact']}\n\n{c['fix']}")
     return body[:1200]
@@ -208,7 +210,8 @@ async def investigate(model, pr, data, anchors, make):
     report["verified"] = len(supported)
     report["suppressed"] = []
     report["comments"] = publishable(
-        [dict(c, body=render(c)) for c in ranked], pr, anchors, locations(ranked), report["suppressed"]
+        [dict(c, body=render(c)) for c in ranked], pr, anchors, locations(ranked), report["suppressed"],
+        legacy_render=lambda c: render(c, legacy=True),
     )
     report.setdefault("investigated", [])
     report["coverage"] = dict(

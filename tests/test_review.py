@@ -146,6 +146,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(review["comments"], [block, other])
         self.assertNotIn("Change", review["body"])
 
+    def test_request_budget_splits_and_skips_only_oversized_files(self):
+        from garmrr.settings import RunPolicy
+        budget = RunPolicy(request_chars=700)
+        changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
+                   for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
+        with patch("garmrr.config.policy", return_value=budget), patch.object(
+            pipeline, "policy", return_value=budget
+        ), patch(__name__ + ".files", changed):
+            post, = self.simulate("abc", True)
+        self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
+        self.assertIn("2 skipped", json.loads(post.content)["body"])
+
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
         self.assertEqual(len(json.loads(posts[0].content)["comments"]), 17)

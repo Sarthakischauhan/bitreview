@@ -1,6 +1,8 @@
 """Review a pull request: read policy and feedback, call the agent over HTTP and post one review."""
 
+import json
 import os
+from collections import deque
 
 import httpx
 
@@ -19,7 +21,9 @@ from garmrr.github import threads
 from garmrr.github.app import allowed, installation_client, pages
 from garmrr.github.feedback import learn
 from garmrr.github.snapshot import prepare
+from garmrr.review.findings import review_input
 from garmrr.review.models import ReviewResult
+from garmrr.settings import policy
 from garmrr.review.ranking import rank_comments
 from garmrr.storage.runs import run_record
 
@@ -110,12 +114,29 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
         )
     ):
         pr["snapshot"] = snap
-    for index, batch in enumerate(batches):
-        if index and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
+    pending = deque(batches)
+    reviewed_files = 0
+    limits = policy()
+    limit = limits.request_chars
+    while pending:
+        if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
+            skipped += sum(map(len, pending))
+            break
+        batch = pending.popleft()
+        if reviewed_files and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
             record["status"] = "stale"
             return
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
+        if limit and len(json.dumps(review_input(pr, batch)[0])) > limit:
+            if len(batch) == 1:
+                skipped += 1
+                warnings.add("request size limit exceeded")
+            else:
+                mid = len(batch) // 2
+                pending.extendleft((batch[mid:], batch[:mid]))
+            continue
+        reviewed_files += len(batch)
         report = await review(pr, batch)
         if report is None:
             record["status"] = "cancelled"
@@ -148,7 +169,7 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
         record["status"] = "stale"
         return
     skipped += max(0, current.get("changed_files", len(files)) - len(files))
-    coverage = f"{sum(map(len, batches))} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    coverage = f"{reviewed_files} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
     if since:
         coverage += f" · incremental since {since[:7]}"
     if tools and not pr.get("snapshot"):
@@ -162,7 +183,7 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
                 commit_id=sha,
                 event="COMMENT",
                 body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *summaries])]),
-                comments=[{k: v for k, v in c.items() if k != "severity"} for c in comments],
+                comments=[{k: v for k, v in c.items() if k not in {"severity", "legacy_body"}} for c in comments],
             ),
         ).raise_for_status()
         record.update(status="published", published=len(comments))
@@ -224,7 +245,8 @@ def unseen(api, path, comments):
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }
-    return [c for c in comments if identity(c) not in posted]
+    return [c for c in comments if identity(c) not in posted
+            and (c["path"], c["line"], c.get("legacy_body")) not in posted]
 
 
 async def handle(db, job, transport=None):
