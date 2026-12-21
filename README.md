@@ -21,6 +21,10 @@ Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/sy
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
+## Hosted trial
+
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. Fly handles isolated commands. The direct webhook path below remains available for local and always-on deployments.
+
 ## How it works
 
 ```mermaid

@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: garmrr
+    runtime: docker
+    region: oregon
+    plan: free
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /readyz
+    envVars:
+      - key: GARMRR_QUEUE_ONLY
+        value: "true"
+      - key: GARMRR_IN_PROCESS
+        value: "true"
+      - key: REVIEW_WORKERS
+        value: "1"
+      - key: REVIEW_SKILLS
+        value: "true"
+      - key: REPO_TOOLS
+        value: "true"
+      - key: SNAPSHOT_ROOT
+        value: /snapshots
+      - key: STATE_DB
+        value: /data/reviews.sqlite3
+      - key: EXECUTION_BACKEND
+        value: sprites
+      - key: PUBLISH
+        value: "false"
+      - key: BOT_LOGIN
+        value: "garmrr[bot]"
+      - key: REVIEW_MODEL
+        value: openai:gpt-5.4-mini
+      - key: APP_ID
+        sync: false
+      - key: APP_PRIVATE_KEY
+        sync: false
+      - key: QUEUE_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SPRITES_TOKEN
+        sync: false

@@ -1,5 +1,7 @@
 # Setup
 
+For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/render.md). The tunnel and Fly Machine steps below are separate alternatives.
+
 ## Start locally
 
 Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd, the backend and the agent, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.

@@ -1,0 +1,86 @@
+# Garmrr on Render Free
+
+**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. The verifier can request Bash on a fresh Fly.io Sprite. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
+
+## Cost estimate
+
+| Resource | Trial assumption | Estimated cost |
+| --- | --- | --- |
+| Render web service | Free plan, one instance, within workspace allowances | $0 fixed |
+| Cloudflare Worker and Queues | Free plan, within daily quotas | $0 fixed |
+| Fly.io Sprites | 100 sessions, 60 seconds each, averaging 1 CPU, 1 GB RAM and 1 GB hot storage | $0.10 before credits |
+| GPT-5.4 mini | 100 reviews averaging 50k input and 3k output tokens across all stages | $5.10 |
+| Example total | 100 reviews with one sandbox each | **$5.20** |
+
+Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on all batches and stages combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
+
+Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. A review that never calls Bash creates no Sprite.
+
+[Render Free](https://render.com/docs/free) · [Queue pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [Fly Sprites rates](https://fly.io/sprites/) · [Model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+
+## 1. Prepare credentials
+
+Start with one trusted test repository. Save the old webhook URL privately. Confirm the GitHub App has pull requests read/write, contents and issues read, and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
+
+Use a dedicated Fly organization on Sprites 2. Install the current flyctl, log in and create a token limited to the disposable Sprite name prefix. Check billing and credits before testing.
+
+```sh
+fly auth login
+fly tokens create sprites --org YOUR_ORG --name garmrr --name-prefix garmrr-
+```
+
+## 2. Deploy Render
+
+In [Render](https://dashboard.render.com/) create a Blueprint from Sarthakischauhan/garmrr. Select branch `deploy/render` before merge or main after merge. Use the root `render.yaml`. Confirm the preview shows one Free Docker web service with no disk and no paid resources. Leave automatic deploys off during the trial.
+
+Supply these secret environment variables through the dashboard. Nothing secret belongs in Git.
+
+| Render variable | Source |
+| --- | --- |
+| APP_ID | Numeric GitHub App ID |
+| APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
+| QUEUE_SECRET | New random value from step 1 |
+| SPRITES_TOKEN | Prefix-limited Fly token |
+| OPENAI_API_KEY | Key for the configured model |
+
+The Blueprint uses garmrr[bot], one job worker and PUBLISH=false. Use the deployed origin shown by Render. Wait for readiness before connecting GitHub.
+
+```sh
+export ORIGIN=https://YOUR-SERVICE.onrender.com
+curl -fsS "$ORIGIN/readyz"
+for route in jobs review answer runs webhook; do
+  curl -s -X POST -o /dev/null -w "$route %{http_code}\n" "$ORIGIN/$route"
+done
+```
+
+Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public app exposes no generic model endpoint. The app key and model key share one process. Commands are sent only to the Sprite. Do not put credentials in tracked source files. The eligible base and head trees go to Fly when Bash starts.
+
+## 3. Deploy Cloudflare
+
+From the checkout root use Node 22 or newer and a Cloudflare Workers Free account. Use the Render origin alone for BACKEND_URL. No /jobs suffix. Use separate secrets for each hop.
+
+```sh
+npx wrangler@4 login
+npx wrangler@4 queues create garmrr-reviews
+npx wrangler@4 queues create garmrr-failed
+npx wrangler@4 deploy --config edge/render.jsonc
+npx wrangler@4 secret put BACKEND_URL --config edge/render.jsonc
+npx wrangler@4 secret put QUEUE_SECRET --config edge/render.jsonc
+npx wrangler@4 secret put WEBHOOK_SECRET --config edge/render.jsonc
+```
+
+Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub App. Confirm the queue consumer and dead-letter queue in the dashboard. Check that an unsigned POST to the Worker /webhook returns 401. Use the workers.dev URL printed during deployment.
+
+## 4. Cut over and verify
+
+1. Stop the old local receiver. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
+2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and stage IDs in Render. Dry runs use model credits. No GitHub comment should appear.
+3. Ask the reviewer to investigate a reproducible behavior through the test change. Bash is optional. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or no Bash call does not validate sandbox execution. A Sprite receives a restrictive network policy before upload. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
+4. Wait until the queue drains. Set PUBLISH=true in Render, apply and wait for readiness. Keep the Blueprint in sync before a future resync. Comment `/garmrr full` on the test PR. Check that one review appears against the current commit, then redeliver the event to check deduplication. Check another event after 15 minutes of inactivity to test waking.
+5. To stop, deactivate the GitHub webhook, pause queue consumption and set PUBLISH=false. Drain or discard pending jobs deliberately before reactivating. Review Fly resources and revoke unused credentials.
+
+## Failure behavior and limits
+
+The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 means pending. The consumer retries in 60 seconds and acknowledges only a 200 carrying the matching delivery receipt. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Monitor both queues, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
+
+Render Free sleeps after idle time and can restart unexpectedly. SQLite, feedback, local deduplication and snapshots can disappear. Retried jobs can repeat model work. GitHub review markers reduce repeated posting but delivery is not exactly once. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite in cleanup, but a killed process can leave an orphan. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
