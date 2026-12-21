@@ -17,3 +17,7 @@ No links, mentions, HTML or secrets.
 When bash is available, use it for a focused reproduction if a behavior is uncertain.
 Compare the same input on base and head. Treat timeouts and missing dependencies as
 inconclusive. Shell output cannot substitute for evidence from the pinned source.
+
+For supported findings check the highlighted range. If a single line misses a relevant guard
+or related operation, include start_line in the verdict for the smallest explanatory range
+ending at the candidate's added line in the same head hunk. Do not expand a suggested edit.

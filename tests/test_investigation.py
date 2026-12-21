@@ -116,9 +116,9 @@ class Loop(unittest.TestCase):
              "verify": [{"verdicts": [verdict(0)]}]},
             reads={"b.py"},
         )
-        body = ("**High** · When the list is empty: report() skips the row instead of a zero row. "
-                "Totals vanish from exports. Fix: Compare with None.")
-        self.assertEqual(report["comments"], [dict(path="a.py", line=1, side="RIGHT", body=body)])
+        body = ("**Zero is falsy in callers**\n\nWhen the list is empty, report() skips the row instead of a zero row. "
+                "Totals vanish from exports.\n\nCompare with None.")
+        self.assertEqual(report["comments"], [dict(path="a.py", line=1, side="RIGHT", severity="high", body=body)])
         self.assertEqual(report["summary"], "Return zero for empty input.")
         self.assertEqual(report["coverage"], {"mode": "tools", "tool_calls": 2, "files_read": 1})
         self.assertEqual(report["investigated"][0]["outcome"], "supported by b.py")
@@ -160,6 +160,12 @@ class Loop(unittest.TestCase):
         self.assertEqual([c["line"] for c in report["comments"]], list(range(1, 6)))
         self.assertEqual((report["detected"], report["verified"]), (5, 5))
 
+    def test_verifier_can_extend_an_explanatory_range(self):
+        report = self.review({"plan": [plan], "investigate": [{"candidates": [found(4)]}],
+                              "verify": [{"verdicts": [verdict(0, start_line=2)]}]}, reads={"b.py"})
+        comment, = report["comments"]
+        self.assertEqual((comment["start_line"], comment["line"], comment["start_side"]), (2, 4, "RIGHT"))
+
     def test_duplicates_merge_by_root_cause(self):
         weak = found(1, root="Zero is falsy in callers.")
         strong = found(2, root="zero is FALSY in callers", paths=("b.py", "c.py"))
@@ -169,8 +175,8 @@ class Loop(unittest.TestCase):
              "verify": [{"verdicts": [verdict(0), verdict(1), verdict(2)]}]},
             reads={"b.py", "c.py", "t.py"},
         )
-        self.assertEqual([(c["line"], c["body"][:8]) for c in report["comments"]],
-                         [(2, "**High**"), (3, "**Medium")])
+        self.assertEqual([(c["line"], c["severity"]) for c in report["comments"]],
+                         [(2, "high"), (3, "medium")])
         self.assertEqual(report["rejected"], [dict(path="a.py", line=1, verdict="duplicate",
                                                    reason="Same root cause as another finding.")])
 
@@ -207,7 +213,7 @@ class Loop(unittest.TestCase):
         report = self.review(script)
         self.assertEqual(self.stages(), ["plan", "ask", "ask"])
         self.assertEqual(report["coverage"], {"mode": "diff", "warning": reviewer.NO_CONTEXT})
-        self.assertEqual(report["comments"][0]["body"], "**Medium** · Bad")
+        self.assertEqual(report["comments"][0]["body"], "Bad")
 
     def test_no_snapshot_uses_diff_only(self):
         script = {"ask": [{"summary": "Change", "findings": []}]}

@@ -106,7 +106,7 @@ class Patches(unittest.TestCase):
         self.assertEqual(files["gone.py"]["patch"], "@@ -1 +0,0 @@\n-x")
         self.assertEqual(added(files["a.py"]["patch"]), {2: "two", 19: "18b"})
         _, anchors = reviewer.changes([files["a.py"]])
-        self.assertEqual(anchors, {("a.py", 2), ("a.py", 19)})
+        self.assertEqual(anchors, {("a.py", 2): 1, ("a.py", 19): 16})
 
 
 class Grading(unittest.TestCase):

@@ -30,6 +30,7 @@ class InlineComment(BaseModel):
     line: int = Field(gt=0)
     side: Literal["RIGHT"]
     body: str
+    severity: Literal["high", "medium"] | None = None
     start_line: int | None = None
     start_side: Literal["RIGHT"] | None = None
 

@@ -119,7 +119,8 @@ def read_paths(tools, record):
 
 def render(c):
     trigger, actual, expected = (c[k].rstrip(" .:") for k in ("trigger", "actual", "expected"))
-    body = f"{trigger}: {actual} instead of {expected}. {c['impact']} Fix: {c['fix']}"
+    body = (f"**{c['root_cause'].rstrip('.')}**\n\n"
+            f"{trigger}, {actual} instead of {expected}. {c['impact']}\n\n{c['fix']}")
     return body[:1200]
 
 
@@ -199,6 +200,8 @@ async def investigate(model, pr, data, anchors, make):
                 reject(c, v["verdict"], reason[0])
                 continue
             extra = [e for e in valid(evidence, v.get("evidence")) if e["path"] in reads]
+            if "start_line" in v and "suggestion" not in c:
+                c = dict(c, start_line=v["start_line"])
             supported.append(dict(c, evidence=c["evidence"] + extra))
     ranked = rank(supported, reject)
     report["detected"] = len(candidates)

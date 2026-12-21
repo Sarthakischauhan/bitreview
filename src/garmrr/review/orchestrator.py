@@ -39,17 +39,29 @@ async def diff_review(model, pr, data, anchors):
         return report
     verified = await ask(
         model,
-        "Try to disprove each candidate. Return only surviving defects at their original locations.",
+        "Try to disprove each candidate. Return only surviving defects at their original locations. Preserve start_line when present.",
         dict(data, candidates=candidates),
     )
     report["verified"] = len(verified["findings"])
-    kept = locations(verified["findings"])
+    proposed = locations(candidates)
+    ranges = {}
+    for path, start, end in proposed:
+        ranges.setdefault((path, end), set()).add(start)
+    survivors = []
+    for item in verified["findings"]:
+        starts = ranges.get((item["path"], item["line"]), set())
+        if "start_line" not in item and len(starts) == 1 and None not in starts:
+            item = dict(item, start_line=next(iter(starts)))
+            # A single-line edit cannot safely replace the restored block.
+            item.pop("suggestion", None)
+        survivors.append(item)
+    kept = locations(survivors)
     report["rejected"] = [
         dict(path=p, line=n, verdict="unconfirmed", reason="Not returned by verifier")
-        for p, start, n in locations(candidates) - kept
+        for p, start, n in proposed - kept
     ]
     report["comments"] = publishable(
-        verified["findings"], pr, anchors, locations(candidates), report["suppressed"]
+        survivors, pr, anchors, proposed, report["suppressed"]
     )
     return report
 

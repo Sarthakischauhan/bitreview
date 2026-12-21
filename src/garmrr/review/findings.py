@@ -7,7 +7,7 @@ UNSAFE = re.compile(r"@|://|www\.|[<>]|\]\(", re.I)
 
 def changes(files):
     patches = []
-    anchors = set()
+    anchors = {}  # Added endpoint -> first visible RIGHT line in its hunk
     for file in files:
         path = file["filename"]
         lines = []
@@ -15,10 +15,10 @@ def changes(files):
         for row in file.get("patch", "").split("\n"):
             match = re.match(r"^@@ -[0-9,]+ \+(\d+)", row)
             if match:
-                number = int(match[1])
+                hunk_start = number = int(match[1])
             elif number is not None and row.startswith((" ", "+")):
                 if row.startswith("+"):
-                    anchors.add((path, number))
+                    anchors[path, number] = hunk_start
                 row = f"{number} {row}"
                 number += 1
             lines.append(row)
@@ -37,7 +37,7 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
     suppressed = [] if suppressed is None else suppressed
     comments = []
     seen = set()
-    allowed = anchors & {(p, line) for p, _, line in proposed}
+    allowed = anchors.keys() & {(p, line) for p, _, line in proposed}
     for item in items:
         key = item["path"], item["line"]
 
@@ -57,21 +57,22 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
                 skip("duplicate")
                 continue
             seen.add(identity)
-            severity = "High" if item.get("severity") == "high" else "Medium"
-            body = f"**{severity}** · {body.strip()}"
+            body = body.strip()
             comment = dict(path=key[0], line=key[1], side="RIGHT")
+            if item.get("severity") in ("high", "medium"):
+                comment["severity"] = item["severity"]
             fix, start = item.get("suggestion"), item.get("start_line")
-            if start is not None and not (
-                type(start) is int
-                and 0 < key[1] - start < 20
-                and (key[0], start, key[1]) in proposed
-                and all((key[0], n) in anchors for n in range(start, key[1]))
-            ):
-                fix = None
+            if start is not None:
+                if (type(start) is int and 0 < start < key[1] and anchors[key] <= start
+                        and (key[0], start, key[1]) in proposed):
+                    comment.update(start_line=start, start_side="RIGHT")
+                    # Never replace unchanged context or expand the existing edit budget.
+                    if key[1] - start >= 20 or not all((key[0], n) in anchors for n in range(start, key[1])):
+                        fix = None
+                else:
+                    fix = None
             if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix:
                 body += f"\n\n```suggestion\n{fix}\n```"
-                if start is not None:
-                    comment.update(start_line=start, start_side="RIGHT")
             comments.append(dict(comment, body=body))
         else:
             skip("invalid_anchor" if key not in allowed else "invalid_body")

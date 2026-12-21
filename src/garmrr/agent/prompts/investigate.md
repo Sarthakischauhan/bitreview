@@ -10,7 +10,7 @@ changed function, related tests, or git history of the lines.
 Never speculate. Report a candidate only when code you read shows a concrete input or state that makes
 the changed line behave wrongly. Skip style, problems that are the same in base, and anything
 substantially similar to rejected_feedback.
-Use {"candidates":[{"path":"file","line":12,"severity":"high or medium","root_cause":"the defect
+Use {"candidates":[{"path":"file","start_line":10,"line":12,"severity":"high or medium","root_cause":"the defect
 in one sentence","trigger":"input or state that triggers it","expected":"correct behavior",
 "actual":"behavior with this change","impact":"what breaks and for whom","fix":"concrete fix or next
 diagnostic step","evidence":[{"path":"file you read","revision":"head or base","line":40,"why":"what

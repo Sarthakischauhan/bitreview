@@ -161,8 +161,8 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
             json=dict(
                 commit_id=sha,
                 event="COMMENT",
-                body="\n".join([marker, "## Garmr", coverage, "", *summaries]),
-                comments=comments,
+                body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *summaries])]),
+                comments=[{k: v for k, v in c.items() if k != "severity"} for c in comments],
             ),
         ).raise_for_status()
         record.update(status="published", published=len(comments))
@@ -215,12 +215,16 @@ def incremental(api, db, root, key, sha, files, full):
 
 
 def unseen(api, path, comments):
+    def identity(c):
+        body = c["body"].removeprefix("**High** · ").removeprefix("**Medium** · ")
+        return c["path"], c.get("line"), body
+
     posted = {
-        (c["path"], c.get("line"), c["body"])
+        identity(c)
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }
-    return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
+    return [c for c in comments if identity(c) not in posted]
 
 
 async def handle(db, job, transport=None):

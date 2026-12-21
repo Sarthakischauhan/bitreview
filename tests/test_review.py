@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
             result = TestClient(service.app).post("/review", json=dict(pr, files=files))
             self.assertEqual(
                 result.json()["comments"],
-                [dict(finding, side="RIGHT", body="**Medium** · Invalid return")],
+                [dict(finding, side="RIGHT", body="Invalid return")],
             )
 
     def test_distinct_findings_on_same_line(self):
@@ -52,7 +52,7 @@ class Tests(unittest.TestCase):
         ):
             result = TestClient(service.app).post("/review", json=dict(pr, files=files)).json()
         self.assertEqual([c["body"] for c in result["comments"]],
-                         ["**Medium** · " + item["body"] for item in (finding, second)])
+                         [item["body"] for item in (finding, second)])
         self.assertEqual(result["suppressed"][0]["reason"], "duplicate")
 
     def test_refuted(self):
@@ -83,7 +83,7 @@ class Tests(unittest.TestCase):
             )
 
     def test_suggestions(self):
-        body = "**Medium** · Invalid return"
+        body = "Invalid return"
         fence = body + "\n\n```suggestion\n{}\n```"
         self.assertEqual(
             self.suggest(dict(finding, suggestion="return 1")),
@@ -101,8 +101,25 @@ class Tests(unittest.TestCase):
         plain = [dict(finding, side="RIGHT", body=body)]
         self.assertEqual(self.suggest(dict(finding, suggestion="```\nx")), plain)
         self.assertEqual(
-            self.suggest(dict(finding, start_line=4, suggestion="x\ny")), plain
+            self.suggest(dict(finding, start_line=4, suggestion="x\ny")),
+            [dict(plain[0], start_line=4, start_side="RIGHT")]
         )
+
+    def test_plain_ranges_and_invalid_fallback(self):
+        ranged = dict(finding, start_line=4, line=6)
+        self.assertEqual(self.suggest(ranged), [dict(ranged, side="RIGHT", start_side="RIGHT")])
+        for start in (1, 6, 7, True):
+            self.assertEqual(self.suggest(dict(ranged, start_line=start, suggestion="bad")),
+                             [dict(finding, line=6, side="RIGHT")])
+
+    def test_verifier_omitting_start_keeps_original_block(self):
+        with patch("garmrr.review.orchestrator.ask", side_effect=[
+            {"summary": "Change", "findings": [dict(finding, start_line=4)]},
+            {"findings": [finding]},
+        ]):
+            result = TestClient(service.app).post("/review", json=dict(pr, files=files)).json()
+        self.assertEqual(result["comments"], [dict(finding, start_line=4, side="RIGHT", start_side="RIGHT")])
+        self.assertFalse(result["rejected"])
 
     def test_min_severity(self):
         high = dict(finding, line=4, severity="high")
@@ -119,6 +136,16 @@ class Tests(unittest.TestCase):
             )
         self.assertEqual([c["line"] for c in result.json()["comments"]], [4])
 
+    def test_publish_separate_inline_threads_on_head(self):
+        block = dict(finding, side="RIGHT", start_line=4, start_side="RIGHT")
+        other = dict(finding, side="RIGHT", body="Another defect")
+        posts = self.simulate("abc", True, comments=[
+            dict(other, severity="medium"), dict(block, severity="high")])
+        review = json.loads(posts[0].content)
+        self.assertEqual(review["commit_id"], "abc")
+        self.assertEqual(review["comments"], [block, other])
+        self.assertNotIn("Change", review["body"])
+
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
         self.assertEqual(len(json.loads(posts[0].content)["comments"]), 17)
@@ -132,7 +159,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((sent["rules"], sent["guidance"]), (["Py."], {}))
         self.assertEqual(sent["min_severity"], "high")
 
-    def simulate(self, sha, publish, config=None, found=1):
+    def simulate(self, sha, publish, config=None, found=1, comments=None):
         posts = []
 
         def handle(req):
@@ -160,7 +187,7 @@ class Tests(unittest.TestCase):
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
                 "garmrr.github.pipeline.review",
-                return_value={"summary": "Change", "comments": [dict(finding, line=i + 1) for i in range(found)]},
+                return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
             for _ in range(2):
@@ -558,7 +585,7 @@ class PolicyTests(unittest.TestCase):
                 )
             ]
         )
-        self.assertEqual(anchors, {("x", 4), ("x", 20)})
+        self.assertEqual(anchors, {("x", 4): 3, ("x", 20): 20})
 
 
 class WebhookTests(unittest.TestCase):
