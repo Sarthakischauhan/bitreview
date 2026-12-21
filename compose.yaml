@@ -6,9 +6,22 @@ services:
     restart: unless-stopped
     volumes:
       - snapshots:/snapshots:ro
+      - sessions:/sessions
     environment:
       SNAPSHOT_ROOT: /snapshots
       REVIEW_MODEL: ${REVIEW_MODEL:-openai:gpt-5.4-mini}
+      REVIEW_SKILLS: ${REVIEW_SKILLS:-true}
+      REVIEW_SPECIALISTS: ${REVIEW_SPECIALISTS:-1}
+      REVIEW_MODEL_PLAN: ${REVIEW_MODEL_PLAN:-}
+      REVIEW_MODEL_INVESTIGATE: ${REVIEW_MODEL_INVESTIGATE:-}
+      REVIEW_MODEL_VERIFY: ${REVIEW_MODEL_VERIFY:-}
+      EXECUTION_BACKEND: ${EXECUTION_BACKEND:-snapshot}
+      SESSION_DIR: ${SESSION_DIR:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+      GARMRR_RUN_TOKEN: ${GARMRR_RUN_TOKEN:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -27,6 +40,7 @@ services:
       - snapshots:/snapshots
       - ./app.pem:/run/app.pem:ro
     environment:
+      REVIEW_WORKERS: ${REVIEW_WORKERS:-2}
       STATE_DB: /state/reviews.sqlite3
       APP_PRIVATE_KEY_PATH: /run/app.pem
       APP_ID: ${APP_ID:?required}
@@ -39,3 +53,4 @@ services:
 volumes:
   state:
   snapshots:
+  sessions:

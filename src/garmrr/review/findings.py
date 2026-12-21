@@ -32,22 +32,24 @@ def summarize(summary):
     return " ".join(summary.split())[:400]
 
 
-def publishable(items, pr, anchors, proposed):
+def publishable(items, pr, anchors, proposed, suppressed=None):
     """Turn findings into inline comments on proposed added lines, one per line."""
+    suppressed = [] if suppressed is None else suppressed
     comments = []
     allowed = anchors & {(p, line) for p, _, line in proposed}
     for item in items:
         key = item["path"], item["line"]
+
+        def skip(reason, key=key):
+            suppressed.append(dict(path=key[0], line=key[1], reason=reason))
+
         if pr.get("min_severity") == "high" and item.get("severity") != "high":
+            skip("min_severity")
             continue
         body = item["body"]
-        if (
-            key in allowed
-            and type(key[1]) is int
-            and isinstance(body, str)
-            and 0 < len(body.strip()) <= 1200
-        ):
+        if key in allowed and type(key[1]) is int and isinstance(body, str) and 0 < len(body.strip()) <= 1200:
             if UNSAFE.search(body):
+                skip("unsafe_body")
                 continue
             severity = "High" if item.get("severity") == "high" else "Medium"
             body = f"**{severity}** · {body.strip()}"
@@ -66,11 +68,10 @@ def publishable(items, pr, anchors, proposed):
                     comment.update(start_line=start, start_side="RIGHT")
             comments.append(dict(comment, body=body))
             allowed.remove(key)
+        else:
+            skip("duplicate_or_invalid_anchor" if key not in allowed else "invalid_body")
     return comments
 
 
 def locations(findings):
-    return {
-        (f["path"], s if type(s := f.get("start_line")) is int else None, f["line"])
-        for f in findings
-    }
+    return {(f["path"], s if type(s := f.get("start_line")) is int else None, f["line"]) for f in findings}

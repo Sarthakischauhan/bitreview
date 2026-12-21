@@ -12,13 +12,13 @@ from unittest.mock import patch
 import httpx
 from core_harness.tools import Tool
 
-from garmrr.agent import investigation
-from garmrr.agent import review as reviewer
+from garmrr.review import investigation
+from garmrr.review import orchestrator as reviewer
 from garmrr.github import pipeline
 
 NAMES = ["read_file", "search_code", "find_references", "find_callers",
          "read_base_version", "git_history", "find_related_tests"]
-diff = [{"filename": "a.py", "patch": "@@ -1,1 +1,5 @@\n-a\n+b\n+c\n+d\n+e"}]
+diff = [{"filename": "a.py", "patch": "@@ -1,1 +1,5 @@\n-a\n+b\n+c\n+d\n+e\n+f"}]
 pr = {"title": "Return zero for empty input", "body": "Empty lists now return 0."}
 plan = {
     "intent": "Return zero for empty input.",
@@ -94,6 +94,21 @@ class Loop(unittest.TestCase):
     def stages(self):
         return [c["stage"] for c in self.calls]
 
+    @patch.dict(os.environ, REVIEW_SPECIALISTS="2")
+    def test_specialists_share_verifier_and_only_matching_prior_comments(self):
+        risk = plan["risks"][0]
+        split = dict(plan, risks=[risk, dict(risk, focus="api")])
+        same = dict(path="a.py", line=1, body="Previously reported")
+        report = self.review(
+            {"plan": [split], "investigate": [{"candidates": [found()]}, {"candidates": []}],
+             "verify": [{"verdicts": [dict(verdict(0), verdict="duplicate")]}]},
+            reads={"b.py"}, prior=[same, dict(same, line=2)],
+        )
+        self.assertEqual(self.stages(), ["plan", "investigate", "investigate", "verify"])
+        self.assertEqual(self.calls[-1]["data"]["prior"], [same])
+        self.assertEqual(report["comments"], [])
+        self.assertEqual(report["rejected"][0]["verdict"], "duplicate")
+
     def test_pipeline_publishes_supported_finding(self):
         report = self.review(
             {"plan": [plan], "investigate": [{"candidates": [found()], "investigated": [
@@ -137,6 +152,13 @@ class Loop(unittest.TestCase):
              (3, "insufficient_evidence", "insufficient_evidence reason"),
              (4, "insufficient_evidence", "No verdict.")],
         )
+
+    def test_all_five_supported_findings_reach_publication_policy(self):
+        items = [found(n, root=f"Independent failure {n}") for n in range(1, 6)]
+        report = self.review({"plan": [plan], "investigate": [{"candidates": items}],
+                              "verify": [{"verdicts": [verdict(n) for n in range(5)]}]}, reads={"b.py"})
+        self.assertEqual([c["line"] for c in report["comments"]], list(range(1, 6)))
+        self.assertEqual((report["detected"], report["verified"]), (5, 5))
 
     def test_duplicates_merge_by_root_cause(self):
         weak = found(1, root="Zero is falsy in callers.")
@@ -190,7 +212,7 @@ class Loop(unittest.TestCase):
     def test_no_snapshot_uses_diff_only(self):
         script = {"ask": [{"summary": "Change", "findings": []}]}
         report = self.review(script, snapshot=False)
-        self.assertEqual(report, {"summary": "Change", "comments": [],
+        self.assertEqual(report, {"summary": "Change", "comments": [], "detected": 0, "verified": 0, "suppressed": [], "rejected": [],
                                   "coverage": {"mode": "diff"}})
         self.assertEqual(self.stages(), ["ask"])
         self.assertEqual(FakeTools.made, [])
@@ -199,6 +221,29 @@ class Loop(unittest.TestCase):
         self.assertEqual(self.stages(), ["ask", "ask"])
         with patch.dict(sys.modules, {"garmrr.tools.repository": None}):
             self.assertIsNone(reviewer.repository({"snapshot": {"head": "snap-head"}}))
+
+    def test_cancelled_review_finishes_without_publication_or_retry(self):
+        current = dict(pr, draft=False, state="open", head={"sha": "abc"}, base={"sha": "b"})
+
+        def handle(req):
+            self.assertEqual(req.method, "GET")
+            if req.url.path.endswith(("/comments", "/reviews")):
+                return httpx.Response(200, json=[])
+            if req.url.path.endswith("/files"):
+                return httpx.Response(200, json=diff)
+            return httpx.Response(404)
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table done(id text primary key)")
+        with (
+            httpx.Client(base_url="https://example.org", transport=httpx.MockTransport(handle)) as api,
+            patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS="false"),
+            patch("httpx.AsyncClient.post", return_value=httpx.Response(409)),
+        ):
+            asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
+        self.assertEqual(db.execute("select status from runs").fetchone(), ("cancelled",))
+        self.assertIsNone(db.execute("select id from done").fetchone())
 
     def test_worker_appends_warning(self):
         posts = []

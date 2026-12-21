@@ -8,7 +8,8 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.agent import prompts, service
+from garmrr.agent import prompts
+from garmrr.api import service
 from garmrr.github import app, pipeline
 from garmrr.github.feedback import learn
 
@@ -101,7 +102,7 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
 
     def test_reviewer_passes_rejected_feedback(self):
-        with patch("garmrr.agent.review.ask", return_value={"summary": "Change", "findings": []}) as ask:
+        with patch("garmrr.review.orchestrator.ask", return_value={"summary": "Change", "findings": []}) as ask:
             TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
         self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.POLICY)

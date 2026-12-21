@@ -3,9 +3,10 @@
 import json
 from pathlib import Path
 
-from garmrr.agent import investigation
-from garmrr.agent.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
 from garmrr.agent.prompts import ANSWER, POLICY
+from garmrr.agent.runtime import StageCancelled
+from garmrr.review import investigation
+from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 
@@ -23,7 +24,7 @@ async def run(model, system, data, tools=(), limits=None, stage="ask"):
 async def ask(model, task, data):
     output = json.loads(await run(model, POLICY + "\n" + task, data))
     findings = output["findings"]
-    if not isinstance(findings, list) or len(findings) > 3:
+    if not isinstance(findings, list):
         raise ValueError("Invalid findings")
     return output
 
@@ -32,6 +33,7 @@ async def diff_review(model, pr, data, anchors):
     result = await ask(model, "Identify changed behavior and concrete defects.", data)
     report = {"summary": summarize(result["summary"]), "comments": []}
     candidates = result["findings"]
+    report.update(detected=len(candidates), verified=0, suppressed=[], rejected=[])
     if not candidates or not anchors:
         return report
     verified = await ask(
@@ -39,8 +41,14 @@ async def diff_review(model, pr, data, anchors):
         "Try to disprove each candidate. Return only surviving defects at their original locations.",
         dict(data, candidates=candidates),
     )
+    report["verified"] = len(verified["findings"])
+    kept = locations(verified["findings"])
+    report["rejected"] = [
+        dict(path=p, line=n, verdict="unconfirmed", reason="Not returned by verifier")
+        for p, start, n in locations(candidates) - kept
+    ]
     report["comments"] = publishable(
-        verified["findings"], pr, anchors, locations(candidates)
+        verified["findings"], pr, anchors, locations(candidates), report["suppressed"]
     )
     return report
 
@@ -54,17 +62,13 @@ def repository(pr):
         from garmrr.tools.repository import RepoTools, resolve
 
         head = resolve(snapshot.get("head"))
-        base, history = (
-            resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history")
-        )
+        base, history = (resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history"))
     except Exception:
         return None
     if head is None or not Path(head).is_dir():
         return None
     exclude = tuple(p for p in pr.get("exclude") or () if isinstance(p, str))
-    return lambda calls: RepoTools(
-        head, base, exclude=exclude, max_calls=calls, history=history
-    )
+    return lambda calls: RepoTools(head, base, exclude=exclude, max_calls=calls, history=history)
 
 
 async def review(model, pr, files):
@@ -84,7 +88,11 @@ async def review(model, pr, files):
     if make := repository(pr):
         try:
             return await investigation.investigate(model, pr, data, anchors, make)
+        except StageCancelled:
+            raise
         except Exception as error:
+            if isinstance(error, ExceptionGroup) and error.subgroup(StageCancelled):
+                raise StageCancelled("investigate") from None
             print("investigation unavailable", type(error).__name__, flush=True)
     report = await diff_review(model, pr, data, anchors)
     report["coverage"] = {"mode": "diff"}

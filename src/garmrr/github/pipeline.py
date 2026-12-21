@@ -17,6 +17,9 @@ from garmrr.github import threads
 from garmrr.github.app import allowed, installation_client, pages
 from garmrr.github.feedback import learn
 from garmrr.github.snapshot import prepare
+from garmrr.review.models import ReviewResult
+from garmrr.review.ranking import select_comments
+from garmrr.storage.runs import run_record
 
 
 async def review(pr, files):
@@ -25,18 +28,22 @@ async def review(pr, files):
             os.getenv("AGENT_URL", "http://agent:8000") + "/review",
             json={
                 "title": pr["title"],
+                "review_id": pr.get("review_id", ""),
                 "body": pr.get("body"),
                 "files": files,
                 "rules": pr["rules"],
                 "guidance": pr["guidance"],
                 "min_severity": pr["min_severity"],
                 "base_context": pr["base_context"],
+                "prior": pr.get("prior", [])[-50:],
                 "rejected": pr.get("rejected", []),
                 "snapshot": pr.get("snapshot"),
                 "exclude": pr.get("exclude", []),
             },
         )
-        return response.raise_for_status().json()
+        if response.status_code == 409:
+            return None
+        return ReviewResult.model_validate(response.raise_for_status().json()).model_dump(exclude_none=True)
 
 
 async def process(api, db, path, pr, publish):
@@ -60,50 +67,79 @@ async def process(api, db, path, pr, publish):
     marker = f"<!-- garmrr:{sha}:{request} -->"
     if publish and any(
         (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
-        and marker in (r["body"] or "")
+        and any(m in (r["body"] or "") for m in (marker, marker.replace("garmrr:", "bitreview:")))
         for r in pages(api, path + "/reviews")
     ):
         with db:
             db.execute("insert or ignore into done values (?)", (key,))
         return
+    with run_record(db, path, sha) as record:
+        await run_review(
+            api, db, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record
+        )
+
+
+async def run_review(api, db, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record):
+    pr = dict(pr, review_id=record["id"])
     files = list(pages(api, path + "/files"))
     state = f"{publish}:{path}"
-    scope, since = incremental(api, db, root, state, sha, files, fresh and full)
+    scope, since = incremental(api, db, root, state, sha, files, force_full)
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
-    db.execute("create table if not exists attempts(id text primary key, n integer)")
-    with db:
-        if not db.execute(
-            "insert into attempts values (?,1) on conflict(id) do update set n=n+1 where n<3",
-            (key,),
-        ).rowcount:
-            print(path, "retry limit reached", flush=True)
-            return
     comments = []
     summaries = []
+    suppressed = record["suppressed"]
     warnings = set()
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
-        pr["rejected"] = learn(api, db, root, path, pages)
+        pr["rejected"] = learn(api, db, root, path, pages, pr.setdefault("prior", []))
     tools = os.getenv("REPO_TOOLS") == "true" and bool(batches)
-    if tools and (snap := prepare(api, root, root.removeprefix("/repos/"), pr["base"]["sha"], sha,
-                                  [f["filename"] for b in batches for f in b], pr["exclude"])):
+    if tools and (
+        snap := prepare(
+            api,
+            root,
+            root.removeprefix("/repos/"),
+            pr["base"]["sha"],
+            sha,
+            [f["filename"] for b in batches for f in b],
+            pr["exclude"],
+        )
+    ):
         pr["snapshot"] = snap
-    for batch in batches:
+    for index, batch in enumerate(batches):
+        if index and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
+            record["status"] = "stale"
+            return
         pr["rules"] = batch_rules(config, batch)
         pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
         report = await review(pr, batch)
+        if report is None:
+            record["status"] = "cancelled"
+            return
+        record["batches"].append({k: report.get(k) for k in ("detected", "verified", "coverage", "stages")})
+        record["batches"][-1]["rejections"] = [
+            {k: r.get(k) for k in ("line", "path", "verdict")} for r in report.get("rejected", [])
+        ]
         summaries.append("- " + report["summary"])
         warnings.add((report.get("coverage") or {}).get("warning"))
         comments.extend(report["comments"])
+        suppressed.extend(report.get("suppressed", []))
     if publish and comments:
-        comments = unseen(api, path, comments)
-    comments.sort(key=lambda c: not c["body"].startswith("**High**"))
-    comments = comments[: config.get("max_comments", 5)]
+        fresh_comments = unseen(api, path, comments)
+        suppressed.extend(
+            dict(path=c["path"], line=c["line"], reason="already_posted")
+            for c in comments
+            if c not in fresh_comments
+        )
+        comments = fresh_comments
+    comments = select_comments(comments, config.get("max_comments", 5), suppressed)
+    if suppressed:
+        print(path, "suppressed", suppressed, flush=True)
     current = api.get(path).raise_for_status().json()
     if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
+        record["status"] = "stale"
         return
     skipped += max(0, current.get("changed_files", len(files)) - len(files))
     coverage = f"{sum(map(len, batches))} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
@@ -112,6 +148,7 @@ async def process(api, db, path, pr, publish):
     if tools and not pr.get("snapshot"):
         coverage += " · repository tools unavailable, patch-only review"
     coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
+    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped")
     if publish and (batches or skipped):
         api.post(
             path + "/reviews",
@@ -122,6 +159,7 @@ async def process(api, db, path, pr, publish):
                 comments=comments,
             ),
         ).raise_for_status()
+        record.update(status="published", published=len(comments))
     print(
         path,
         sha[:8],

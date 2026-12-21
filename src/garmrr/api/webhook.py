@@ -3,20 +3,15 @@ import hashlib
 import hmac
 import json
 import os
-import queue
-import sqlite3
-import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request, Response
 
 from garmrr.contract import COMMANDS, TRUSTED
-from garmrr.github import pipeline
+from garmrr.jobs.queue import enqueue
+from garmrr.jobs.worker import pool
 
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
-jobs = queue.Queue()
-queued = set()
-lock = threading.Lock()
 
 
 def signed(secret, body, signature):
@@ -53,33 +48,12 @@ def route(event, payload):
     return None
 
 
-def enqueue(job):
-    with lock:
-        if job in queued:
-            return
-        queued.add(job)
-    jobs.put(job)
-
-
-def consume():
-    db = sqlite3.connect(os.getenv("STATE_DB", "reviews.sqlite3"))
-    db.execute("create table if not exists done (id text primary key)")
-    while True:
-        job = jobs.get()
-        with lock:
-            queued.discard(job)
-        try:
-            asyncio.run(pipeline.handle(db, job))
-        except Exception as error:
-            print(job[1], job[2], job[3], type(error).__name__, flush=True)
-
-
 @asynccontextmanager
 async def lifespan(_):
     if not os.getenv("WEBHOOK_SECRET"):
         raise RuntimeError("WEBHOOK_SECRET is required")
-    threading.Thread(target=consume, daemon=True).start()
-    yield
+    with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext():
+        yield
 
 
 app = FastAPI(lifespan=lifespan)
@@ -98,8 +72,11 @@ async def receive(request: Request):
     secret = os.environ["WEBHOOK_SECRET"]
     if not signed(secret, body, request.headers.get("X-Hub-Signature-256")):
         return Response(status_code=401)
-    job = route(request.headers.get("X-GitHub-Event"), json.loads(body))
+    try:
+        job = route(request.headers.get("X-GitHub-Event"), json.loads(body))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return Response(status_code=400)
     if job:
-        enqueue(job)
+        await asyncio.to_thread(enqueue, job, delivery=request.headers.get("X-GitHub-Delivery"))
         print(job[1], job[2], job[3], "queued", flush=True)
     return Response(status_code=202)

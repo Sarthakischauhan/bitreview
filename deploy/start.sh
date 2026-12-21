@@ -1,9 +1,20 @@
-#!/bin/sh
-# Single-machine mode: agent on localhost, webhook receiver on $PORT, both as UID 10001.
-set -e
+#!/bin/bash
+set -eu
 mkdir -p "$(dirname "$STATE_DB")" "$SNAPSHOT_ROOT"
-chown -R 10001 "$(dirname "$STATE_DB")" "$SNAPSHOT_ROOT"
-run() { setpriv --reuid=10001 --regid=10001 --clear-groups "$@"; }
-run uvicorn garmrr.agent.service:app --host 127.0.0.1 --port 8000 --no-access-log &
-exec setpriv --reuid=10001 --regid=10001 --clear-groups \
-  uvicorn garmrr.github.webhook:app --host 0.0.0.0 --port "${PORT:-8080}" --no-access-log
+chown 10001 "$(dirname "$STATE_DB")" "$SNAPSHOT_ROOT"
+run=(setpriv --reuid=10001 --regid=10001 --clear-groups)
+(
+  unset APP_PRIVATE_KEY APP_PRIVATE_KEY_PATH APP_ID WEBHOOK_SECRET INSTALLATION_ID
+  export HOST=127.0.0.1 PORT=8000
+  exec "${run[@]}" garmrr agent
+) &
+agent=$!
+(
+  unset GARMRR_RUN_TOKEN OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY XAI_API_KEY E2B_API_KEY LANGFUSE_SECRET_KEY
+  exec "${run[@]}" garmrr serve
+) &
+worker=$!
+trap 'kill "$agent" "$worker" 2>/dev/null || true; wait || true' EXIT
+trap 'exit 0' INT TERM
+wait -n
+exit 1
