@@ -1,20 +1,33 @@
 # Setup
 
-Garmr needs three things from you: a GitHub App, a model API key and a public HTTPS URL for webhooks. Everything else is in this repository.
+## Start locally
 
-```mermaid
-flowchart LR
-    A["1. Register GitHub App<br/>App ID, private key, secret"] --> B["2. Pick a model key"]
-    B --> C{"3. Where to run"}
-    C -- "always on" --> D["Fly.io: fly deploy"]
-    C -- "your machine" --> E["docker compose up<br/>+ cloudflared tunnel"]
-    D & E --> F["4. Webhook URL into the app"]
-    F --> G["5. Dry run, then PUBLISH=true"]
+Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd, the backend and the agent, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
+
+For an existing app such as Garmrr, keep your current secrets. On a fresh checkout run:
+
+```sh
+uv sync --locked --all-extras
+source .venv/bin/activate
+garmrr init
 ```
+
+Set `APP_ID`, `BOT_LOGIN`, the matching `WEBHOOK_SECRET` and a model API key in `.env`. Save the app key as `app.pem` in the checkout root. No user OAuth login is needed. Use `.env.example` for optional settings. Keep `PUBLISH=false` for a dry run.
+
+```sh
+garmrr doctor
+./local.sh --real
+# In another terminal
+cloudflared tunnel --url http://127.0.0.1:8787
+```
+
+Point the app webhook at the tunnel URL followed by `/webhook`. Install the app on the target repositories and open a non-draft PR. Check `.venv/bin/garmrr logs --follow`. To post, set `PUBLISH=true`, restart the launcher and comment `/garmrr review`. Dry runs still use model credits. Stop with Ctrl+C.
+
+The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080. Keep port 8000 private.
 
 ## 1. Register the GitHub App
 
-1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/bitreview&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
 2. Fill in **Webhook URL** later (step 4); put any placeholder such as `https://example.com/webhook` for now.
 3. **Webhook secret:** run `openssl rand -hex 32` and paste the result. Keep it for `WEBHOOK_SECRET`.
 4. Check the form shows these, then create the app:

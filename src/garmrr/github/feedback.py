@@ -16,7 +16,7 @@ def clean(body):
     return body.strip()[:400]
 
 
-def learn(api, db, root, path, pages):
+def learn(api, db, root, path, pages, prior=None):
     """Record team feedback on the bot's inline comments; return recent rejected bodies."""
     db.execute(
         "create table if not exists feedback(comment_id integer primary key,"
@@ -29,6 +29,12 @@ def learn(api, db, root, path, pages):
     try:
         comments = list(pages(api, path + "/comments"))
         mine = {c["id"]: c for c in comments if (c.get("user") or {}).get("login") == bot}
+        if prior is not None:
+            prior.extend(
+                dict(path=c["path"], line=c["line"], body=c["body"][:500])
+                for c in mine.values()
+                if c.get("line") and c.get("body") and not c.get("in_reply_to_id")
+            )
         for c in comments:
             if (
                 c.get("in_reply_to_id") in mine
@@ -56,9 +62,7 @@ def learn(api, db, root, path, pages):
                 (id, repo, c.get("path"), clean(c.get("body")), verdict),
             )
     counts = dict(
-        db.execute(
-            "select verdict, count(*) from feedback where repo=? group by verdict", (repo,)
-        ).fetchall()
+        db.execute("select verdict, count(*) from feedback where repo=? group by verdict", (repo,)).fetchall()
     )
     print(
         path,
@@ -72,8 +76,7 @@ def learn(api, db, root, path, pages):
     return [
         body
         for (body,) in db.execute(
-            "select body from feedback where repo=? and verdict='rejected'"
-            " order by comment_id desc limit 15",
+            "select body from feedback where repo=? and verdict='rejected' order by comment_id desc limit 15",
             (repo,),
         )
     ]

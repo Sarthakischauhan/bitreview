@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from garmrr.agent import prompts
-from garmrr.agent import review as reviewer
+from garmrr.review import orchestrator as reviewer
 from garmrr.eval import compare, grade, import_git, replay
 
 CASES = Path(__file__).resolve().parent.parent / "eval" / "cases"
@@ -32,7 +32,7 @@ def added(patch_text):
     return rows
 
 
-async def scripted(model, system, data, tools, limits):
+async def scripted(model, system, data, tools, limits, *, skills=None, **runtime):
     """Stand-in for a model session: flag the first added line, then confirm every candidate."""
     if "candidates" in data:
         output = {"findings": data["candidates"]}
@@ -197,7 +197,7 @@ class Runner(unittest.TestCase):
             return {"summary": "s", "comments": [], "coverage": "tools"}
 
         case = json.loads((CASES / "py-return-contract-caller.json").read_text())
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
             report = run("--case", case["id"], "--mode", "tools", "--cassette-mode", "live",
                          "--out", f"{folder}/r.json")
         refs = {k: f"{case['id']}/{k}" for k in ("base", "head")}
@@ -227,7 +227,7 @@ class Runner(unittest.TestCase):
                 {"path": files[0]["filename"], "line": 5, "side": "RIGHT", "body": "**High** · h"},
             ]}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
             report = run("--case", "py-config-default-flip", "--case", "py-ack-before-commit",
                          "--cassette-mode", "live", "--out", f"{folder}/r.json")
             saved = json.loads(Path(folder, "r.json").read_text())
@@ -249,7 +249,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with patch("garmrr.agent.review.review", review):
+        with patch("garmrr.review.orchestrator.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md"], ["docs/config.md"], ["big.txt"]))
 
@@ -257,7 +257,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
             first = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/a.json")
             with patch.object(prompts, "POLICY", prompts.POLICY + " "):
                 second = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/b.json")

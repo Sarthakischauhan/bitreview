@@ -2,24 +2,39 @@
 
 # Garmr
 
-The watchdog for your pull requests, named after Garmr, the hound that guards the gate in Norse myth. It runs as the GitHub App `garmrr`.
+## Folder structure
 
-Self-hosted GitHub PR reviews powered by [Symphony Harness](https://github.com/Sarthakischauhan/symphony). The GitHub worker calls a private Symphony service. Each review describes the change, reports coverage and places severity-ranked comments on added lines, up to five by default. It never approves, requests changes, merges or executes PR code.
+| Path | Responsibility |
+| --- | --- |
+| `edge/` | Cloudflare Worker and local workerd launcher |
+| `src/garmrr/api/` | Signed webhook and private reviewer HTTP endpoints |
+| `src/garmrr/jobs/` | SQLite job leases, retries and worker pool |
+| `src/garmrr/github/` | App tokens, snapshots, feedback, incremental PRs and publishing |
+| `src/garmrr/review/` | Typed requests, investigation, verification, ranking and suppression |
+| `src/garmrr/agent/` | Symphony sessions, packaged prompts and trusted skills |
+| `src/garmrr/tools/` and `execution/` | Read-only repository tools and optional E2B execution |
+| `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
+| `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
+| `tests/` and `deploy/` | Regression checks and process supervision |
 
-See the [review roadmap](PLAN.md) for planned features, evaluation criteria and the next two pull requests.
+Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with up to five inline findings by default. It never approves, requests changes or merges.
+
+Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    GH[GitHub] -- "signed webhook" --> W["Worker<br/>queue, config, snapshots"]
-    W -- "POST /review" --> A["Agent<br/>plan, investigate, verify"]
-    A -- "read-only tools" --> S[("Base and head snapshots")]
-    A --> L[(Model)]
-    W -- "COMMENT review" --> GH
+flowchart TD
+    GH[GitHub] --> Edge[Cloudflare Worker]
+    Edge --> API[Webhook receiver]
+    API --> Queue[(SQLite)]
+    Queue --> W[GitHub worker]
+    W --> A[Private Symphony service]
+    A --> S[Read-only snapshots]
+    A --> E[Optional E2B verifier]
+    A --> W
+    W --> GH
 ```
-
-The worker holds the GitHub key and the agent holds the model key. See [architecture](docs/architecture.md) for the event sequence, the agent loop, the tools and the package boundaries.
 
 ## Use it
 
@@ -32,7 +47,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat an identical inline comment on the same line.
 
-**Ask questions** — Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
+**Ask questions**. Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
 Configure each repository with an optional `.garmrr.json` on its base branch.
 
@@ -79,13 +94,13 @@ The model can call `read_file`, `search_code`, `find_references`, `find_callers`
 
 Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run `docker compose up` behind a tunnel. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
-**Data and cost** — Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
+**Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
 
 ## Review limits
 
 - Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
-- A separate Symphony session challenges candidates using the same model. Findings must point to proposed added lines. This is model verification without test execution or full repository indexing.
-- SQLite tracks completed heads and limits review attempts to three per head, mode and command. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
+- A separate Symphony session challenges candidates using the configured verification model. Findings must point to proposed added lines. The default is read-only. Optional E2B commands run only during verification.
+- SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

@@ -19,6 +19,8 @@ GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
 def settings(api, root, sha):
     response = api.get(root + "/contents/.garmrr.json", params={"ref": sha})
     if response.status_code == 404:
+        response = api.get(root + "/contents/.bitreview.json", params={"ref": sha})
+    if response.status_code == 404:
         return {}
     content = response.raise_for_status().json()
     if content["size"] > 12000:

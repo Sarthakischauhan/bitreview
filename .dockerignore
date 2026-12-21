@@ -7,3 +7,6 @@
 **/*.pyc
 !deploy
 !deploy/start.sh
+!pyproject.toml
+!uv.lock
+!README.md

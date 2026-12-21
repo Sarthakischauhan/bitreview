@@ -2,7 +2,7 @@
 
 **Goal**  Catch regressions that matter, explain how to reproduce them, and keep repeat feedback out of the PR.
 
-**Starting point**  The [current reviewer](README.md#review-limits) reads patches and nearby base code, then challenges findings in a second Symphony session. A new head triggers a full review. The milestones below describe planned work.
+**Current implementation**  See [the package map](README.md#folder-structure) and [operations guide](docs/architecture.md). The checklist below records the original quality targets. Several are partially implemented, including pinned snapshots, staged review, feedback, incremental updates, specialist routing and isolated verification. Remaining release gates include live sandbox and tracing checks, a labeled quality comparison and a hosted load test.
 
 ## P0 · Measure quality and investigate across files
 
@@ -91,8 +91,3 @@ These are proposed targets. Baseline measurements are pending.
 | Average cost | Model and sandbox spend including retries / reviewed PRs | <$0.50 |
 
 Report sample sizes, skipped PRs, coverage and polling delay alongside the metrics. Compare new approaches at the same budget. Run promising changes in dry mode before enabling publication.
-
-## First two pull requests
-
-1. **Replay and scoring.** Land the fixture format, offline runner, baseline report and grading tests.
-2. **Repository investigation.** Add pinned snapshots and read-only tools behind a flag. Replay the same suite and publish the quality, latency and cost differences before expanding orchestration.

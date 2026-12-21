@@ -355,7 +355,7 @@ class WorkerTests(unittest.TestCase):
 
             async def post(self, url, json):
                 captured.update(json)
-                return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+                return httpx.Response(200, json={"summary":"Test","comments":[]}, request=httpx.Request("POST", url))
 
         pr = {"title": "t", "rules": [], "guidance": {}, "min_severity": "medium", "base_context": {},
               "snapshot": {"head": "o__r/abc"}, "exclude": ["gen/*"]}
