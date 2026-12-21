@@ -94,9 +94,10 @@ async def verification_tools(repository):
     if backend == "snapshot":
         yield tools
         return
-    from core_harness import Tool
+    from garmrr.execution.addon import VerificationTools
+    from garmrr.execution.docker import workspace
 
-    factory = {"sprites": sprite_shell, "e2b": e2b_shell}[backend]
+    factory = {"docker": workspace, "sprites": sprite_shell, "e2b": e2b_shell}[backend]
     lock = asyncio.Lock()
     budget = policy().sandbox
     remaining = budget.commands
@@ -113,7 +114,9 @@ async def verification_tools(repository):
                 if run is None:
                     data = await asyncio.to_thread(archive, repository)
                     run = await stack.enter_async_context(factory(data, budget))
+                if backend == "docker":
+                    return await run(command)
                 cmd = f"timeout {budget.command_seconds}s bash -c " + shlex.quote(command)
                 return await run(f"({cmd}; echo exit=$?) 2>&1 | head -c 8000")
 
-        yield [*tools, Tool(bash)]
+        yield VerificationTools(tools, bash)

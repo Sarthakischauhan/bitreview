@@ -1,0 +1,59 @@
+import asyncio
+import io
+import os
+import tarfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from garmrr.execution.docker import workspace
+from garmrr.settings import Sandbox
+
+
+def snapshot():
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+        for rev in ("base", "head"):
+            entry = tarfile.TarInfo(rev + "/marker")
+            entry.size = len(rev)
+            bundle.addfile(entry, io.BytesIO(rev.encode()))
+    return archive.getvalue()
+
+
+class DockerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_boot_and_teardown(self):
+        with patch("garmrr.execution.docker.docker", new_callable=AsyncMock) as cli:
+            data = snapshot()
+            async with workspace(data, Sandbox()) as run:
+                await run("cat marker")
+            start, upload, command, cleanup = cli.await_args_list
+            self.assertIn("--network=none", start.args)
+            self.assertEqual(upload.kwargs["data"], data)
+            self.assertIn("/tmp/review/head", command.args)
+            self.assertEqual(cleanup.args, ("rm", "-f", upload.args[2]))
+
+    async def test_upload_failure(self):
+        with patch("garmrr.execution.docker.docker", side_effect=["", RuntimeError("upload"), ""]) as cli:
+            with self.assertRaisesRegex(RuntimeError, "upload"):
+                async with workspace(snapshot(), Sandbox()):
+                    self.fail()
+            self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
+
+    async def test_cancel(self):
+        with patch("garmrr.execution.docker.docker", new_callable=AsyncMock) as cli:
+            with self.assertRaises(asyncio.CancelledError):
+                async with workspace(snapshot(), Sandbox()):
+                    raise asyncio.CancelledError
+            self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
+
+    @unittest.skipUnless(os.getenv("GARMRR_DOCKER_TEST") == "1", "requires Docker Desktop")
+    async def test_actual_container(self):
+        async with workspace(snapshot(), Sandbox()) as run:
+            result = await run("cat marker ../base/marker")
+            self.assertEqual(result.strip(), "headbaseexit=0")
+            await run("touch previous")
+        async with workspace(snapshot(), Sandbox()) as run:
+            self.assertEqual((await run("test ! -e previous")).strip(), "exit=0")
+
+
+if __name__ == "__main__":
+    unittest.main()
