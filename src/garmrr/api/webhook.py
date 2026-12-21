@@ -3,15 +3,18 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import time
 from contextlib import asynccontextmanager, nullcontext
 
 import httpx
 from fastapi import FastAPI, Request, Response
 
+from garmrr.api.client import reviewer_client
 from garmrr.contract import COMMANDS, TRUSTED
-from garmrr.jobs.queue import enqueue
+from garmrr.jobs.queue import enqueue, track_delivery
 from garmrr.jobs.worker import pool
-from garmrr.settings import policy
+from garmrr.settings import Settings, embedded, policy
 
 ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
 
@@ -52,15 +55,25 @@ def route(event, payload):
 
 @asynccontextmanager
 async def lifespan(application):
-    if not os.getenv("WEBHOOK_SECRET"):
+    if os.getenv("GARMRR_QUEUE_ONLY") == "true":
+        if len(os.getenv("QUEUE_SECRET", "")) < 32:
+            raise RuntimeError("Set a random QUEUE_SECRET of at least 32 characters")
+    elif not os.getenv("WEBHOOK_SECRET"):
         raise RuntimeError("WEBHOOK_SECRET is required")
+    if embedded():
+        from garmrr.api.service import app as reviewer
+
+        application.state.reviewer = reviewer
+        key = {"sprites": "SPRITES_TOKEN", "e2b": "E2B_API_KEY"}.get(Settings.load().backend)
+        if key and not os.getenv(key):
+            raise RuntimeError(f"{key} required for sandbox verification")
     policy()  # Fail startup on invalid operator YAML before accepting jobs.
     with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext() as threads:
         application.state.threads = threads
         yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.get("/healthz")
@@ -74,8 +87,8 @@ async def ready(request: Request):
     if not threads or not all(t.is_alive() for t in threads):
         return Response(status_code=503)
     try:
-        async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
-            health = await client.get(os.getenv("AGENT_URL", "http://agent:8000") + "/health")
+        async with reviewer_client() as client:
+            health = await client.get("/health", timeout=2)
             if health.status_code == 200 and health.json().get("ok") is True:
                 return {"ok": True}
     except (httpx.HTTPError, ValueError, AttributeError):
@@ -85,6 +98,8 @@ async def ready(request: Request):
 
 @app.post("/webhook")
 async def receive(request: Request):
+    if os.getenv("GARMRR_QUEUE_ONLY") == "true":
+        return Response(status_code=404)
     if int(request.headers.get("content-length") or 0) > 26_000_000:
         return Response(status_code=413)
     body = await request.body()
@@ -99,3 +114,33 @@ async def receive(request: Request):
         await asyncio.to_thread(enqueue, job, delivery=request.headers.get("X-GitHub-Delivery"))
         print(job[1], job[2], job[3], "queued", flush=True)
     return Response(status_code=202)
+
+
+@app.post("/jobs")
+async def delivery_status(request: Request):
+    if os.getenv("GARMRR_QUEUE_ONLY") != "true":
+        return Response(status_code=404)
+    signature = request.headers.get("X-Garmrr-Signature", "")
+    if not re.fullmatch(r"sha256=[0-9a-f]{64}", signature):
+        return Response(status_code=401)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 8192:
+            return Response(status_code=413)
+        body.extend(chunk)
+    if not signed(os.environ["QUEUE_SECRET"], body, signature):
+        return Response(status_code=401)
+    try:
+        message = json.loads(body)
+        delivery = message["delivery"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", delivery):
+            return Response(status_code=400)
+        if abs(time.time() - message["timestamp"]) > 300:
+            return Response(status_code=401)
+        job = route(message["event"], message["payload"])
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return Response(status_code=400)
+    state = await asyncio.to_thread(track_delivery, job, delivery) if job else "done"
+    if state == "done":
+        return Response(status_code=200, headers={"X-Garmrr-Done": delivery})
+    return Response(status_code=503 if state == "failed" else 202)

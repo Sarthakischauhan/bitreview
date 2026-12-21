@@ -10,7 +10,7 @@ from garmrr.agent.session import trace
 from garmrr.observability.tracing import span
 from garmrr.review.models import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
 from garmrr.review.orchestrator import answer, review
-from garmrr.settings import Settings, policy
+from garmrr.settings import Settings, embedded, policy
 
 
 async def reject_generic_runs(request, session_id):
@@ -36,11 +36,15 @@ app = create_app(config, run_manager=runs)
 
 
 async def managed():
-    token = manager.set(runs)
+    # A queue thread creates a new event loop per job. Never share asyncio locks across loops.
+    local = RunManager(**policy().server.model_dump()) if embedded() else runs
+    token = manager.set(local)
     try:
         yield
     finally:
         manager.reset(token)
+        if local is not runs:
+            await local.shutdown()
 
 
 

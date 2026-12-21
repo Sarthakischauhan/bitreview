@@ -4,7 +4,7 @@ import os
 
 import httpx
 
-from garmrr.settings import policy
+from garmrr.api.client import reviewer_client
 
 from garmrr.config import (
     GUIDANCE,
@@ -25,9 +25,9 @@ from garmrr.storage.runs import run_record
 
 
 async def review(pr, files):
-    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=policy().agent_read_timeout)) as client:
+    async with reviewer_client() as client:
         response = await client.post(
-            os.getenv("AGENT_URL", "http://agent:8000") + "/review",
+            "/review",
             json={
                 "title": pr["title"],
                 "review_id": pr.get("review_id", ""),
@@ -120,6 +120,10 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
         if report is None:
             record["status"] = "cancelled"
             return
+        for stage in report.get("stages", []):
+            usage = stage.get("usage") or {}
+            print("usage", stage.get("model"), stage["stage"], "input", usage.get("prompt_tokens"),
+                  "output", usage.get("completion_tokens"), flush=True)
         record["batches"].append({k: report.get(k) for k in ("detected", "verified", "coverage", "stages")})
         record["batches"][-1]["rejections"] = [
             {k: r.get(k) for k in ("line", "path", "verdict")} for r in report.get("rejected", [])

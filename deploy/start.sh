@@ -3,6 +3,9 @@ set -eu
 mkdir -p "$(dirname "$STATE_DB")" "$SNAPSHOT_ROOT"
 chown 10001 "$(dirname "$STATE_DB")" "$SNAPSHOT_ROOT"
 run=(setpriv --reuid=10001 --regid=10001 --clear-groups)
+if [[ "${GARMRR_IN_PROCESS:-false}" == true ]]; then
+  exec "${run[@]}" garmrr serve
+fi
 (
   unset APP_PRIVATE_KEY APP_PRIVATE_KEY_PATH APP_ID WEBHOOK_SECRET INSTALLATION_ID
   export HOST=127.0.0.1 PORT=8000
@@ -10,7 +13,7 @@ run=(setpriv --reuid=10001 --regid=10001 --clear-groups)
 ) &
 agent=$!
 (
-  unset GARMRR_RUN_TOKEN OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY XAI_API_KEY E2B_API_KEY LANGFUSE_SECRET_KEY
+  unset GARMRR_RUN_TOKEN OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY XAI_API_KEY SPRITES_TOKEN E2B_API_KEY LANGFUSE_SECRET_KEY
   exec "${run[@]}" garmrr serve
 ) &
 worker=$!

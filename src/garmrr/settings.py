@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
     specialists: int = Field(default=1, ge=1)
-    backend: str = Field(default="snapshot", pattern="^(snapshot|e2b)$")
+    backend: str = Field(default="snapshot", pattern="^(snapshot|e2b|sprites)$")
     session_dir: Path | None = None
     skills: bool = False
 
@@ -89,3 +89,7 @@ def read_policy(path):
 def policy():
     source = os.getenv("GARMRR_RUN_CONFIG")
     return read_policy(Path(source) if source else Path(__file__).with_name("runs.yaml"))
+
+
+def embedded():
+    return os.getenv("GARMRR_IN_PROCESS") == "true"

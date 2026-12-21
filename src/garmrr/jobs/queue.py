@@ -34,11 +34,7 @@ def enqueue(job, delivery=None):
             ).rowcount
         ):
             return False
-        if not db.execute(
-            "SELECT 1 FROM jobs WHERE installation=? AND repo=? AND number=? AND kind=? AND state='pending'",
-            job,
-        ).fetchone():
-            db.execute("INSERT INTO jobs(installation,repo,number,kind) VALUES (?,?,?,?)", job)
+        attach(db, job)
         return True
 
 
@@ -86,3 +82,27 @@ def finish(db, job, error=None):
             "UPDATE jobs SET state=?,error=?,lease=NULL,due=? WHERE id=? AND lease=?",
             (state, error, time.time() + 2**job.attempts, job.id, job.lease),
         )
+
+
+def attach(db, job):
+    pending = db.execute(
+        "SELECT id FROM jobs WHERE installation=? AND repo=? AND number=? AND kind=? AND state='pending'",
+        job,
+    ).fetchone()
+    if pending:
+        return pending[0]
+    return db.execute("INSERT INTO jobs(installation,repo,number,kind) VALUES (?,?,?,?)", job).lastrowid
+
+
+def track_delivery(job, delivery):
+    # One atomic mapping lets Cloudflare poll without scheduling the same job twice.
+    with connect() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS receipts(delivery TEXT PRIMARY KEY, job INTEGER NOT NULL)")
+        row = db.execute(
+            "SELECT state FROM receipts JOIN jobs ON receipts.job=jobs.id WHERE delivery=?", (delivery,)
+        ).fetchone()
+        if row:
+            return row[0]
+        db.execute("INSERT INTO receipts VALUES (?,?)", (delivery, attach(db, job)))
+        return "pending"
