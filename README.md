@@ -17,7 +17,7 @@
 | `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
 | `tests/` and `deploy/` | Regression checks and process supervision |
 
-Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with up to five inline findings by default. It never approves, requests changes or merges.
+Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
@@ -63,8 +63,7 @@ Configure each repository with an optional `.garmrr.json` on its base branch.
     {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
   ],
   "guidance": ["AGENTS.md", "CLAUDE.md"],
-  "min_severity": "medium",
-  "max_comments": 5
+  "min_severity": "medium"
 }
 ```
 
@@ -73,7 +72,7 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - path_rules adds up to 30 rule sets that apply only to batches containing a matching file.
 - guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
 - min_severity set to high drops medium findings after verification.
-- max_comments limits comments per review from 1 to 10.
+- Existing `max_comments` settings are ignored. Reviews have no finding count limit.
 
 ## Learning
 

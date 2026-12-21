@@ -20,6 +20,7 @@ from urllib.parse import unquote
 
 from garmrr.agent import prompts, session
 from garmrr.review import investigation
+from garmrr.review.ranking import rank_comments
 from garmrr.review import orchestrator as reviewer
 from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
 from garmrr.eval import ROOT, grade
@@ -171,9 +172,8 @@ async def review_case(case, args, root):
             for name in ("coverage", "investigated", "rejected"):
                 if name in report:
                     result.setdefault(name, []).append(report[name])
-        comments.sort(key=lambda c: not c["body"].startswith("**High**"))
         keep = ("path", "line", "start_line", "body")
-        result["findings"] = [{k: c[k] for k in keep if k in c} for c in comments[: config.get("max_comments", 5)]]
+        result["findings"] = [{k: c[k] for k in keep if k in c} for c in rank_comments(comments)]
     except Exception as error:
         result["error"] = f"{type(error).__name__}: {error}"[:500]
         result["findings"] = []

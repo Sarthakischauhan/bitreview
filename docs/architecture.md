@@ -8,7 +8,7 @@ The [package map](../README.md#folder-structure) describes each directory. Garmr
 2. Two consumers run by default. Pending work coalesces by installation, repository, PR and kind. Only one job per PR runs at a time. A new push during a run can queue a follow-up. A 90-second lease renews every 30 seconds. Expired jobs are reclaimed, with three attempts per job.
 3. The GitHub worker reads policy from the base branch, preferring `.garmrr.json` and falling back to `.bitreview.json`. It accepts legacy `/bitreview` commands and recognizes earlier bot review markers. It prepares pinned snapshots when `REPO_TOOLS=true`.
 4. The agent plans risks and groups them by focus. Set `REVIEW_SPECIALISTS` from 1 to 4. Each group receives its own read budget. The verifier challenges the combined candidates, including possible repeats at the same path and line. Patch-only reviews use two passes when there are candidates.
-5. The worker filters exact repeats, ranks high severity first and applies the configured comment cap across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
+5. The worker filters exact repeats, ranks high severity first and publishes every eligible finding across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
 
 ## Commands
 

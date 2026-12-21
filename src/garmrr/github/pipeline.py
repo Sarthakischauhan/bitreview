@@ -18,7 +18,7 @@ from garmrr.github.app import allowed, installation_client, pages
 from garmrr.github.feedback import learn
 from garmrr.github.snapshot import prepare
 from garmrr.review.models import ReviewResult
-from garmrr.review.ranking import select_comments
+from garmrr.review.ranking import rank_comments
 from garmrr.storage.runs import run_record
 
 
@@ -134,7 +134,7 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
             if c not in fresh_comments
         )
         comments = fresh_comments
-    comments = select_comments(comments, config.get("max_comments", 5), suppressed)
+    comments = rank_comments(comments)
     if suppressed:
         print(path, "suppressed", suppressed, flush=True)
     current = api.get(path).raise_for_status().json()

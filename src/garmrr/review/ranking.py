@@ -23,8 +23,5 @@ def priority(item):
     return item["severity"] != "high", -len(item["evidence"])
 
 
-def select_comments(comments, limit, suppressed):
-    ordered = sorted(comments, key=lambda c: not c["body"].startswith("**High**"))
-    for c in ordered[limit:]:
-        suppressed.append(dict(path=c["path"], line=c["line"], reason="max_comments"))
-    return ordered[:limit]
+def rank_comments(comments):
+    return sorted(comments, key=lambda c: not c["body"].startswith("**High**"))

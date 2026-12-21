@@ -46,9 +46,8 @@ def settings(api, root, sha):
         raise ValueError("automatic")
     if config.get("min_severity", "medium") not in ("medium", "high"):
         raise ValueError("min_severity")
-    limit = config.get("max_comments", 5)
-    if type(limit) is not int or not 1 <= limit <= 10:
-        raise ValueError("max_comments")
+    # Old base-branch policies must continue to load without truncating reviews.
+    config.pop("max_comments", None)
     return config
 
 

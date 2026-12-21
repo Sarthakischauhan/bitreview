@@ -41,6 +41,20 @@ class Tests(unittest.TestCase):
                 [dict(finding, side="RIGHT", body="**Medium** · Invalid return")],
             )
 
+    def test_distinct_findings_on_same_line(self):
+        second = dict(finding, body="Caller loses its pending update")
+        with patch(
+            "garmrr.review.orchestrator.ask",
+            side_effect=[
+                {"summary": "Change", "findings": [finding, second]},
+                {"findings": [finding, second, finding]},
+            ],
+        ):
+            result = TestClient(service.app).post("/review", json=dict(pr, files=files)).json()
+        self.assertEqual([c["body"] for c in result["comments"]],
+                         ["**Medium** · " + item["body"] for item in (finding, second)])
+        self.assertEqual(result["suppressed"][0]["reason"], "duplicate")
+
     def test_refuted(self):
         with patch(
             "garmrr.review.orchestrator.ask",
@@ -105,11 +119,15 @@ class Tests(unittest.TestCase):
             )
         self.assertEqual([c["line"] for c in result.json()["comments"]], [4])
 
-    def test_max_comments(self):
+    def test_uncapped_publication(self):
+        posts = self.simulate("abc", True, found=17)
+        self.assertEqual(len(json.loads(posts[0].content)["comments"]), 17)
+
+    def test_legacy_max_comments_ignored(self):
         scoped = [{"path": "*.py", "rules": ["Py."]}]
         config = {"max_comments": 1, "min_severity": "high", "path_rules": scoped}
-        posts = self.simulate("abc", True, config, 3)
-        self.assertEqual(len(json.loads(posts[0].content)["comments"]), 1)
+        posts = self.simulate("abc", True, config, 13)
+        self.assertEqual(len(json.loads(posts[0].content)["comments"]), 13)
         sent = self.review.call_args.args[0]
         self.assertEqual((sent["rules"], sent["guidance"]), (["Py."], {}))
         self.assertEqual(sent["min_severity"], "high")
@@ -142,7 +160,7 @@ class Tests(unittest.TestCase):
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
                 "garmrr.github.pipeline.review",
-                return_value={"summary": "Change", "comments": [finding] * found},
+                return_value={"summary": "Change", "comments": [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
             for _ in range(2):
@@ -391,9 +409,9 @@ class PolicyTests(unittest.TestCase):
             "path_rules": [{"path": "api/*", "rules": ["Check auth."]}],
             "guidance": [],
             "min_severity": "high",
-            "max_comments": 10,
         }
         self.assertEqual(load(good), good)
+        self.assertEqual(load(dict(good, max_comments=5)), good)
         for bad in [
             {"path_rules": {"path": "x", "rules": []}},
             {"path_rules": [{"path": "x"}]},
@@ -405,10 +423,6 @@ class PolicyTests(unittest.TestCase):
             {"guidance": ["x"] * 11},
             {"min_severity": "low"},
             {"min_severity": ["high"]},
-            {"max_comments": 0},
-            {"max_comments": 11},
-            {"max_comments": True},
-            {"max_comments": "5"},
             {"other": 1},
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):

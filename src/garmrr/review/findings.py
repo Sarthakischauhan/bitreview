@@ -33,9 +33,10 @@ def summarize(summary):
 
 
 def publishable(items, pr, anchors, proposed, suppressed=None):
-    """Turn findings into inline comments on proposed added lines, one per line."""
+    """Turn findings into inline comments on proposed added lines, deduplicated by location and text."""
     suppressed = [] if suppressed is None else suppressed
     comments = []
+    seen = set()
     allowed = anchors & {(p, line) for p, _, line in proposed}
     for item in items:
         key = item["path"], item["line"]
@@ -51,6 +52,11 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
             if UNSAFE.search(body):
                 skip("unsafe_body")
                 continue
+            identity = (key, body.strip())
+            if identity in seen:
+                skip("duplicate")
+                continue
+            seen.add(identity)
             severity = "High" if item.get("severity") == "high" else "Medium"
             body = f"**{severity}** · {body.strip()}"
             comment = dict(path=key[0], line=key[1], side="RIGHT")
@@ -67,9 +73,8 @@ def publishable(items, pr, anchors, proposed, suppressed=None):
                 if start is not None:
                     comment.update(start_line=start, start_side="RIGHT")
             comments.append(dict(comment, body=body))
-            allowed.remove(key)
         else:
-            skip("duplicate_or_invalid_anchor" if key not in allowed else "invalid_body")
+            skip("invalid_anchor" if key not in allowed else "invalid_body")
     return comments
 
 
