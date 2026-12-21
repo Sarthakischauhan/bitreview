@@ -19,9 +19,11 @@ from garmrr.storage.database import connect
 
 def doctor():
     cfg = Settings.load()
-    provider = cfg.model.partition(":")[0].upper()
+    providers = {cfg.stage_model(stage, cfg.model).partition(":")[0].upper()
+                 for stage in ("plan", "investigate", "verify", "ask")}
     secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
-    required = ["APP_ID", "BOT_LOGIN", secret, f"{provider}_API_KEY"]
+    required = ["APP_ID", "BOT_LOGIN", secret]
+    required.extend(f"{provider}_API_KEY" for provider in sorted(providers))
     if cfg.backend == "e2b":
         required.append("E2B_API_KEY")
     if cfg.backend == "sprites":

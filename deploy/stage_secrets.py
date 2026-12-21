@@ -7,14 +7,20 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from garmrr.settings import policy
+
 
 def collect(values, pem):
     keys = {"APP_ID", "BOT_LOGIN", "WEBHOOK_SECRET"}
-    models = {"REVIEW_MODEL": values.get("REVIEW_MODEL") or "openai:gpt-5.4-mini"}
+    config = policy()
+    models = {}
     for stage in ("PLAN", "INVESTIGATE", "VERIFY", "ASK"):
         name = "REVIEW_MODEL_" + stage
-        if values.get(name):
-            models[name] = values[name]
+        override = config.stages.get(stage.lower())
+        default = values.get("REVIEW_MODEL") or config.defaults.model_id
+        if override and "model" in override.model_fields_set:
+            default = override.model_id
+        models[name] = values.get(name) or default
     for model in models.values():
         provider, sep, name = model.partition(":")
         if not sep or not name or not re.fullmatch("[a-zA-Z0-9_]+", provider):

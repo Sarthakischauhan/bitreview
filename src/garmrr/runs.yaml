@@ -1,5 +1,8 @@
 # Trusted deployment settings. null disables a nullable budget.
 defaults:
+  provider: openai
+  model: gpt-5.4-mini
+  reasoning_effort: null  # Provider default. Set low, medium or high if supported.
   max_turns: null
   max_tool_calls: null
   max_runtime_seconds: null

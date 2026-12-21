@@ -56,3 +56,36 @@ worker: {patch_chars: 4, batches: 1}
             tools = RepoTools(tmp)
             for _ in range(50):
                 self.assertEqual(tools.run("fixture", {}, lambda paths: "x" * 3000), "x" * 3000)
+
+
+class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stage_routing_and_effort(self):
+        from garmrr.agent import session
+        from garmrr.settings import Settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runs.yaml"
+            path.write_text("""
+defaults: {provider: anthropic, model: example, reasoning_effort: medium}
+stages:
+  verify: {provider: openai, model: gpt-5.4-mini, reasoning_effort: high}
+  ask: {reasoning_effort: null}
+""")
+            with patch.dict(os.environ, {"GARMRR_RUN_CONFIG": str(path), "OPENAI_API_KEY": "fixture"}, clear=True):
+                cfg = Settings.load()
+                self.assertEqual(cfg.model, "anthropic:example")
+                self.assertEqual(policy().effort("plan"), "medium")
+                self.assertIsNone(policy().effort("ask"))
+                with patch("core_harness.CoreHarness") as harness:
+                    from unittest.mock import AsyncMock, MagicMock
+                    harness.return_value.run = AsyncMock(return_value=MagicMock())
+                    await session.complete(cfg.model, "test", {}, stage="verify")
+                    self.assertEqual(harness.call_args.kwargs["model_id"], "openai:gpt-5.4-mini")
+                    self.assertEqual(harness.call_args.kwargs["reasoning_effort"], "high")
+                os.environ["REVIEW_MODEL_VERIFY"] = "custom:test"
+                self.assertEqual(cfg.stage_model("verify", cfg.model), "custom:test")
+
+    def test_invalid_routing(self):
+        for override in ({"provider": "x"}, {"model": "x"}, {"reasoning_effort": "typo"}):
+            with self.assertRaises(ValidationError):
+                RunPolicy(stages={"verify": override})

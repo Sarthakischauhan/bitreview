@@ -29,8 +29,6 @@ services:
         value: "false"
       - key: BOT_LOGIN
         value: "garmrr[bot]"
-      - key: REVIEW_MODEL
-        value: openai:gpt-5.4-mini
       - key: APP_ID
         sync: false
       - key: APP_PRIVATE_KEY

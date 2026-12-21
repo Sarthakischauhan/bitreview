@@ -12,7 +12,7 @@
 | `src/garmrr/github/` | App tokens, snapshots, feedback, incremental PRs and publishing |
 | `src/garmrr/review/` | Typed requests, investigation, verification, ranking and suppression |
 | `src/garmrr/agent/` | Symphony sessions, packaged prompts and trusted skills |
-| `src/garmrr/tools/` and `execution/` | Read-only repository tools and optional E2B execution |
+| `src/garmrr/tools/` and `execution/` | Read-only repository tools and optional Docker, Sprites or E2B execution |
 | `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
 | `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
 | `tests/` and `deploy/` | Regression checks and process supervision |
@@ -20,6 +20,8 @@
 Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
+
+Choose a provider, model and reasoning effort globally or per stage in [runs.yaml](src/garmrr/runs.yaml). See [local setup and examples](SETUP.md).
 
 ## Hosted trial
 

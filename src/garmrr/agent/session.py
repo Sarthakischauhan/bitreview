@@ -23,7 +23,7 @@ def key(model, system, data, tools):
     return hashlib.sha256(text.encode()).hexdigest()[:24]
 
 
-async def live(model, system, data, tools, limits, *, skills=None, session_id=None, run_id=None, sink=None):
+async def live(model, system, data, tools, limits, *, reasoning_effort=None, skills=None, session_id=None, run_id=None, sink=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig
 
@@ -38,6 +38,7 @@ async def live(model, system, data, tools, limits, *, skills=None, session_id=No
         agent = CoreHarness(
             registry=registry,
             model_id=model,
+            reasoning_effort=reasoning_effort,
             system_prompt=system,
             config=HarnessConfig(**limits),
             tools=list(tools),
@@ -69,12 +70,16 @@ async def complete(model, system, data, tools=(), limits=None, stage="ask"):
     prompt = skills.prompt(system) if skills else system
     mode = os.getenv("CASSETTE_MODE", "live")
     folder = os.getenv("CASSETTE_DIR")
-    path = Path(folder) / f"{stage}-{key(model, prompt, data, tools)}.json" if folder else None
+    effort = policy().effort(stage)
+    identity = [model, effort] if effort else model
+    path = Path(folder) / f"{stage}-{key(identity, prompt, data, tools)}.json" if folder else None
     if mode == "replay":
         record = json.loads(path.read_text())
     else:
         with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
             invoke = partial(live, model, system, data, tools, dict(limits or {}), skills=skills)
+            if effort is not None:
+                invoke = partial(invoke, reasoning_effort=effort)
             record = await execute(stage, invoke)
             if observation is not None:
                 usage = record.get("usage", {})
@@ -85,5 +90,5 @@ async def complete(model, system, data, tools=(), limits=None, stage="ask"):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
     if (log := trace.get()) is not None:
-        log.append(dict(record, stage=stage, model=model))
+        log.append(dict(record, stage=stage, model=model, reasoning_effort=effort))
     return record

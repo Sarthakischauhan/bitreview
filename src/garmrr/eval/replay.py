@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from garmrr.agent import prompts, session
-from garmrr.settings import policy
+from garmrr.settings import Settings, policy
 from garmrr.review.ranking import rank_comments
 from garmrr.review import orchestrator as reviewer
 from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
@@ -255,7 +255,7 @@ def parser():
     p.add_argument("--case", action="append", default=[], help="case id, repeatable")
     p.add_argument("--split", choices=["all", "dev", "heldout"], default="all")
     p.add_argument("--mode", choices=["diff", "tools"], default="diff")
-    p.add_argument("--model", default=os.getenv("REVIEW_MODEL", "openai:gpt-5.4-mini"))
+    p.add_argument("--model", default=Settings.load().model)
     p.add_argument("--cassettes", help="cassette directory for record and replay")
     p.add_argument("--cassette-mode", choices=["live", "record", "replay"], default="replay")
     p.add_argument("--adjudications", default=str(ROOT / "eval" / "adjudications.json"))
