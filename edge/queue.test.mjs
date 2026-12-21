@@ -32,3 +32,18 @@ test("enqueue only verified routing metadata and confirm matching completion", a
   assert.equal(ack, 1);
   assert.equal(retry, 2);
 });
+
+test("pending hands off to a delayed poll before ack, failed sends retain delivery", async t => {
+  const events = [];
+  const msg = {body:{delivery:"job"}, timestamp:new Date(), attempts:60,
+               ack:()=>events.push("ack"), retry:()=>events.push("retry")};
+  const env = {BACKEND_URL:"https://example.invalid", QUEUE_SECRET:"queue",
+    REVIEWS:{send:async (body, options)=>events.push([body.delivery, options.delaySeconds])}};
+  t.mock.method(globalThis, "fetch", async () => new Response(null,
+    {status:202, headers:{"X-Garmrr-Pending":"job"}}));
+  await worker.queue({messages:[msg]}, env);
+  assert.deepEqual(events, [["job",60], "ack"]);
+  env.REVIEWS.send = async () => { throw Error("offline"); };
+  await worker.queue({messages:[msg]}, env);
+  assert.equal(events.at(-1), "retry");
+});

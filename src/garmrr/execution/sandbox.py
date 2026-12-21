@@ -54,12 +54,21 @@ async def sprite_shell(data, budget):
     import uuid
     from sprites import AsyncSpritesClient, NetworkPolicy, PolicyRule
 
-    name = "garmrr-" + uuid.uuid4().hex[:20]
+    deadline = int(time.time() + budget.lifetime_seconds + 0.999)
+    name = f"garmrr-{deadline}-{uuid.uuid4().hex[:20]}"
     async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:
         print("creating sprite", name, flush=True)
         started = time.monotonic()
+        timer = None
+
+        async def expire():
+            await asyncio.sleep(max(0, started + budget.lifetime_seconds - time.monotonic()))
+            await client.destroy_sprite(name)
+
         try:
-            box = await client.create_sprite(name)
+            async with asyncio.timeout(budget.lifetime_seconds):
+                box = await client.create_sprite(name)
+            timer = asyncio.create_task(expire())
             # Empty rules allow internet. Require a non-resolving allowlist before sending any source.
             rules = NetworkPolicy(rules=[PolicyRule(domain="garmrr.invalid", action="allow")])
             await box.update_network_policy(rules)
@@ -75,6 +84,8 @@ async def sprite_shell(data, budget):
             await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
 
             async def run(cmd):
+                if time.monotonic() - started >= budget.lifetime_seconds:
+                    raise TimeoutError("Sprite lifetime exceeded")
                 result = await box.run(
                     "bash", "-c", cmd, capture_output=True, cwd="/tmp/review/head",
                     timeout=budget.command_seconds + 4, check=True,
@@ -83,7 +94,12 @@ async def sprite_shell(data, budget):
 
             yield run
         finally:
-            await asyncio.shield(client.destroy_sprite(name))
+            if timer is not None and not timer.done():
+                timer.cancel()
+            if timer is not None:
+                await asyncio.gather(timer, return_exceptions=True)
+            if timer is None or timer.cancelled() or timer.exception() is not None:
+                await asyncio.shield(client.destroy_sprite(name))
             print("deleted sprite", name, "elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
 
 

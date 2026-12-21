@@ -70,7 +70,17 @@ async def lifespan(application):
     policy()  # Fail startup on invalid operator YAML before accepting jobs.
     with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext() as threads:
         application.state.threads = threads
-        yield
+        cleanup = None
+        if embedded() and Settings.load().backend == "sprites":
+            from garmrr.execution.expiry import watch
+
+            cleanup = asyncio.create_task(watch())
+        try:
+            yield
+        finally:
+            if cleanup:
+                cleanup.cancel()
+                await asyncio.gather(cleanup, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -84,7 +94,7 @@ async def health():
 @app.get("/readyz")
 async def ready(request: Request):
     threads = getattr(request.app.state, "threads", None)
-    if not threads or not all(t.is_alive() for t in threads):
+    if os.getenv("EMBEDDED_WORKER", "true") == "true" and (not threads or not all(t.is_alive() for t in threads)):
         return Response(status_code=503)
     try:
         async with reviewer_client() as client:
@@ -143,4 +153,6 @@ async def delivery_status(request: Request):
     state = await asyncio.to_thread(track_delivery, job, delivery) if job else "done"
     if state == "done":
         return Response(status_code=200, headers={"X-Garmrr-Done": delivery})
-    return Response(status_code=503 if state == "failed" else 202)
+    if state == "failed":
+        return Response(status_code=503)
+    return Response(status_code=202, headers={"X-Garmrr-Pending": delivery})

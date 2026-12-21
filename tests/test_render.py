@@ -21,6 +21,9 @@ def render_env():
 
 
 class Render(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(patch("garmrr.execution.expiry.reap", new_callable=AsyncMock))
+
     def test_private_routes_and_readiness(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             os.environ, {**render_env(), "STATE_DB": tmp + "/jobs.db"}
@@ -115,3 +118,28 @@ class Render(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await run("pytest"), "test passed")
             part.write_bytes.assert_awaited_once_with(b"tar")
             self.assertEqual(client.destroy_sprite.await_count, 2)
+            import asyncio
+            budget = SimpleNamespace(lifetime_seconds=0.02, command_seconds=1)
+            async with sprite_shell(b"tar", budget) as run:
+                await asyncio.sleep(0.05)
+                self.assertEqual(client.destroy_sprite.await_count, 3)
+                with self.assertRaises(TimeoutError):
+                    await run("pytest")
+            self.assertEqual(client.destroy_sprite.await_count, 3)
+
+    async def test_sweep_only_expired_review_sprites(self):
+        from garmrr.execution.expiry import sweep
+
+        old = "garmrr-1000000000-" + "a" * 20
+        live = "garmrr-9999999999-" + "b" * 20
+        client = AsyncMock()
+        client.list_sprites.return_value = SimpleNamespace(
+            sprites=[SimpleNamespace(name=n) for n in [old, live, "garmrr-personal"]], has_more=False)
+        await sweep(client)
+        client.destroy_sprite.assert_awaited_once_with(old)
+
+    async def test_embedded_controls_disabled(self):
+        from garmrr.api.service import authorize
+
+        with patch.dict(os.environ, GARMRR_IN_PROCESS="true", GARMRR_RUN_TOKEN="secret"):
+            self.assertFalse(await authorize(SimpleNamespace(headers={"authorization": "Bearer secret"}), None))

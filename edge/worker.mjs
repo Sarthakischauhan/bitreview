@@ -20,6 +20,16 @@ export default {
           msg.ack();
           continue;
         }
+        // A healthy but unfinished review is not a delivery failure. Hand off
+        // the next poll durably before acknowledging the current message.
+        if (res.status === 202 && res.headers.get("X-Garmrr-Pending") === msg.body.delivery) {
+          const first = msg.body.queuedAt ?? msg.timestamp?.getTime() ?? Date.now();
+          if (Date.now() - first < 23 * 3600_000) {
+            await env.REVIEWS.send({...msg.body, queuedAt: first}, {delaySeconds: 60});
+            msg.ack();
+            continue;
+          }
+        }
         if (res.status !== 202) console.warn("Review delivery pending", res.status);
       } catch {
         console.warn("Review service unavailable");

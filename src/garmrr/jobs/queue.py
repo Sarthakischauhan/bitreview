@@ -100,9 +100,19 @@ def track_delivery(job, delivery):
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS receipts(delivery TEXT PRIMARY KEY, job INTEGER NOT NULL)")
         row = db.execute(
-            "SELECT state FROM receipts JOIN jobs ON receipts.job=jobs.id WHERE delivery=?", (delivery,)
+            "SELECT state, jobs.id FROM receipts JOIN jobs ON receipts.job=jobs.id WHERE delivery=?", (delivery,)
         ).fetchone()
         if row:
-            return row[0]
+            state, previous = row
+            if state == "failed":
+                # Recover all coalesced receipts together. Cap recovery so a permanent
+                # failure still reaches the dead-letter queue instead of looping.
+                db.execute("CREATE TABLE IF NOT EXISTS recovered_jobs(job INTEGER PRIMARY KEY)")
+                if not db.execute("SELECT 1 FROM recovered_jobs WHERE job=?", (previous,)).fetchone():
+                    replacement = attach(db, job)
+                    db.execute("INSERT OR IGNORE INTO recovered_jobs VALUES (?)", (replacement,))
+                    db.execute("UPDATE receipts SET job=? WHERE job=?", (replacement, previous))
+                    return "pending"
+            return state
         db.execute("INSERT INTO receipts VALUES (?,?)", (delivery, attach(db, job)))
         return "pending"
