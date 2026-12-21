@@ -47,9 +47,11 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None, ski
             sink=sink,
             addons=extensions,
         )
+        # Give Symphony time to return its own budget result before enforcing cancellation.
+        runtime = limits.get("max_runtime_seconds")
         result = await asyncio.wait_for(
             agent.run(json.dumps(data, ensure_ascii=False)),
-            limits.get("max_runtime_seconds"),
+            runtime + 10 if runtime is not None else None,
         )
     return {
         "output_text": result.output_text,

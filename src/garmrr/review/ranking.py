@@ -24,4 +24,9 @@ def priority(item):
 
 
 def rank_comments(comments):
-    return sorted(comments, key=lambda c: not (c.get("severity") == "high" or c["body"].startswith("**High**")))
+    def high(comment):
+        if comment.get("severity") is not None:
+            return comment["severity"] == "high"
+        return comment["body"].startswith("**High**")
+
+    return sorted(comments, key=high, reverse=True)

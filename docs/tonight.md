@@ -145,3 +145,7 @@ For local recovery restart the local launcher and tunnel, restore the working tu
 ### References
 
 [Fly app creation](https://fly.io/docs/flyctl/apps-create/) · [Volumes](https://fly.io/docs/flyctl/volumes-create/) · [Secrets via stdin](https://fly.io/docs/flyctl/secrets-set/) · [Deployment flags](https://fly.io/docs/flyctl/deploy/) · [GitHub App webhooks](https://docs.github.com/en/rest/apps/webhooks)
+
+### Migrating existing Fly secrets
+
+The staging helper reads GARMRR_RUN_CONFIG from .env for provider selection. Package the same policy as src/garmrr/runs.yaml in the deployed checkout. The helper stages only explicit model overrides. Check `fly secrets list` and remove any previously generated REVIEW_MODEL_PLAN, REVIEW_MODEL_INVESTIGATE, REVIEW_MODEL_VERIFY or REVIEW_MODEL_ASK entries using `fly secrets unset` if they should inherit YAML. Preserve intentional overrides.

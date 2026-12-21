@@ -18,6 +18,8 @@ async def reject_generic_runs(request, session_id):
 
 
 async def authorize(request, context):
+    if embedded():  # Embedded stages live on private per-job loops.
+        return False
     token = os.getenv("GARMRR_RUN_TOKEN")
     return bool(token) and hmac.compare_digest(
         request.headers.get("authorization", "").encode(), f"Bearer {token}".encode()

@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - snapshots:/snapshots:ro
-      - ./src/garmrr/runs.yaml:/etc/garmrr-runs.yaml:ro
+      - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
       - sessions:/sessions
     environment:
       SNAPSHOT_ROOT: /snapshots
@@ -44,7 +44,7 @@ services:
     volumes:
       - state:/state
       - snapshots:/snapshots
-      - ./src/garmrr/runs.yaml:/etc/garmrr-runs.yaml:ro
+      - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
       - ./app.pem:/run/app.pem:ro
     environment:
       REVIEW_WORKERS: ${REVIEW_WORKERS:-2}

@@ -2,6 +2,8 @@
 
 import asyncio
 import uuid
+import logging
+import sys
 from contextlib import asynccontextmanager
 
 
@@ -48,8 +50,11 @@ async def workspace(data, budget):
 
         yield execute
     finally:
+        original = sys.exception()
         try:
             await asyncio.shield(docker("rm", "-f", name))
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             if "No such container" not in str(exc):
-                raise
+                if original is None:
+                    raise
+                logging.getLogger(__name__).warning("Docker cleanup failed for %s", name, exc_info=True)

@@ -31,6 +31,12 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("/tmp/review/head", command.args)
             self.assertEqual(cleanup.args, ("rm", "-f", upload.args[2]))
 
+    async def test_cleanup_does_not_mask_startup_error(self):
+        with patch("garmrr.execution.docker.docker", side_effect=[RuntimeError("startup"), RuntimeError("cleanup")]), self.assertLogs("garmrr.execution.docker"):
+            with self.assertRaisesRegex(RuntimeError, "startup"):
+                async with workspace(snapshot(), Sandbox()):
+                    self.fail()
+
     async def test_upload_failure(self):
         with patch("garmrr.execution.docker.docker", side_effect=["", RuntimeError("upload"), ""]) as cli:
             with self.assertRaisesRegex(RuntimeError, "upload"):

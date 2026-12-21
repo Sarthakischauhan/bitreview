@@ -7,21 +7,25 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from garmrr.settings import policy, provider_key_name
+from garmrr.settings import policy, provider_key_name, read_policy
 
 
 def collect(values, pem):
     keys = {"APP_ID", "BOT_LOGIN", "WEBHOOK_SECRET"}
-    config = policy()
-    models = {}
+    source = values.get("GARMRR_RUN_CONFIG")
+    config = read_policy(Path(source)) if source else policy()
+    models = {k: values[k] for k in ("REVIEW_MODEL",) if values.get(k)}
+    selected = set()
     for stage in ("PLAN", "INVESTIGATE", "VERIFY", "ASK"):
         name = "REVIEW_MODEL_" + stage
         override = config.stages.get(stage.lower())
         default = values.get("REVIEW_MODEL") or config.defaults.model_id
         if override and "model" in override.model_fields_set:
             default = override.model_id
-        models[name] = values.get(name) or default
-    for model in models.values():
+        if values.get(name):
+            models[name] = values[name]
+        selected.add(models.get(name, default))
+    for model in selected:
         provider, sep, name = model.partition(":")
         if not sep or not name or not re.fullmatch("[a-zA-Z0-9_]+", provider):
             raise SystemExit("Use provider:model for each model")

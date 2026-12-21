@@ -70,3 +70,34 @@ class Deploy(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "expected 202, got 401"):
                 check(client, "different")
             enqueue.assert_not_called()
+
+
+class DeploymentRegression(unittest.TestCase):
+    def test_external_readiness_still_checks_reviewer(self):
+        import httpx
+        with patch.dict(os.environ, WEBHOOK_SECRET="test", EMBEDDED_WORKER="false"), \
+                TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get:
+            get.return_value = httpx.Response(200, json={"ok": True})
+            self.assertEqual(client.get("/readyz").status_code, 200)
+            get.side_effect = httpx.ConnectError("offline")
+            self.assertEqual(client.get("/readyz").status_code, 503)
+
+    def test_staging_uses_selected_yaml_without_pinning_defaults(self):
+        import tempfile
+        from pathlib import Path
+        from deploy.stage_secrets import collect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "operator.yaml"
+            path.write_text("defaults: {provider: anthropic, model: example}")
+            values = dict(GARMRR_RUN_CONFIG=str(path), APP_ID="42", BOT_LOGIN="bot",
+                          WEBHOOK_SECRET="s"*32, ANTHROPIC_API_KEY="test")
+            data = collect(values, "-----BEGIN PRIVATE KEY-----")
+            self.assertIn("ANTHROPIC_API_KEY", data)
+            self.assertFalse(any(k.startswith("REVIEW_MODEL") for k in data))
+
+    def test_structured_severity_wins(self):
+        from garmrr.review.ranking import rank_comments
+        medium = dict(severity="medium", body="**High** retry count")
+        high = dict(severity="high", body="Lost payment")
+        self.assertEqual(rank_comments([medium, high]), [high, medium])
