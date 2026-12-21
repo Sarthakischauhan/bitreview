@@ -89,7 +89,7 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_eval_is_a_leaf(self):
-        bad = self.violations({"eval"}, lambda imported, own: imported not in {"agent", "review", "tools", "config", "contract", own})
+        bad = self.violations({"eval"}, lambda imported, own: imported not in {"agent", "review", "tools", "config", "settings", "contract", own})
         self.assertEqual(bad, [])
         others = {area(n) for n in self.modules} - {"eval"}
         bad = self.violations(others, lambda imported, _: imported == "eval")

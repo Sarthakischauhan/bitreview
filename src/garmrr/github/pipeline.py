@@ -4,6 +4,8 @@ import os
 
 import httpx
 
+from garmrr.settings import policy
+
 from garmrr.config import (
     GUIDANCE,
     base_context,
@@ -23,7 +25,7 @@ from garmrr.storage.runs import run_record
 
 
 async def review(pr, files):
-    async with httpx.AsyncClient(timeout=400) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=policy().agent_read_timeout)) as client:
         response = await client.post(
             os.getenv("AGENT_URL", "http://agent:8000") + "/review",
             json={

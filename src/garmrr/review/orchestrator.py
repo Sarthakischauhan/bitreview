@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from garmrr.agent.prompts import ANSWER, POLICY
+from garmrr.settings import policy
 from garmrr.agent.runtime import StageCancelled
 from garmrr.review import investigation
 from garmrr.review.findings import UNSAFE, changes, locations, publishable, summarize  # noqa: F401
@@ -68,7 +69,11 @@ def repository(pr):
     if head is None or not Path(head).is_dir():
         return None
     exclude = tuple(p for p in pr.get("exclude") or () if isinstance(p, str))
-    return lambda calls: RepoTools(head, base, exclude=exclude, max_calls=calls, history=history)
+    budget = policy()
+    return lambda calls: RepoTools(
+        head, base, exclude=exclude, max_calls=calls, max_bytes=budget.repository_bytes,
+        output_bytes=budget.tool_output_bytes, history=history,
+    )
 
 
 async def review(model, pr, files):
@@ -83,7 +88,7 @@ async def review(model, pr, files):
         patches=patches,
         rejected_feedback=pr.get("rejected", []),
     )
-    if len(json.dumps(data)) > 180000:
+    if policy().request_chars is not None and len(json.dumps(data)) > policy().request_chars:
         raise ValueError("Patch exceeds budget")
     if make := repository(pr):
         try:

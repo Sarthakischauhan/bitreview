@@ -12,7 +12,7 @@ from pathlib import Path
 from garmrr.agent.extensions import ReviewSkills, addons
 from garmrr.agent.runtime import execute
 from garmrr.observability.tracing import span
-from garmrr.settings import Settings
+from garmrr.settings import Settings, policy
 
 trace = ContextVar("trace", default=None)
 
@@ -42,7 +42,7 @@ async def live(model, system, data, tools, limits, *, skills=None, session_id=No
         )
         result = await asyncio.wait_for(
             agent.run(json.dumps(data, ensure_ascii=False)),
-            limits.get("max_runtime_seconds", 120) + 10,
+            limits.get("max_runtime_seconds"),
         )
     return {
         "output_text": result.output_text,
@@ -56,6 +56,8 @@ async def live(model, system, data, tools, limits, *, skills=None, session_id=No
 async def complete(model, system, data, tools=(), limits=None, stage="ask"):
     """Run one harness session; CASSETTE_MODE=record|replay stores or reuses results."""
     settings = Settings.load()
+    if limits is None:
+        limits = policy().limits(stage)
     model = settings.stage_model(stage, model)
     skills = ReviewSkills(data) if stage == "investigate" and settings.skills else None
     prompt = skills.prompt(system) if skills else system

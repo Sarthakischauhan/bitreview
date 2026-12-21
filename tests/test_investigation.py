@@ -44,7 +44,7 @@ def verdict(index, kind="supported", **extra):
 class FakeTools:
     made = []
 
-    def __init__(self, head, base, exclude=(), max_calls=40, max_bytes=120_000, history=None):
+    def __init__(self, head, base, exclude=(), max_calls=40, max_bytes=120_000, history=None, output_bytes=None):
         self.head, self.base, self.exclude, self.max_calls = head, base, exclude, max_calls
         self.log, self.reads = [], set()
         FakeTools.made.append(self)
@@ -124,8 +124,8 @@ class Loop(unittest.TestCase):
         self.assertEqual(report["investigated"][0]["outcome"], "supported by b.py")
         self.assertEqual(self.stages(), ["plan", "investigate", "verify"])
         self.assertEqual([len(c["tools"]) for c in self.calls], [0, 7, 7])
-        self.assertEqual(self.calls[1]["limits"]["max_tool_calls"], 40)
-        self.assertEqual([t.max_calls for t in FakeTools.made], [40, 24])
+        self.assertIsNone(self.calls[1]["limits"]["max_tool_calls"])
+        self.assertEqual([t.max_calls for t in FakeTools.made], [None, None])
         self.assertEqual(FakeTools.made[0].exclude, ("secret/*",))
         self.assertEqual(FakeTools.made[0].base, self.root / "snap-base")
         for call in self.calls:

@@ -8,16 +8,11 @@ from garmrr.agent.prompts import INVESTIGATE, PLAN, VERIFY
 from garmrr.execution.sandbox import verification_tools
 from garmrr.review.findings import locations, publishable, summarize
 from garmrr.review.ranking import rank
-from garmrr.settings import Settings
+from garmrr.settings import Settings, policy
 
 FOCUS = {"correctness", "regression", "concurrency", "performance", "api", "tests"}
 VERDICTS = {"supported", "refuted", "insufficient_evidence", "pre_existing", "duplicate"}
 FIELDS = ("root_cause", "trigger", "expected", "actual", "impact", "fix")
-LIMITS = {
-    "plan": dict(max_turns=2, max_runtime_seconds=40),
-    "investigate": dict(max_turns=16, max_tool_calls=40, max_runtime_seconds=120),
-    "verify": dict(max_turns=12, max_tool_calls=24, max_runtime_seconds=60),
-}
 
 
 def parse(text):
@@ -36,11 +31,11 @@ def words(value, limit=600):
     return " ".join(value.split())[:limit]
 
 
-def rows(raw, name, cap=None):
+def rows(raw, name):
     value = raw.get(name, [])
     if not isinstance(value, list):
         raise ValueError(name)
-    return [v for v in value if isinstance(v, dict)][:cap]
+    return [v for v in value if isinstance(v, dict)]
 
 
 def valid(build, items):
@@ -58,7 +53,7 @@ def check_plan(raw):
         "intent": words(raw.get("intent"), 400),
         "changed_symbols": valid(
             lambda s: {k: words(s[k], 300) for k in ("path", "name", "kind", "change")},
-            rows(raw, "changed_symbols", 12),
+            rows(raw, "changed_symbols"),
         ),
         "invariants": valid(
             lambda i: {
@@ -66,15 +61,15 @@ def check_plan(raw):
                 "source": "documented" if i.get("source") == "documented" else "inferred",
                 "evidence": words(i.get("evidence") or "none", 300),
             },
-            rows(raw, "invariants", 12),
+            rows(raw, "invariants"),
         ),
         "risks": valid(
             lambda r: {
                 "hypothesis": words(r["hypothesis"]),
-                "hunks": [h for h in r.get("hunks") or () if isinstance(h, str)][:10],
+                "hunks": [h for h in r.get("hunks") or () if isinstance(h, str)],
                 "focus": r["focus"] if r.get("focus") in FOCUS else "correctness",
             },
-            rows(raw, "risks", 8),
+            rows(raw, "risks"),
         ),
     }
 
@@ -98,7 +93,7 @@ def candidate(c, anchors):
         raise ValueError("severity")
     found = dict(path=key[0], line=key[1], severity=c["severity"])
     found.update({k: words(c[k], 400) for k in FIELDS})
-    found["evidence"] = valid(evidence, c.get("evidence"))[:8]
+    found["evidence"] = valid(evidence, c.get("evidence"))
     for name in ("start_line", "suggestion"):
         if name in c:
             found[name] = c[name]
@@ -130,9 +125,10 @@ def render(c):
 
 async def investigate(model, pr, data, anchors, make):
     sessions = []
+    budget = policy()
 
     async def call(system, payload, tools, stage):
-        record = await session.complete(model, system, payload, tools, LIMITS[stage], stage)
+        record = await session.complete(model, system, payload, tools, budget.limits(stage), stage)
         sessions.append(record)
         return parse(record["output_text"])
 
@@ -145,7 +141,7 @@ async def investigate(model, pr, data, anchors, make):
         rejected.append(dict(path=c.get("path"), line=c.get("line"), verdict=verdict, reason=reason))
 
     async def investigate_group(risks):
-        tools = make(LIMITS["investigate"]["max_tool_calls"])
+        tools = make(budget.limits("investigate")["max_tool_calls"])
         found = await call(
             INVESTIGATE, dict(data, plan=dict(plan, risks=risks)), tools.tools(), "investigate"
         )
@@ -167,7 +163,7 @@ async def investigate(model, pr, data, anchors, make):
         report["investigated"].extend(
             valid(
                 lambda i: {"hypothesis": words(i["hypothesis"]), "outcome": words(i["outcome"])},
-                rows(found, "investigated", 8),
+                rows(found, "investigated"),
             )
         )
         for raw in rows(found, "candidates"):
@@ -182,13 +178,13 @@ async def investigate(model, pr, data, anchors, make):
             else:
                 reject(c, "insufficient_evidence", "No evidence from files the tools read.")
     if candidates:
-        tools = make(LIMITS["verify"]["max_tool_calls"])
+        tools = make(budget.limits("verify")["max_tool_calls"])
         payload = dict(data, plan=plan, candidates=candidates)
         payload.pop("base_context", None)
         anchors_to_check = {(c["path"], c["line"]) for c in candidates}
         payload["prior"] = [
             item for item in pr.get("prior", []) if (item.get("path"), item.get("line")) in anchors_to_check
-        ][:12]
+        ]
         async with verification_tools(tools) as available:
             result = await call(VERIFY, payload, available, "verify")
         reads |= read_paths(tools, sessions[-1])

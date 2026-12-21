@@ -10,7 +10,7 @@ from garmrr.agent.session import trace
 from garmrr.observability.tracing import span
 from garmrr.review.models import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
 from garmrr.review.orchestrator import answer, review
-from garmrr.settings import Settings
+from garmrr.settings import Settings, policy
 
 
 async def reject_generic_runs(request, session_id):
@@ -24,7 +24,7 @@ async def authorize(request, context):
     )
 
 
-runs = RunManager(max_concurrent_runs=8, max_outstanding_runs=32, max_finished_runs=16)
+runs = RunManager(**policy().server.model_dump())
 # Stage harnesses own their provider registries. Generic chat submissions are disabled.
 config = ServerConfig(
     registry=ModelRegistry(),

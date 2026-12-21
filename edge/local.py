@@ -141,6 +141,8 @@ def run(real=False):
             ("backend", "http://127.0.0.1:8080/healthz"),
         ]:
             local = dict(env, SNAPSHOT_ROOT=folder + "/snapshots")
+            if settings.get("GARMRR_RUN_CONFIG"):
+                local["GARMRR_RUN_CONFIG"] = str((root / settings["GARMRR_RUN_CONFIG"]).resolve())
             if role == "backend":
                 local.update(
                     AGENT_URL="http://127.0.0.1:8000",

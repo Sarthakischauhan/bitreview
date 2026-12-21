@@ -2,6 +2,7 @@ import base64
 import json
 from fnmatch import fnmatchcase
 
+from garmrr.settings import policy
 from garmrr.contract import COMMANDS, TRUSTED
 
 KEYS = {
@@ -83,6 +84,7 @@ def commands(comments):
 
 
 def select(files, config):
+    budget = policy().worker
     batches = []
     size = 0
     skipped = 0
@@ -92,11 +94,11 @@ def select(files, config):
             excluded += 1
             continue
         patch = file.get("patch")
-        if not patch or len(patch) > 42000:
+        if not patch:
             skipped += 1
             continue
-        if not batches or size + len(patch) > 42000:
-            if len(batches) == 4:
+        if not batches or (budget.patch_chars and size + len(patch) > budget.patch_chars):
+            if len(batches) == budget.batches:
                 skipped += 1
                 continue
             batches.append([])
@@ -135,7 +137,7 @@ def base_context(api, root, sha, batch):
     import re
 
     context = {}
-    for file in batch[:5]:
+    for file in batch[:policy().worker.context_files]:
         path = file["filename"]
         match = re.search(r"^@@ -(\d+)", file["patch"], re.M)
         if not match or int(match[1]) == 0:

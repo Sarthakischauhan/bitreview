@@ -514,7 +514,7 @@ class PolicyTests(unittest.TestCase):
             ],
             {"exclude": ["gen/*"]},
         )
-        self.assertEqual((len(batch), skipped, excluded), (4, 2, 1))
+        self.assertEqual((len(batch), skipped, excluded), (5, 1, 1))
 
     def test_config_and_context(self):
         import base64

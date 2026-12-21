@@ -1,0 +1,31 @@
+# Trusted deployment settings. null disables a nullable budget.
+defaults:
+  max_turns: null
+  max_tool_calls: null
+  max_runtime_seconds: null
+  max_tokens: null
+  tool_result_max_chars: 32000
+  max_parallel_tool_calls: 3
+# Each stage inherits defaults. Override individual fields as needed.
+stages:
+  plan: {}
+  investigate: {}
+  verify: {}
+  ask: {}  # Patch-only review and thread responses
+repository_bytes: null
+tool_output_bytes: 32000
+request_chars: null
+agent_read_timeout: null
+worker:
+  patch_chars: 42000  # Batch target. Larger individual patches get their own batch.
+  batches: null
+  context_files: 5
+server:
+  max_concurrent_runs: 8
+  max_outstanding_runs: null
+  max_finished_runs: 16
+specialists: 1
+sandbox:
+  commands: null
+  lifetime_seconds: 120
+  command_seconds: 8

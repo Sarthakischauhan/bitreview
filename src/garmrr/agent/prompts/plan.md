@@ -11,5 +11,5 @@ or contract changed"}],"invariants":[{"text":"property that callers, data or tes
 An invariant is documented only when a docstring, comment, test, guidance, rule or the description
 states it; otherwise it is inferred. Group related hunks across files into one risk. Each risk must be
 checkable by reading code: name the symbol, the input or state and what could go wrong. Most likely
-regressions first, at most 12 symbols and 8 risks. Skip style. Return empty risks when the change
+regressions first. Skip style. Return empty risks when the change
 cannot plausibly alter behavior.

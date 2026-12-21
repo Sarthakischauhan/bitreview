@@ -9,6 +9,7 @@ description = "Self-hosted GitHub reviews powered by Symphony"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "PyYAML>=6.0.2,<7",
   "httpx==0.28.1", "pydantic>=2.12,<3", "python-dotenv>=1.1",
   "fastapi==0.141.1", "uvicorn==0.52.1",
 ]
@@ -26,7 +27,7 @@ garmrr = "garmrr.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-garmrr = ["agent/prompts/*.md", "agent/skills/*/SKILL.md"]
+garmrr = ["runs.yaml", "agent/prompts/*.md", "agent/skills/*/SKILL.md"]
 
 [tool.ruff]
 line-length = 110

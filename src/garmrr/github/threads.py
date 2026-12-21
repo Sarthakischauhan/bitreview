@@ -3,13 +3,15 @@ import re
 
 import httpx
 
+from garmrr.settings import policy
+
 from garmrr.contract import DISMISS, TRUSTED
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
 
 
 async def ask(payload):
-    async with httpx.AsyncClient(timeout=200) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=policy().agent_read_timeout)) as client:
         response = await client.post(os.getenv("AGENT_URL", "http://agent:8000") + "/answer", json=payload)
         return response.raise_for_status().json()
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from garmrr.agent import prompts, session
-from garmrr.review import investigation
+from garmrr.settings import policy
 from garmrr.review.ranking import rank_comments
 from garmrr.review import orchestrator as reviewer
 from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
@@ -28,7 +28,6 @@ from garmrr.eval import ROOT, grade
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # Mirrors the worker's batching in config.select and config.base_context.
-WORKER = {"patch_chars": 42000, "batches": 4, "context_files": 5}
 
 
 def safe_path(path):
@@ -213,13 +212,10 @@ def commit():
 
 
 def limits():
-    numbers = {
-        k: v for k, v in vars(investigation).items()
-        if k.isupper() and isinstance(v, (int, float, dict, list, tuple)) and not isinstance(v, bool)
-    }
+    numbers = policy().model_dump()
     env = {k: v for k, v in os.environ.items()
            if k.startswith(("REVIEW_", "GARMRR_")) and not re.search("KEY|SECRET|TOKEN", k)}
-    return json.loads(json.dumps({"worker": WORKER, "reviewer": numbers, "env": env}, default=str))
+    return json.loads(json.dumps({"worker": numbers.pop("worker"), "reviewer": numbers, "env": env}, default=str))
 
 
 def pins(args, cases, digest):

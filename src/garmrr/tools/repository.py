@@ -99,7 +99,8 @@ REVISION = {"type": "string", "enum": ["head", "base"], "description": "head (th
 
 
 class RepoTools:
-    def __init__(self, head, base=None, exclude=(), max_calls=40, max_bytes=120_000, history=None):
+    def __init__(self, head, base=None, exclude=(), max_calls=None, max_bytes=None, history=None, output_bytes=PER_CALL):
+        self.output_bytes = output_bytes
         self.roots = {"head": Path(head), "base": Path(base) if base else None}
         self.exclude = list(exclude)
         self.max_calls, self.max_bytes = max_calls, max_bytes
@@ -168,7 +169,9 @@ class RepoTools:
     def run(self, name, args, fn):
         args = {k: v for k, v in args.items() if v is not None}
         paths = []
-        if self.calls >= self.max_calls or self.used >= self.max_bytes:
+        if (self.max_calls is not None and self.calls >= self.max_calls) or (
+            self.max_bytes is not None and self.used >= self.max_bytes
+        ):
             text = (
                 f"budget exhausted: {self.calls} tool calls and {self.used} bytes used. "
                 "Do not call more tools; finish the review with the evidence you have."
@@ -181,9 +184,12 @@ class RepoTools:
                 text = f"error: {error}"
             except Exception as error:
                 text = f"error: {name} failed ({type(error).__name__})"
-            room = min(PER_CALL, self.max_bytes - self.used)
+            room = self.output_bytes
+            if self.max_bytes is not None:
+                left = self.max_bytes - self.used
+                room = left if room is None else min(room, left)
             data = text.encode()
-            if len(data) > room:
+            if room is not None and len(data) > room:
                 note = "\n[output truncated by the byte budget]"
                 keep = max(0, room - len(note))
                 text = (data[:keep].decode("utf-8", "ignore") + note).encode()[:room].decode("utf-8", "ignore")

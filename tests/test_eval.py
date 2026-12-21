@@ -240,7 +240,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(report["metrics"]["overall"]["errors"], 1)
         self.assertEqual(saved["metrics"], report["metrics"])
 
-    def test_excluded_and_skipped(self):
+    def test_excluded_and_oversized(self):
         case = json.loads((CASES / "docs-only.json").read_text())
         case["common"][".garmrr.json"] = json.dumps({"exclude": ["docs/*"]})
         case["head"]["big.txt"] = "x\n" * 30000
@@ -251,7 +251,7 @@ class Runner(unittest.TestCase):
 
         with patch("garmrr.review.orchestrator.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
-        self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md"], ["docs/config.md"], ["big.txt"]))
+        self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
 
     def test_pins(self):
         async def review(model, pr, files):
