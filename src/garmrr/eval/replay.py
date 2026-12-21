@@ -18,10 +18,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
-from garmrr.agent import prompts, session
+from garmrr.harness import prompts, session
 from garmrr.settings import Settings, policy
 from garmrr.review.ranking import rank_comments
-from garmrr.review import orchestrator as reviewer
+from garmrr.harness import orchestrator as reviewer
 from garmrr.config import GUIDANCE, base_context, batch_rules, guidance, select, settings
 from garmrr.eval import ROOT, grade
 

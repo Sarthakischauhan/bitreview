@@ -21,9 +21,9 @@ Other options: `--case ID` (repeatable), `--split dev|heldout|all`, `--model`, `
 
 ## What a run does
 
-For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `garmrr.agent.review.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
+For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `garmrr.harness.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
 
-Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/agent/prompts.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
+Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/harness/prompts/__init__.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
 
 ## Case format
 

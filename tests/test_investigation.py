@@ -12,9 +12,9 @@ from unittest.mock import patch
 import httpx
 from core_harness.tools import Tool
 
-from garmrr.review import investigation
-from garmrr.review import orchestrator as reviewer
-from garmrr.github import pipeline
+from garmrr.harness import investigation
+from garmrr.harness import orchestrator as reviewer
+from garmrr.jobs import pipeline
 
 NAMES = ["read_file", "search_code", "find_references", "find_callers",
          "read_base_version", "git_history", "find_related_tests"]
@@ -60,10 +60,10 @@ class Loop(unittest.TestCase):
         self.root = Path(folder.name)
         (self.root / "snap-head").mkdir()
         (self.root / "snap-base").mkdir()
-        fake = types.ModuleType("garmrr.tools.repository")
+        fake = types.ModuleType("garmrr.harness.tools.repository")
         fake.RepoTools = FakeTools
         fake.resolve = lambda ref: self.root / ref if ref else None
-        modules = patch.dict(sys.modules, {"garmrr.tools.repository": fake})
+        modules = patch.dict(sys.modules, {"garmrr.harness.tools.repository": fake})
         modules.start()
         self.addCleanup(modules.stop)
         FakeTools.made = []
@@ -88,7 +88,7 @@ class Loop(unittest.TestCase):
             default = {"head": "snap-head", "base": "snap-base", "history": None}
             payload["snapshot"] = default if snapshot is True else snapshot
             payload["exclude"] = ["secret/*"]
-        with patch("garmrr.agent.session.complete", complete):
+        with patch("garmrr.harness.session.complete", complete):
             return asyncio.run(reviewer.review("m", payload, diff))
 
     def stages(self):
@@ -230,7 +230,7 @@ class Loop(unittest.TestCase):
         gone = self.review(script, snapshot={"head": "gone"})
         self.assertEqual(gone["coverage"]["warning"], reviewer.NO_CONTEXT)
         self.assertEqual(self.stages(), ["ask", "ask"])
-        with patch.dict(sys.modules, {"garmrr.tools.repository": None}):
+        with patch.dict(sys.modules, {"garmrr.harness.tools.repository": None}):
             self.assertIsNone(reviewer.repository({"snapshot": {"head": "snap-head"}}))
 
     def test_cancelled_review_finishes_without_publication_or_retry(self):
@@ -279,7 +279,7 @@ class Loop(unittest.TestCase):
         with (
             httpx.Client(base_url="https://example.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("garmrr.github.pipeline.review", return_value=report),
+            patch("garmrr.jobs.pipeline.review", return_value=report),
         ):
             asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
         db.close()

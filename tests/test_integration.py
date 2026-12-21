@@ -58,7 +58,7 @@ async def investigator(model, system, data, tools, limits, *, skills=None, **run
 
 class EndToEnd(unittest.TestCase):
     def run_mode(self, mode, folder):
-        with patch("garmrr.agent.session.live", investigator):
+        with patch("garmrr.harness.session.live", investigator):
             return replay.main([*CASE, "--mode", mode, "--cassettes", f"{folder}/{mode}",
                                 "--cassette-mode", "record", "--out", f"{folder}/{mode}.json"])
 

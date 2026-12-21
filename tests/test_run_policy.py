@@ -8,9 +8,9 @@ from core_harness import HarnessConfig
 from pydantic import ValidationError
 
 from garmrr.config import select
-from garmrr.review.investigation import check_plan
+from garmrr.harness.investigation import check_plan
 from garmrr.settings import RunPolicy, policy
-from garmrr.tools.repository import RepoTools
+from garmrr.harness.tools.repository import RepoTools
 
 
 class RunPolicyTests(unittest.TestCase):
@@ -60,7 +60,7 @@ worker: {patch_chars: 4, batches: 1}
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_routing_and_effort(self):
-        from garmrr.agent import session
+        from garmrr.harness import session
         from garmrr.settings import Settings
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,7 +93,7 @@ stages:
     async def test_gateway_uses_symphony_registry(self):
         from core_harness import CoreHarness
         from types import SimpleNamespace
-        from garmrr.agent import session
+        from garmrr.harness import session
         from garmrr.settings import Settings, provider_key_name
 
         async def respond(harness, message):

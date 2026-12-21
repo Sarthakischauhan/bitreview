@@ -42,7 +42,7 @@ def doctor():
             missing.append(module)
     if missing:
         raise SystemExit("Missing: " + ", ".join(missing))
-    from garmrr.github.app import app_token
+    from garmrr.client.github.app import app_token
 
     try:
         app_token()
@@ -71,7 +71,7 @@ def logs(follow):
 
 async def local_review(base):
     from garmrr.config import select
-    from garmrr.review.orchestrator import review
+    from garmrr.harness import review
 
     def git(*args):
         return subprocess.check_output(["git", *args])
@@ -189,9 +189,9 @@ def main():
         import uvicorn
 
         backend = cmd == "serve"
-        name = "webhook" if backend else "service"
+        name = "webhook" if backend else "reviewer"
         uvicorn.run(
-            f"garmrr.api.{name}:app",
+            f"garmrr.service.{name}:app",
             host=os.getenv("HOST", "127.0.0.1"),
             port=int(os.getenv("PORT", "8080" if backend else "8000")),
             access_log=False,

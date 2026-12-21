@@ -71,14 +71,14 @@ def serve(role):
     import uvicorn
 
     if role == "agent":
-        from garmrr.agent import session
-        from garmrr.api import service
+        from garmrr.harness import session
+        from garmrr.service import reviewer as service
 
         session.live = model
         uvicorn.run(service.app, host="127.0.0.1", port=8000)
     else:
-        from garmrr.api import webhook
-        from garmrr.github import pipeline
+        from garmrr.service import webhook
+        from garmrr.jobs import pipeline
 
         pipeline.installation_client = lambda *args: httpx.Client(
             base_url="https://github.invalid", transport=httpx.MockTransport(github)
@@ -165,7 +165,7 @@ def run(real=False):
                         REPO_TOOLS=settings.get("REPO_TOOLS", "false"),
                     )
                     local["REVIEW_WORKERS"] = settings.get("REVIEW_WORKERS", "2")
-                    module = "garmrr.api.webhook:app"
+                    module = "garmrr.service.webhook:app"
                 else:
                     local.update(
                         {k: v for k, v in settings.items() if k.endswith("_API_KEY") or k == "REVIEW_MODEL"}
@@ -184,7 +184,7 @@ def run(real=False):
                     local.update(
                         {k: v for k, v in settings.items() if k in allowed or k.startswith("REVIEW_MODEL_")}
                     )
-                    module = "garmrr.api.service:app"
+                    module = "garmrr.service.reviewer:app"
                 args = [
                     sys.executable,
                     "-m",

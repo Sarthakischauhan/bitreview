@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmrr.agent import prompts
-from garmrr.review import orchestrator as reviewer
+from garmrr.harness import prompts
+from garmrr.harness import orchestrator as reviewer
 from garmrr.eval import compare, grade, import_git, replay
 
 CASES = Path(__file__).resolve().parent.parent / "eval" / "cases"
@@ -197,7 +197,7 @@ class Runner(unittest.TestCase):
             return {"summary": "s", "comments": [], "coverage": "tools"}
 
         case = json.loads((CASES / "py-return-contract-caller.json").read_text())
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
             report = run("--case", case["id"], "--mode", "tools", "--cassette-mode", "live",
                          "--out", f"{folder}/r.json")
         refs = {k: f"{case['id']}/{k}" for k in ("base", "head")}
@@ -227,7 +227,7 @@ class Runner(unittest.TestCase):
                 {"path": files[0]["filename"], "line": 5, "side": "RIGHT", "body": "**High** · h"},
             ]}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
             report = run("--case", "py-config-default-flip", "--case", "py-ack-before-commit",
                          "--cassette-mode", "live", "--out", f"{folder}/r.json")
             saved = json.loads(Path(folder, "r.json").read_text())
@@ -249,7 +249,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with patch("garmrr.review.orchestrator.review", review):
+        with patch("garmrr.harness.orchestrator.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
 
@@ -257,7 +257,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.review.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
             first = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/a.json")
             with patch.object(prompts, "POLICY", prompts.POLICY + " "):
                 second = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/b.json")
@@ -285,11 +285,11 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("garmrr.agent.session.live", scripted):
+            with patch("garmrr.harness.session.live", scripted):
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("garmrr.agent.session.live", offline):
+            with patch("garmrr.harness.session.live", offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")

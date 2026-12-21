@@ -7,12 +7,16 @@
 | Path | Responsibility |
 | --- | --- |
 | `edge/` | Cloudflare Worker and local workerd launcher |
-| `src/garmrr/api/` | Signed webhook and private reviewer HTTP endpoints |
-| `src/garmrr/jobs/` | SQLite job leases, retries and worker pool |
-| `src/garmrr/github/` | App tokens, snapshots, feedback, incremental PRs and publishing |
-| `src/garmrr/review/` | Typed requests, investigation, verification, ranking and suppression |
-| `src/garmrr/agent/` | Symphony sessions, packaged prompts and trusted skills |
-| `src/garmrr/tools/` and `execution/` | Read-only repository tools and optional Docker, Sprites or E2B execution |
+| `src/garmrr/harness/` | Review and answer entry points, investigation, verification and Symphony sessions |
+| `src/garmrr/harness/prompts/` | Stage instructions and inline review guidance |
+| `src/garmrr/harness/skills/` | Trusted review skills loaded by focus |
+| `src/garmrr/harness/tools/` | Read-only repository tools and the optional verification shell addon |
+| `src/garmrr/service/` | Signed webhook, private core_server reviewer, run tracking and cancellation |
+| `src/garmrr/client/github/` | GitHub App tokens, snapshots, feedback and threads |
+| `src/garmrr/client/sandbox/` | Docker, Fly Sprites, E2B and expiry cleanup |
+| `src/garmrr/client/reviewer.py` | HTTP or in-process ASGI transport to the reviewer |
+| `src/garmrr/jobs/` | SQLite leases, retries, incremental reviews and publishing |
+| `src/garmrr/review/` | Shared payloads, diff validation and ranking |
 | `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
 | `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
 | `tests/` and `deploy/` | Regression checks and process supervision |

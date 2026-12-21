@@ -9,8 +9,8 @@ from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 
-from garmrr.agent.extensions import ReviewSkills, addons
-from garmrr.agent.runtime import execute
+from garmrr.harness.extensions import ReviewSkills, addons
+from garmrr.harness.runtime import execute
 from garmrr.observability.tracing import span
 from garmrr.settings import Settings, policy
 
@@ -27,7 +27,7 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None, ski
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig
 
-    from garmrr.execution.addon import VerificationTools
+    from garmrr.harness.tools.addon import VerificationTools
 
     extensions = addons(Settings.load().session_dir, skills)
     if isinstance(tools, VerificationTools):

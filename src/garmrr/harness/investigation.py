@@ -3,9 +3,9 @@
 import asyncio
 import json
 
-from garmrr.agent import session
-from garmrr.agent.prompts import INVESTIGATE, PLAN, VERIFY
-from garmrr.execution.sandbox import verification_tools
+from garmrr.harness import session
+from garmrr.harness.prompts import INVESTIGATE, PLAN, VERIFY
+from garmrr.harness.tools.verification import verification_tools
 from garmrr.review.findings import locations, publishable, summarize
 from garmrr.review.ranking import rank
 from garmrr.settings import Settings, policy

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager, nullcontext
 import httpx
 from fastapi import FastAPI, Request, Response
 
-from garmrr.api.client import reviewer_client
+from garmrr.client.reviewer import reviewer_client
 from garmrr.contract import COMMANDS, TRUSTED
 from garmrr.jobs.queue import enqueue, track_delivery
 from garmrr.jobs.worker import pool
@@ -61,7 +61,7 @@ async def lifespan(application):
     elif not os.getenv("WEBHOOK_SECRET"):
         raise RuntimeError("WEBHOOK_SECRET is required")
     if embedded():
-        from garmrr.api.service import app as reviewer
+        from garmrr.service.reviewer import app as reviewer
 
         application.state.reviewer = reviewer
         key = {"sprites": "SPRITES_TOKEN", "e2b": "E2B_API_KEY"}.get(Settings.load().backend)
@@ -72,7 +72,7 @@ async def lifespan(application):
         application.state.threads = threads
         cleanup = None
         if embedded() and Settings.load().backend == "sprites":
-            from garmrr.execution.expiry import watch
+            from garmrr.client.sandbox.expiry import watch
 
             cleanup = asyncio.create_task(watch())
         try:

@@ -9,7 +9,7 @@ from garmrr.settings import embedded, policy
 
 def reviewer_client():
     if embedded():
-        from garmrr.api.service import app
+        from garmrr.service.reviewer import app
 
         return httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://review.internal", trust_env=False

@@ -15,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-agent = ["symphony-server==0.0.3", "symphony-harness==0.0.18", "symphony-core==0.0.13"]
+harness = ["symphony-harness==0.0.18", "symphony-core==0.0.13"]
+agent = ["garmrr[harness]", "symphony-server==0.0.3"]
 worker = ["PyJWT[crypto]==2.13.0"]
 sandbox = ["e2b==2.68.0"]
 sprites = ["sprites-py==0.9.0"]
@@ -28,7 +29,7 @@ garmrr = "garmrr.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-garmrr = ["runs.yaml", "agent/prompts/*.md", "agent/skills/*/SKILL.md"]
+garmrr = ["runs.yaml", "harness/prompts/*.md", "harness/skills/*/SKILL.md"]
 
 [tool.ruff]
 line-length = 110

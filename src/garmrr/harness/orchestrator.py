@@ -3,17 +3,17 @@
 import json
 from pathlib import Path
 
-from garmrr.agent.prompts import ANSWER, POLICY
+from garmrr.harness.prompts import ANSWER, POLICY
 from garmrr.settings import policy
-from garmrr.agent.runtime import StageCancelled
-from garmrr.review import investigation
+from garmrr.harness.runtime import StageCancelled
+from garmrr.harness import investigation
 from garmrr.review.findings import UNSAFE, changes, locations, publishable, review_input, summarize  # noqa: F401
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 
 
 async def session(model, system, data, tools=(), limits=None, stage="ask"):
-    from garmrr.agent.session import complete
+    from garmrr.harness.session import complete
 
     return await complete(model, system, data, tools, limits, stage)
 
@@ -72,7 +72,7 @@ def repository(pr):
     if not isinstance(snapshot, dict):
         return None
     try:
-        from garmrr.tools.repository import RepoTools, resolve
+        from garmrr.harness.tools.repository import RepoTools, resolve
 
         head = resolve(snapshot.get("head"))
         base, history = (resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history"))

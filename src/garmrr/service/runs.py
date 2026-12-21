@@ -1,24 +1,14 @@
-"""Submit stage-specific harnesses to the HTTP service's Symphony run manager."""
+"""Bridge Symphony HTTP run controls to a harness stage."""
 
 import asyncio
 import uuid
-from contextvars import ContextVar
 
-from core_server import RunContext, RunManager
+from core_server import RunContext
 
-manager: ContextVar[RunManager | None] = ContextVar("review_manager", default=None)
-
-
-class StageCancelled(Exception):
-    """An operator stopped this stage. Do not start a fallback review."""
+from garmrr.harness import StageCancelled
 
 
-async def execute(stage, invoke):
-    runs = manager.get()
-    if runs is None:
-        # Offline CLI and evaluation calls have no server lifecycle.
-        return await invoke()
-
+async def managed_stage(runs, stage, invoke):
     session_id = uuid.uuid4().hex
     result = None
 

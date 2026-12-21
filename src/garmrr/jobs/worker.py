@@ -4,7 +4,7 @@ import os
 import threading
 from contextlib import contextmanager
 
-from garmrr.github import pipeline
+from garmrr.jobs import pipeline
 from garmrr.jobs.queue import LEASE, claim, finish, renew
 from garmrr.storage.database import connect
 

@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, patch
 import yaml
 from fastapi.testclient import TestClient
 
-from garmrr.api import webhook
+from garmrr.service import webhook
 from garmrr.eval import replay
-from garmrr.github.pipeline import review
+from garmrr.jobs.pipeline import review
 from tests.test_integration import investigator
 
 
@@ -22,7 +22,7 @@ def render_env():
 
 class Render(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.enterContext(patch("garmrr.execution.expiry.reap", new_callable=AsyncMock))
+        self.enterContext(patch("garmrr.client.sandbox.expiry.reap", new_callable=AsyncMock))
 
     def test_private_routes_and_readiness(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
@@ -44,7 +44,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             os.environ, {**render_env(), "EXECUTION_BACKEND": "e2b", "SNAPSHOT_ROOT": tmp, "AGENT_URL": "http://invalid.invalid"}
-        ), patch("garmrr.agent.session.live", scripted), patch(
+        ), patch("garmrr.harness.session.live", scripted), patch(
             "e2b.AsyncSandbox.create", new_callable=AsyncMock
         ) as create:
             box = create.return_value
@@ -95,7 +95,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
     async def test_sprite_cleanup_and_policy_before_upload(self):
         from unittest.mock import MagicMock
         from sprites import NetworkPolicy, PolicyRule
-        from garmrr.execution.sandbox import sprite_shell
+        from garmrr.client.sandbox.remote import sprite_shell
         from garmrr.settings import policy
 
         with patch.dict(os.environ, render_env()), patch("sprites.AsyncSpritesClient") as cls:
@@ -128,7 +128,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(client.destroy_sprite.await_count, 3)
 
     async def test_sweep_only_expired_review_sprites(self):
-        from garmrr.execution.expiry import sweep
+        from garmrr.client.sandbox.expiry import sweep
 
         old = "garmrr-1000000000-" + "a" * 20
         live = "garmrr-9999999999-" + "b" * 20
@@ -139,7 +139,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
         client.destroy_sprite.assert_awaited_once_with(old)
 
     async def test_embedded_controls_disabled(self):
-        from garmrr.api.service import authorize
+        from garmrr.service.reviewer import authorize
 
         with patch.dict(os.environ, GARMRR_IN_PROCESS="true", GARMRR_RUN_TOKEN="secret"):
             self.assertFalse(await authorize(SimpleNamespace(headers={"authorization": "Bearer secret"}), None))

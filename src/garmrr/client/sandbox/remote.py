@@ -1,26 +1,7 @@
-"""Optional isolated execution for the verification pass. Never execute locally."""
+"""Remote sandbox clients for E2B and Fly Sprites."""
 
 import asyncio
-import io
-import shlex
-import tarfile
-from contextlib import AsyncExitStack, asynccontextmanager
-
-from garmrr.settings import Settings, policy
-
-
-def archive(repository):
-    stream = io.BytesIO()
-    total = 0
-    with tarfile.open(fileobj=stream, mode="w:gz") as bundle:
-        for revision in ("base", "head"):
-            for name in repository.files(revision):
-                _, path = repository.locate(revision, name)
-                total += path.stat().st_size
-                if total > 100_000_000:
-                    raise ValueError("sandbox upload budget exceeded")
-                bundle.add(path, arcname=revision + "/" + name, recursive=False)
-    return stream.getvalue()
+from contextlib import asynccontextmanager
 
 
 SETUP = "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review"
@@ -101,38 +82,3 @@ async def sprite_shell(data, budget):
             if timer is None or timer.cancelled() or timer.exception() is not None:
                 await asyncio.shield(client.destroy_sprite(name))
             print("deleted sprite", name, "elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
-
-
-@asynccontextmanager
-async def verification_tools(repository):
-    tools = repository.tools()
-    backend = Settings.load().backend
-    if backend == "snapshot":
-        yield tools
-        return
-    from garmrr.execution.addon import VerificationTools
-    from garmrr.execution.docker import workspace
-
-    factory = {"docker": workspace, "sprites": sprite_shell, "e2b": e2b_shell}[backend]
-    lock = asyncio.Lock()
-    budget = policy().sandbox
-    remaining = budget.commands
-    run = None
-    async with AsyncExitStack() as stack:
-        async def bash(command: str):
-            """Test in the isolated head tree. Compare ../base. Confirm findings with read_file."""
-            nonlocal remaining, run
-            async with lock:
-                if remaining == 0 or not command or len(command) > 4000:
-                    return "Command budget exceeded"
-                if remaining is not None:
-                    remaining -= 1
-                if run is None:
-                    data = await asyncio.to_thread(archive, repository)
-                    run = await stack.enter_async_context(factory(data, budget))
-                if backend == "docker":
-                    return await run(command)
-                cmd = f"timeout {budget.command_seconds}s bash -c " + shlex.quote(command)
-                return await run(f"({cmd}; echo exit=$?) 2>&1 | head -c 8000")
-
-        yield VerificationTools(tools, bash)

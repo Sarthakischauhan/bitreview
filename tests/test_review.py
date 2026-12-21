@@ -11,9 +11,10 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.api import service
-from garmrr.github import pipeline, threads
-from garmrr.api import webhook
+from garmrr.service import reviewer as service
+from garmrr.client.github import threads
+from garmrr.jobs import pipeline
+from garmrr.service import webhook
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return"}
@@ -29,7 +30,7 @@ pr = {
 class Tests(unittest.TestCase):
     def test_agent(self):
         with patch(
-            "garmrr.review.orchestrator.ask",
+            "garmrr.harness.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": [finding, finding, dict(finding, line=4)]},
@@ -44,7 +45,7 @@ class Tests(unittest.TestCase):
     def test_distinct_findings_on_same_line(self):
         second = dict(finding, body="Caller loses its pending update")
         with patch(
-            "garmrr.review.orchestrator.ask",
+            "garmrr.harness.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding, second]},
                 {"findings": [finding, second, finding]},
@@ -57,7 +58,7 @@ class Tests(unittest.TestCase):
 
     def test_refuted(self):
         with patch(
-            "garmrr.review.orchestrator.ask",
+            "garmrr.harness.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding]},
                 {"findings": []},
@@ -73,7 +74,7 @@ class Tests(unittest.TestCase):
     def suggest(self, *found):
         diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
         with patch(
-            "garmrr.review.orchestrator.ask",
+            "garmrr.harness.orchestrator.ask",
             side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
         ):
             return (
@@ -113,7 +114,7 @@ class Tests(unittest.TestCase):
                              [dict(finding, line=6, side="RIGHT")])
 
     def test_verifier_omitting_start_keeps_original_block(self):
-        with patch("garmrr.review.orchestrator.ask", side_effect=[
+        with patch("garmrr.harness.orchestrator.ask", side_effect=[
             {"summary": "Change", "findings": [dict(finding, start_line=4)]},
             {"findings": [finding]},
         ]):
@@ -125,7 +126,7 @@ class Tests(unittest.TestCase):
         high = dict(finding, line=4, severity="high")
         changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
         with patch(
-            "garmrr.review.orchestrator.ask",
+            "garmrr.harness.orchestrator.ask",
             side_effect=[
                 {"summary": "Change", "findings": [finding, high]},
                 {"findings": [finding, high]},
@@ -198,7 +199,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.github.pipeline.review",
+                "garmrr.jobs.pipeline.review",
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
@@ -246,7 +247,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.github.pipeline.review",
+                "garmrr.jobs.pipeline.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -317,9 +318,9 @@ class Tests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("garmrr.github.app.app_token", return_value="jwt"),
-            patch("garmrr.github.pipeline.process") as process,
-            patch("garmrr.github.threads.answer") as answer,
+            patch("garmrr.client.github.app.app_token", return_value="jwt"),
+            patch("garmrr.jobs.pipeline.process") as process,
+            patch("garmrr.client.github.threads.answer") as answer,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
             asyncio.run(pipeline.handle(None, job, httpx.MockTransport(respond)))
@@ -366,7 +367,7 @@ class ChatTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("garmrr.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
+            patch("garmrr.client.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
                 asyncio.run(threads.answer(api, db, "/r/pulls/1", pr, publish, comments))
@@ -415,7 +416,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
 
     def test_agent_answer(self):
-        with patch("garmrr.review.orchestrator.run", return_value="  It was wrong.  ") as run:
+        with patch("garmrr.harness.orchestrator.run", return_value="  It was wrong.  ") as run:
             result = TestClient(service.app).post(
                 "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
             )
@@ -587,7 +588,7 @@ class PolicyTests(unittest.TestCase):
             )
 
     def test_anchor(self):
-        from garmrr.review.orchestrator import changes
+        from garmrr.harness.orchestrator import changes
 
         _, anchors = changes(
             [
@@ -609,7 +610,7 @@ class WebhookTests(unittest.TestCase):
         headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
         with (
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("garmrr.api.webhook.enqueue") as enqueue,
+            patch("garmrr.service.webhook.enqueue") as enqueue,
         ):
             response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]

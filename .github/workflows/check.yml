@@ -25,9 +25,9 @@ jobs:
       - run: ./local.sh
       - run: uv build
       - run: docker build --target worker -t garmrr-worker .
-      - run: docker run --rm garmrr-worker python -c 'import garmrr.api.webhook'
+      - run: docker run --rm garmrr-worker python -c 'import garmrr.service.webhook'
       - run: docker build --target agent -t garmrr-agent .
-      - run: docker run --rm garmrr-agent python -c 'import garmrr.api.service'
+      - run: docker run --rm garmrr-agent python -c 'import garmrr.service.reviewer'
       - name: Smoke test the hosted image
         run: |
           docker build --target all -t garmrr-hosted .

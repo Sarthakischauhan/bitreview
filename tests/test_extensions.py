@@ -7,10 +7,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from core_harness import Checkpoint
-from garmrr.agent.extensions import ReviewSkills, addons, catalog
-from garmrr.execution.sandbox import verification_tools
+from garmrr.harness.extensions import ReviewSkills, addons, catalog
+from garmrr.harness.tools.verification import verification_tools
 from garmrr.observability.tracing import span
-from garmrr.tools.repository import RepoTools, snapshot_from_files
+from garmrr.harness.tools.repository import RepoTools, snapshot_from_files
 
 
 class Extensions(unittest.IsolatedAsyncioTestCase):

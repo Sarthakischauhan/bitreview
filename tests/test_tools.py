@@ -11,9 +11,10 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.github import pipeline, snapshot
-from garmrr.tools import repository
-from garmrr.tools.repository import RepoTools, resolve, snapshot_from_files
+from garmrr.client.github import snapshot
+from garmrr.jobs import pipeline
+from garmrr.harness.tools import repository
+from garmrr.harness.tools.repository import RepoTools, resolve, snapshot_from_files
 
 BASE = {
     "pricing.py": "def discount(total):\n    if total > 100:\n        return total * 0.1\n    return 0.0\n",
@@ -85,7 +86,7 @@ class ToolTests(unittest.TestCase):
 
     def test_search_code(self):
         for rg in ("/usr/bin/rg", None):
-            with self.subTest(rg=rg), patch("garmrr.tools.repository.shutil.which", return_value=rg):
+            with self.subTest(rg=rg), patch("garmrr.harness.tools.repository.shutil.which", return_value=rg):
                 t = self.tools()
                 text = t.search_code("discount(")
                 self.assertIn("checkout.py@head:6: ", text)
@@ -177,7 +178,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("no recorded commits", self.tools(history=path).git_history("checkout.py"))
 
     def test_resolve(self):
-        with patch("garmrr.tools.repository.SNAPSHOT_ROOT", str(self.root)):
+        with patch("garmrr.harness.tools.repository.SNAPSHOT_ROOT", str(self.root)):
             self.assertEqual(resolve("o__r/head"), self.head)
             os.symlink(self.head, self.root / "o__r/evil")
             (self.root / "o__r/head.history.json").write_text("[]")
@@ -268,7 +269,7 @@ class SnapshotTests(unittest.TestCase):
         calls = len(self.seen)
         self.assertEqual(self.prepare(), result)
         self.assertEqual(len(self.seen), calls)
-        with patch("garmrr.tools.repository.SNAPSHOT_ROOT", str(self.root)):
+        with patch("garmrr.harness.tools.repository.SNAPSHOT_ROOT", str(self.root)):
             tools = RepoTools(resolve(result["head"]), resolve(result["base"]),
                               history=resolve(result["history"]))
             self.assertIn("src/app.py@base:1: print(1)", tools.read_base_version("src/app.py"))
@@ -279,7 +280,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(self.prepare(base="0" * 40))
         with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
             self.assertIsNone(snapshot.prepare(api, "/repos/o/r", "../r", "a" * 40, "b" * 40, [], [], self.root))
-        with patch("garmrr.github.snapshot.MAX_FILES", 0):
+        with patch("garmrr.client.github.snapshot.MAX_FILES", 0):
             self.assertIsNone(self.prepare(head="d" * 40))
         self.assertEqual(list((self.root / "o__r").glob(".tmp-*")), [])
 
@@ -324,8 +325,8 @@ class WorkerTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=flag),
-            patch("garmrr.github.pipeline.prepare", return_value=snap) as prepare,
-            patch("garmrr.github.pipeline.review", return_value={"summary": "S", "comments": []}) as review,
+            patch("garmrr.jobs.pipeline.prepare", return_value=snap) as prepare,
+            patch("garmrr.jobs.pipeline.review", return_value={"summary": "S", "comments": []}) as review,
         ):
             asyncio.run(pipeline.process(api, db, "/repos/o/r/pulls/1", pr, True))
         return prepare, review.call_args.args[0]
@@ -359,11 +360,11 @@ class WorkerTests(unittest.TestCase):
 
         pr = {"title": "t", "rules": [], "guidance": {}, "min_severity": "medium", "base_context": {},
               "snapshot": {"head": "o__r/abc"}, "exclude": ["gen/*"]}
-        with patch("garmrr.github.pipeline.httpx.AsyncClient", Client):
+        with patch("garmrr.jobs.pipeline.httpx.AsyncClient", Client):
             asyncio.run(pipeline.review(pr, []))
         self.assertEqual((captured["snapshot"], captured["exclude"]), ({"head": "o__r/abc"}, ["gen/*"]))
         del pr["snapshot"], pr["exclude"]
-        with patch("garmrr.github.pipeline.httpx.AsyncClient", Client):
+        with patch("garmrr.jobs.pipeline.httpx.AsyncClient", Client):
             asyncio.run(pipeline.review(pr, []))
         self.assertEqual((captured["snapshot"], captured["exclude"]), (None, []))
 

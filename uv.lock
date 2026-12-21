@@ -467,6 +467,10 @@ agent = [
     { name = "symphony-harness" },
     { name = "symphony-server" },
 ]
+harness = [
+    { name = "symphony-core" },
+    { name = "symphony-harness" },
+]
 sandbox = [
     { name = "e2b" },
 ]
@@ -485,6 +489,7 @@ worker = [
 requires-dist = [
     { name = "e2b", marker = "extra == 'sandbox'", specifier = "==2.68.0" },
     { name = "fastapi", specifier = "==0.141.1" },
+    { name = "garmrr", extras = ["harness"], marker = "extra == 'agent'" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'tracing'", specifier = ">=1.35,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'tracing'", specifier = ">=1.35,<2" },
@@ -493,12 +498,12 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.1" },
     { name = "pyyaml", specifier = ">=6.0.2,<7" },
     { name = "sprites-py", marker = "extra == 'sprites'", specifier = "==0.9.0" },
-    { name = "symphony-core", marker = "extra == 'agent'", specifier = "==0.0.13" },
-    { name = "symphony-harness", marker = "extra == 'agent'", specifier = "==0.0.18" },
+    { name = "symphony-core", marker = "extra == 'harness'", specifier = "==0.0.13" },
+    { name = "symphony-harness", marker = "extra == 'harness'", specifier = "==0.0.18" },
     { name = "symphony-server", marker = "extra == 'agent'", specifier = "==0.0.3" },
     { name = "uvicorn", specifier = "==0.52.1" },
 ]
-provides-extras = ["agent", "worker", "sandbox", "sprites", "tracing"]
+provides-extras = ["harness", "agent", "worker", "sandbox", "sprites", "tracing"]
 
 [[package]]
 name = "googleapis-common-protos"

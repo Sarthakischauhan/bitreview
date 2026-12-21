@@ -1,15 +1,15 @@
 import hmac
 import os
+from functools import partial
 
 from core_ai.registry import ModelRegistry
 from core_server import RunManager, ServerConfig, create_app
 from fastapi import Depends, HTTPException
 
-from garmrr.agent.runtime import StageCancelled, manager
-from garmrr.agent.session import trace
+from garmrr.harness import StageCancelled, answer, review, stage_runner, trace
 from garmrr.observability.tracing import span
 from garmrr.review.models import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
-from garmrr.review.orchestrator import answer, review
+from garmrr.service.runs import managed_stage
 from garmrr.settings import Settings, embedded, policy
 
 
@@ -40,11 +40,11 @@ app = create_app(config, run_manager=runs)
 async def managed():
     # A queue thread creates a new event loop per job. Never share asyncio locks across loops.
     local = RunManager(**policy().server.model_dump()) if embedded() else runs
-    token = manager.set(local)
+    token = stage_runner.set(partial(managed_stage, local))
     try:
         yield
     finally:
-        manager.reset(token)
+        stage_runner.reset(token)
         if local is not runs:
             await local.shutdown()
 

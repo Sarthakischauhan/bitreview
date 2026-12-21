@@ -6,7 +6,7 @@ from collections import deque
 
 import httpx
 
-from garmrr.api.client import reviewer_client
+from garmrr.client.reviewer import reviewer_client
 
 from garmrr.config import (
     GUIDANCE,
@@ -17,10 +17,10 @@ from garmrr.config import (
     select,
     settings,
 )
-from garmrr.github import threads
-from garmrr.github.app import allowed, installation_client, pages
-from garmrr.github.feedback import learn
-from garmrr.github.snapshot import prepare
+from garmrr.client.github import threads
+from garmrr.client.github.app import allowed, installation_client, pages
+from garmrr.client.github.feedback import learn
+from garmrr.client.github.snapshot import prepare
 from garmrr.review.findings import review_input
 from garmrr.review.models import ReviewResult
 from garmrr.settings import policy

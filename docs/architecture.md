@@ -1,5 +1,12 @@
 # Operating Garmrr
 
+## Python packages
+
+Install `garmrr[harness]` for direct use from Python. Import `review` and `answer` from `garmrr.harness`. The private HTTP service uses the existing `agent` extra and supplies a request-scoped runner for Symphony stage tracking and cancellation. The CLI and evaluations call the same harness without starting a server.
+
+The job pipeline uses `client.github` to prepare snapshots and publish comments. It calls the reviewer through `client.reviewer`. The harness can read prepared snapshots and request a shell from `client.sandbox`. GitHub authentication stays outside the harness.
+
+
 The [package map](../README.md#folder-structure) describes each directory. Garmrr installs Symphony as a dependency. All GitHub integration and review policy live in this repository.
 
 ## Event lifecycle

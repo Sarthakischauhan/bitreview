@@ -1,7 +1,7 @@
 import os
 import re
 
-from garmrr.api.client import reviewer_client
+from garmrr.client.reviewer import reviewer_client
 
 from garmrr.contract import DISMISS, TRUSTED
 

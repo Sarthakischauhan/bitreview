@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.api.service import app
+from garmrr.service.reviewer import app
 
 AUTH = {"Authorization": "Bearer test-secret"}
 PR = {"title": "Check change", "files": [{"filename": "x.py", "patch": "@@ -0,0 +1 @@\n+x"}]}

@@ -2,7 +2,7 @@ from importlib.resources import files
 
 
 def load(name):
-    return files("garmrr.agent").joinpath("prompts", name + ".md").read_text(encoding="utf-8").strip()
+    return files(__package__).joinpath(name + ".md").read_text(encoding="utf-8").strip()
 
 
 INLINE = load("inline")
