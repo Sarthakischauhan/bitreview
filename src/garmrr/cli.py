@@ -20,9 +20,12 @@ from garmrr.storage.database import connect
 def doctor():
     cfg = Settings.load()
     provider = cfg.model.partition(":")[0].upper()
-    required = ["APP_ID", "BOT_LOGIN", "WEBHOOK_SECRET", f"{provider}_API_KEY"]
+    secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
+    required = ["APP_ID", "BOT_LOGIN", secret, f"{provider}_API_KEY"]
     if cfg.backend == "e2b":
         required.append("E2B_API_KEY")
+    if cfg.backend == "sprites":
+        required.append("SPRITES_TOKEN")
     missing = [name for name in required if not os.getenv(name)]
     if not os.getenv("APP_PRIVATE_KEY") and not Path(os.getenv("APP_PRIVATE_KEY_PATH", "app.pem")).is_file():
         missing.append("app.pem")
@@ -30,6 +33,7 @@ def doctor():
         ("core_harness", True),
         ("jwt", True),
         ("e2b", cfg.backend == "e2b"),
+        ("sprites", cfg.backend == "sprites"),
         ("opentelemetry", os.getenv("LANGFUSE_PUBLIC_KEY")),
     ):
         if enabled and not find_spec(module):

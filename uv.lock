@@ -296,6 +296,15 @@ wheels = [
 ]
 
 [[package]]
+name = "client-signals"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/c2/39d3a5aee89961a77a1af668ac89b2e91feebfcdf4d140858f1a6803ee1a/client_signals-0.5.0.tar.gz", hash = "sha256:d8a41242162d858959780757f5c22ecb77d668156bfe7ec0e0716d995e81e6db", size = 3863, upload-time = "2026-10-26T09:50:39.465Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/17/45/ea24e401723aa592701734bfdf005a6c0cb3b58b77e5d7ed7003b611a7f6/client_signals-0.5.0-py3-none-any.whl", hash = "sha256:bd04dcf9aaeb44af11cc83cef79e80353abc88c9fa2af81d7d07291ec9605e29", size = 4348, upload-time = "2026-10-26T09:50:38.159Z" },
+]
+
+[[package]]
 name = "connectrpc"
 version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
@@ -461,6 +470,9 @@ agent = [
 sandbox = [
     { name = "e2b" },
 ]
+sprites = [
+    { name = "sprites-py" },
+]
 tracing = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -480,12 +492,13 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'worker'", specifier = "==2.13.0" },
     { name = "python-dotenv", specifier = ">=1.1" },
     { name = "pyyaml", specifier = ">=6.0.2,<7" },
+    { name = "sprites-py", marker = "extra == 'sprites'", specifier = "==0.9.0" },
     { name = "symphony-core", marker = "extra == 'agent'", specifier = "==0.0.13" },
     { name = "symphony-harness", marker = "extra == 'agent'", specifier = "==0.0.18" },
     { name = "symphony-server", marker = "extra == 'agent'", specifier = "==0.0.3" },
     { name = "uvicorn", specifier = "==0.52.1" },
 ]
-provides-extras = ["agent", "worker", "sandbox", "tracing"]
+provides-extras = ["agent", "worker", "sandbox", "sprites", "tracing"]
 
 [[package]]
 name = "googleapis-common-protos"
@@ -1105,6 +1118,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
+]
+
+[[package]]
+name = "sprites-py"
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "client-signals" },
+    { name = "httpx" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/09/27/eb9b64ad644144d4c61ff824c332b53035da6564d8a5b842d4f0758a29a5/sprites_py-0.9.0.tar.gz", hash = "sha256:73e712d5bf5e167bf4d4554c7edaa486bbdb0542d87aa1c8d2ddf9d3c6114262", size = 90151, upload-time = "2026-12-12T21:27:39.586Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f8/30/569668512fcb79eb6860c7e7d55fc1bf9bd952f9df7938c59561e1212d66/sprites_py-0.9.0-py3-none-any.whl", hash = "sha256:7c55e17d897525e768455278a6cb1e633243e27ed8f56b6ff5fdcc3ca5fd079c", size = 74483, upload-time = "2026-12-12T21:27:38.161Z" },
 ]
 
 [[package]]

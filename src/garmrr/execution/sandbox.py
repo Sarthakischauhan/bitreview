@@ -4,7 +4,7 @@ import asyncio
 import io
 import shlex
 import tarfile
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from garmrr.settings import Settings, policy
 
@@ -23,49 +23,97 @@ def archive(repository):
     return stream.getvalue()
 
 
+SETUP = "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review"
+
+
+@asynccontextmanager
+async def e2b_shell(data, budget):
+    from e2b import AsyncSandbox
+
+    box = await AsyncSandbox.create(
+        timeout=budget.lifetime_seconds, secure=True,
+        allow_internet_access=False, network={"allow_public_traffic": False},
+    )
+    try:
+        await box.files.write("/tmp/revisions.tar.gz", data)
+        await box.commands.run(SETUP, timeout=15)
+
+        async def run(cmd):
+            result = await box.commands.run(cmd, cwd="/tmp/review/head", timeout=budget.command_seconds + 4)
+            return result.stdout[:8000]
+
+        yield run
+    finally:
+        await asyncio.shield(box.kill())
+
+
+@asynccontextmanager
+async def sprite_shell(data, budget):
+    import os
+    import time
+    import uuid
+    from sprites import AsyncSpritesClient, NetworkPolicy, PolicyRule
+
+    name = "garmrr-" + uuid.uuid4().hex[:20]
+    async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:
+        print("creating sprite", name, flush=True)
+        started = time.monotonic()
+        try:
+            box = await client.create_sprite(name)
+            # Empty rules allow internet. Require a non-resolving allowlist before sending any source.
+            rules = NetworkPolicy(rules=[PolicyRule(domain="garmrr.invalid", action="allow")])
+            await box.update_network_policy(rules)
+            current = await box.get_network_policy()
+            if current.rules != rules.rules:
+                raise RuntimeError("Sprite network policy was not confirmed")
+            fs = box.filesystem("/")
+            # Sprites 2 file API writes are limited to 16 MiB per request.
+            for i in range(0, len(data), 8_388_608):
+                part = fs / f"/tmp/garmrr-part-{i:010d}"
+                await part.write_bytes(data[i:i + 8_388_608])
+            setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + SETUP
+            await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
+
+            async def run(cmd):
+                result = await box.run(
+                    "bash", "-c", cmd, capture_output=True, cwd="/tmp/review/head",
+                    timeout=budget.command_seconds + 4, check=True,
+                )
+                return (result.stdout or b"")[:8000].decode("utf-8", "replace")
+
+            yield run
+        finally:
+            await asyncio.shield(client.destroy_sprite(name))
+            print("deleted sprite", name, "elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
+
+
 @asynccontextmanager
 async def verification_tools(repository):
     tools = repository.tools()
-    if Settings.load().backend == "snapshot":
+    backend = Settings.load().backend
+    if backend == "snapshot":
         yield tools
         return
     from core_harness import Tool
-    from e2b import AsyncSandbox
 
-    sandbox = None
+    factory = {"sprites": sprite_shell, "e2b": e2b_shell}[backend]
     lock = asyncio.Lock()
     budget = policy().sandbox
     remaining = budget.commands
+    run = None
+    async with AsyncExitStack() as stack:
+        async def bash(command: str):
+            """Test in the isolated head tree. Compare ../base. Confirm findings with read_file."""
+            nonlocal remaining, run
+            async with lock:
+                if remaining == 0 or not command or len(command) > 4000:
+                    return "Command budget exceeded"
+                if remaining is not None:
+                    remaining -= 1
+                if run is None:
+                    data = await asyncio.to_thread(archive, repository)
+                    run = await stack.enter_async_context(factory(data, budget))
+                cmd = f"timeout {budget.command_seconds}s bash -c " + shlex.quote(command)
+                return await run(f"({cmd}; echo exit=$?) 2>&1 | head -c 8000")
 
-    async def bash(command: str):
-        """Test a hypothesis in a temporary Linux sandbox. Run from head, compare ../base. No network. Confirm code with read_file."""
-        nonlocal sandbox, remaining
-        async with lock:
-            if remaining == 0 or not command or len(command) > 4000:
-                return "Command budget exceeded"
-            if remaining is not None:
-                remaining -= 1
-            if sandbox is None:
-                data = await asyncio.to_thread(archive, repository)
-                sandbox = await AsyncSandbox.create(
-                    timeout=budget.lifetime_seconds,
-                    secure=True,
-                    allow_internet_access=False,
-                    network={"allow_public_traffic": False},
-                )
-                await sandbox.files.write("/tmp/revisions.tar.gz", data)
-                await sandbox.commands.run(
-                    "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review",
-                    timeout=15,
-                )
-            cmd = f"timeout {budget.command_seconds}s bash -c " + shlex.quote(command)
-            result = await sandbox.commands.run(
-                f"({cmd}; echo exit=$?) 2>&1 | head -c 8000", cwd="/tmp/review/head", timeout=budget.command_seconds + 4
-            )
-            return result.stdout[:8000]
-
-    try:
         yield [*tools, Tool(bash)]
-    finally:
-        if sandbox is not None:
-            await asyncio.shield(sandbox.kill())
