@@ -12,7 +12,8 @@ from garmrr.models.diff import review_input
 from garmrr.settings import policy
 
 
-async def review(model, pr, files, sandbox=None):
+async def review(model, pr, files, sandbox=None, seconds=None):
+    """seconds is the time left for this pull request. Findings made before it runs out are kept."""
     data, anchors = review_input(pr, files)
     budget = policy()
     if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
@@ -20,6 +21,8 @@ async def review(model, pr, files, sandbox=None):
     limits = budget.limits("review")
     # The call budget covers exploration only, so a confirmed bug can always be reported.
     calls = limits.pop("max_tool_calls")
+    if seconds is not None:
+        limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
     async with open_codebase(pr, data["patches"], calls, sandbox) as codebase:
         prover = Prover(codebase.shell) if codebase.shell else None
         reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
@@ -39,5 +42,7 @@ async def review(model, pr, files, sandbox=None):
         coverage["warning"] = warning
     session = dict(model=record["model"], session=record.get("session_id"), elapsed=record.get("elapsed"),
                    usage=record.get("usage", {}))
-    return dict(summary=summarize(record["output_text"]), comments=rank(outcome["comments"]),
+    stopped = record.get("stopped")
+    summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
+    return dict(summary=summarize(summary), stopped=stopped, comments=rank(outcome["comments"]),
                 rejected=outcome["rejected"], coverage=coverage, session=session)

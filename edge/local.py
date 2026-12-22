@@ -32,6 +32,7 @@ def github(request):
                 "title": "Simplify average",
                 "state": "open",
                 "draft": False,
+                "author_association": "OWNER",
                 "head": {"sha": SHA},
                 "base": {"sha": "b" * 40},
                 "changed_files": 1,

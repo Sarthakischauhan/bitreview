@@ -21,6 +21,7 @@ worker:
   patch_chars: 42000  # Batch target. Larger individual patches get their own batch.
   batches: null
   context_files: 5
+  review_seconds: 1800  # Whole pull request. Then post what was found so far. null disables it.
 sandbox:
   commands: null
   lifetime_seconds: 120

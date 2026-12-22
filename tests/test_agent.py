@@ -109,7 +109,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         from core_ai import ModelRegistry
         from core_ai.types import StreamEvent
 
-        seen = []
+        seen, hang = [], None
         script = [
             ("read_file", dict(path="cart.py")),
             ("prove", TEST),
@@ -120,6 +120,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         class Provider:
             async def stream(self, model, messages, tools=None, **options):
                 step = len(seen)
+                if step == hang:
+                    await asyncio.sleep(30)
                 seen.append(json.dumps([m.model_dump(mode="json") for m in messages]))
                 if step < len(script):
                     name, args = script[step]
@@ -148,7 +150,17 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("proof id p1", seen[2])
         self.assertIn("refused: cart.py:9 is not a changed line", seen[3])
         self.assertEqual([c["line"] for c in result["comments"]], [2])
+        self.assertIsNone(result["stopped"])
         self.assertEqual((result["summary"], result["coverage"]["tool_calls"]), ("Simplifies total.", 4))
+        # The model hangs after its report was accepted. The finding survives the time limit.
+        seen.clear()
+        hang = 4
+        with patch("core_ai.build_default_registry", return_value=registry), \
+                patch("garmrr.agent.codebase.lazy_shell", opened):
+            result = await review("fake:x", payload, FILES, seconds=4)
+        self.assertEqual([c["line"] for c in result["comments"]], [2])
+        self.assertEqual((result["stopped"], result["summary"]),
+                         ("max_runtime_seconds", "Stopped at max_runtime_seconds before finishing."))
 
     async def test_moved_findings_are_not_repeated(self):
         prior = [dict(path="cart.py", line=80, body="**An empty cart crashes the report**\n\nOlder wording")]

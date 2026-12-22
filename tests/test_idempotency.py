@@ -12,7 +12,7 @@ import httpx
 
 from garmrr.adapters.github import auth
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
+from garmrr.services import batch_review, pull_request
 
 BOT, OWNER = {"login": "app[bot]"}, {"login": "dev"}
 PULL = "/repos/o/r/pulls/1"
@@ -53,7 +53,7 @@ class GitHub:
         return httpx.Response(200, json=[]) if path.endswith("/reactions") else httpx.Response(404)
 
     def pr(self):
-        return dict(title="t", draft=False, state="open", head={"sha": self.head}, base={"sha": "c" * 40})
+        return dict(title="t", draft=False, author_association="OWNER", state="open", head={"sha": self.head}, base={"sha": "c" * 40})
 
 
 class RestartTests(unittest.TestCase):
@@ -62,14 +62,14 @@ class RestartTests(unittest.TestCase):
 
     def event(self, **env):
         """Handle one webhook on a host with an empty database."""
-        async def review(pr, files, sandbox=None):
+        async def review(pr, files, sandbox=None, seconds=None):
             self.reviewed.append([f["filename"] for f in files])
             return {"summary": "Change", "comments": [
                 dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")]}
 
         db = sqlite3.connect(":memory:")
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(self.github)) as api, \
-                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(pull_request, "review", review):
+                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(batch_review, "review", review):
             asyncio.run(pull_request.process(api, Reviews(db), PULL, self.github.pr(), True))
         db.close()
 

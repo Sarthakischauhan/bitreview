@@ -14,10 +14,11 @@ from fastapi.testclient import TestClient
 from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
+from garmrr.services import batch_review, pull_request
 from garmrr.api.events import route
 from garmrr.app import create_app
 from garmrr.repositories.jobs import enqueue
+from garmrr.settings import policy
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
@@ -25,6 +26,7 @@ pr = {
     "base": {"sha": "base"},
     "title": "test",
     "draft": False,
+    "author_association": "OWNER",
     "state": "open",
     "head": {"sha": "abc"},
 }
@@ -47,7 +49,7 @@ class Tests(unittest.TestCase):
         changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
                    for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
         with patch("garmrr.services.batching.policy", return_value=budget), patch.object(
-            pull_request, "policy", return_value=budget
+            batch_review, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
             post, = self.simulate("abc", True)
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
@@ -93,7 +95,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.pull_request.review",
+                "garmrr.services.batch_review.review",
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
@@ -141,7 +143,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.pull_request.review",
+                "garmrr.services.batch_review.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -166,6 +168,33 @@ class Tests(unittest.TestCase):
         said.append(dict(id=2, body="/garmrr", author_association="MEMBER"))
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_outsiders_need_a_collaborator(self):
+        db = self.state()
+        with patch.dict(pr, author_association="CONTRIBUTOR"):
+            self.assertEqual(self.bot(db), [])
+            said = [dict(id=1, body="/garmrr", author_association="NONE")]
+            self.assertEqual(self.bot(db, issue=said), [])
+            self.assertEqual(self.review.call_count, 0)
+            said.append(dict(id=2, body="/garmrr", author_association="OWNER"))
+            self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
+            self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_time_limit_posts_what_was_found(self):
+        limited = policy().model_copy(deep=True)
+        limited.worker.patch_chars, limited.worker.review_seconds = 1, 60
+        two = files + [dict(files[0], filename="b.py")]
+        with patch("garmrr.services.batch_review.policy", return_value=limited), \
+                patch("garmrr.services.batching.policy", return_value=limited), \
+                patch("garmrr.services.pull_request.time") as start, \
+                patch("garmrr.services.batch_review.time") as now:
+            start.monotonic.return_value, now.monotonic.side_effect = 0, [10, 70]
+            (_, body), = self.bot(self.state(), changed=two)
+        self.assertEqual(self.review.call_count, 1)
+        self.assertEqual(self.review.call_args.args[3], 50)
+        self.assertEqual(len(body["comments"]), 1)
+        self.assertIn("1 skipped", body["body"])
+        self.assertIn("time limit reached", body["body"])
 
     def test_incremental(self):
         two = files + [dict(files[0], filename="b.py")]

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from garmrr.app import create_app
 from evals import replay
-from garmrr.services.pull_request import review
+from garmrr.services.batch_review import review
 from tests.test_integration import investigator
 
 

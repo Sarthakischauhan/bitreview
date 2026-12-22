@@ -16,7 +16,7 @@ from garmrr.services.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
-pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "state": "open", "head": {"sha": "abc"}}
+pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "author_association": "OWNER", "state": "open", "head": {"sha": "abc"}}
 comments = [
     dict(id=10, user=BOT, path="a.py", body="**High** · Null deref\n\n```suggestion\nx = 1\n```"),
     dict(id=11, user=BOT, path="a.py", body="**Medium** · Leaks handle"),
@@ -82,7 +82,7 @@ class LearningTests(unittest.TestCase):
     def test_dry_run_prints_what_it_would_post(self):
         finding = dict(path="a.py", line=1, side="RIGHT", severity="high", proven=False, body="Null deref")
 
-        async def agent_review(model, pr, files, sandbox=None):
+        async def agent_review(model, pr, files, sandbox=None, seconds=None):
             return {"summary": "Change", "comments": [finding]}
 
         posts, out = [], io.StringIO()
@@ -95,7 +95,7 @@ class LearningTests(unittest.TestCase):
     def run_process(self, broken=False):
         posts, sent = [], []
 
-        async def agent_review(model, pr, files, sandbox=None):
+        async def agent_review(model, pr, files, sandbox=None, seconds=None):
             sent.append(pr)
             return {"summary": "Change", "comments": []}
 

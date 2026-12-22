@@ -13,7 +13,7 @@ import httpx
 
 from garmrr.adapters.github import snapshot
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
+from garmrr.services import batch_review, pull_request
 from garmrr.agent.tools.files import RepoTools, resolve, snapshot_from_files
 
 BASE = {
@@ -300,7 +300,7 @@ class WorkerTests(unittest.TestCase):
     def run_worker(self, flag):
         files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
         config = {"exclude": ["gen/*"]}
-        pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "state": "open", "head": {"sha": "abc"}}
+        pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "author_association": "OWNER", "state": "open", "head": {"sha": "abc"}}
 
         def handle(req):
             path = req.url.path
@@ -326,7 +326,7 @@ class WorkerTests(unittest.TestCase):
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=flag),
             patch("garmrr.services.pull_request.prepare", return_value=snap) as prepare,
-            patch("garmrr.services.pull_request.review", return_value={"summary": "S", "comments": []}) as review,
+            patch("garmrr.services.batch_review.review", return_value={"summary": "S", "comments": []}) as review,
         ):
             asyncio.run(pull_request.process(api, Reviews(db), "/repos/o/r/pulls/1", pr, True))
         return prepare, review.call_args.args[0]
@@ -344,9 +344,9 @@ class WorkerTests(unittest.TestCase):
     def test_review_is_traced_and_passes_the_sandbox(self):
         sandbox, pr = object(), {"title": "t", "review_id": "r1"}
         with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
-                patch("garmrr.services.pull_request.span") as span:
-            asyncio.run(pull_request.review(pr, [], sandbox))
-        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox))
+                patch("garmrr.services.batch_review.span") as span:
+            asyncio.run(batch_review.review(pr, [], sandbox, None))
+        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox, None))
         self.assertEqual((span.call_args.args, span.call_args.kwargs), (("garmrr.review",), {"review_id": "r1"}))
 
 
