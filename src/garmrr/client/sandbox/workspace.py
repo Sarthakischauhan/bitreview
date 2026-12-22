@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from importlib.resources import files
 
 from garmrr.client.sandbox.remote import sprite_instance
+from garmrr.client.sandbox.shell import bounded
 
 source = ContextVar("snapshot_streams", default=None)
 
@@ -19,7 +20,7 @@ class Workspace:
         self.lock = asyncio.Lock()
         self.lost = False  # A tool call failed because the sandbox did, not the command.
 
-    async def command(self, *args, timeout=30):
+    async def command(self, *args, timeout=30, cwd=None):
         from sprites import ExecError
 
         async with self.lock:
@@ -28,7 +29,8 @@ class Workspace:
                 if remaining <= 0:
                     raise TimeoutError("Sprite expired")
                 async with asyncio.timeout(remaining):
-                    result = await self.box.run(*args, timeout=timeout, capture_output=True, check=True)
+                    result = await self.box.run(
+                        *args, timeout=timeout, capture_output=True, check=True, cwd=cwd)
             except Exception as exc:
                 if time.monotonic() >= self.deadline or not isinstance(exc, (ExecError, TimeoutError)):
                     self.lost = True
@@ -40,9 +42,8 @@ class Workspace:
         return await self.command("python3", "-I", "/tmp/runner.py", encoded)
 
     async def bash(self, command):
-        return await self.command("bash", "-c",
-            'cd /tmp/review/head && { timeout "$1" bash -c "$2" 2>&1 | head -c 8000; echo exit=${PIPESTATUS[0]}; }',
-            "review", str(self.budget.command_seconds), command, timeout=self.budget.command_seconds + 4)
+        seconds = self.budget.command_seconds
+        return await self.command(*bounded(command, seconds), timeout=seconds + 4, cwd="/tmp/review/head")
 
 
 @asynccontextmanager

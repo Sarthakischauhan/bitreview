@@ -2,7 +2,6 @@
 
 import asyncio
 import io
-import shlex
 import tarfile
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -34,7 +33,7 @@ async def verification_tools(repository):
         remaining = policy().sandbox.commands
 
         async def bash(command: str):
-            """Test in the isolated head tree and compare ../base."""
+            """Test in the isolated head tree and compare ../base. Long output keeps only its last 8000 bytes."""
             nonlocal remaining
             if remaining == 0:
                 return "Command budget exceeded"
@@ -55,7 +54,7 @@ async def verification_tools(repository):
     run = None
     async with AsyncExitStack() as stack:
         async def bash(command: str):
-            """Test in the isolated head tree. Compare ../base. Confirm findings with read_file."""
+            """Test in the isolated head tree. Compare ../base. Long output keeps only its last 8000 bytes. Confirm findings with read_file."""
             nonlocal remaining, run
             async with lock:
                 if remaining == 0 or not command or len(command) > 4000:
@@ -65,9 +64,6 @@ async def verification_tools(repository):
                 if run is None:
                     data = await asyncio.to_thread(archive, repository)
                     run = await stack.enter_async_context(factory(data, budget))
-                if backend == "docker":
-                    return await run(command)
-                cmd = f"timeout {budget.command_seconds}s bash -c " + shlex.quote(command)
-                return await run(f"({cmd}; echo exit=$?) 2>&1 | head -c 8000")
+                return await run(command)
 
         yield VerificationTools(tools, bash)

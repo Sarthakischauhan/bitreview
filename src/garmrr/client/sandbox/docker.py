@@ -6,6 +6,8 @@ import logging
 import sys
 from contextlib import asynccontextmanager
 
+from garmrr.client.sandbox.shell import bounded
+
 
 async def docker(*args, data=None):
     process = await asyncio.create_subprocess_exec(
@@ -43,9 +45,7 @@ async def workspace(data, budget):
 
         async def execute(command):
             return await docker(
-                "exec", "-w", "/tmp/review/head", name, "bash", "-c",
-                'timeout -k 1 "$1" bash -c "$2" 2>&1 | head -c 8000; echo exit=${PIPESTATUS[0]}',
-                "review", str(budget.command_seconds), command,
+                "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
             )
 
         yield execute

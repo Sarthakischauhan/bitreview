@@ -55,7 +55,7 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
     async def test_actual_container(self):
         async with workspace(snapshot(), Sandbox()) as run:
             result = await run("cat marker ../base/marker")
-            self.assertEqual(result.strip(), "headbaseexit=0")
+            self.assertEqual(result.strip(), "headbase\nexit=0")
             await run("touch previous")
         async with workspace(snapshot(), Sandbox()) as run:
             self.assertEqual((await run("test ! -e previous")).strip(), "exit=0")

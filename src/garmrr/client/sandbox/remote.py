@@ -1,8 +1,10 @@
 """Remote sandbox clients for E2B and Fly Sprites."""
 
 import asyncio
+import shlex
 from contextlib import asynccontextmanager
 
+from garmrr.client.sandbox.shell import bounded
 
 SETUP = "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review"
 
@@ -19,9 +21,12 @@ async def e2b_shell(data, budget):
         await box.files.write("/tmp/revisions.tar.gz", data)
         await box.commands.run(SETUP, timeout=15)
 
-        async def run(cmd):
-            result = await box.commands.run(cmd, cwd="/tmp/review/head", timeout=budget.command_seconds + 4)
-            return result.stdout[:8000]
+        async def run(command):
+            result = await box.commands.run(
+                shlex.join(bounded(command, budget.command_seconds)),
+                cwd="/tmp/review/head", timeout=budget.command_seconds + 4,
+            )
+            return result.stdout
 
         yield run
     finally:
@@ -79,12 +84,13 @@ async def sprite_shell(data, budget):
             await part.write_bytes(data[i:i + 8_388_608])
         setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + SETUP
         await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
-        async def run(cmd):
+
+        async def run(command):
             if time.monotonic() >= deadline:
                 raise TimeoutError("Sprite lifetime exceeded")
             result = await box.run(
-                "bash", "-c", cmd, capture_output=True, cwd="/tmp/review/head",
+                *bounded(command, budget.command_seconds), capture_output=True, cwd="/tmp/review/head",
                 timeout=budget.command_seconds + 4, check=True,
             )
-            return (result.stdout or b"")[:8000].decode("utf-8", "replace")
+            return (result.stdout or b"").decode("utf-8", "replace")
         yield run
