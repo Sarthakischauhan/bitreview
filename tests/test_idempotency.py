@@ -12,7 +12,7 @@ import httpx
 
 from garmrr.adapters.github import auth
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
+from garmrr.services import batch_review, pull_request
 
 BOT, OWNER = {"login": "app[bot]"}, {"login": "dev"}
 PULL = "/repos/o/r/pulls/1"
@@ -69,7 +69,7 @@ class RestartTests(unittest.TestCase):
 
         db = sqlite3.connect(":memory:")
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(self.github)) as api, \
-                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(pull_request, "review", review):
+                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(batch_review, "review", review):
             asyncio.run(pull_request.process(api, Reviews(db), PULL, self.github.pr(), True))
         db.close()
 

@@ -1,0 +1,80 @@
+"""Send a pull request to the agent one batch at a time, within the limits in runs.yaml."""
+
+import json
+import time
+from collections import deque
+from dataclasses import dataclass, field
+
+from garmrr import agent
+from garmrr.adapters.github.content import base_context
+from garmrr.adapters.tracing import span
+from garmrr.models.diff import review_input
+from garmrr.services.batching import batch_rules
+from garmrr.settings import Settings, policy
+
+SO_FAR = "showing what was found so far"
+
+
+@dataclass
+class Results:
+    reports: list
+    comments: list = field(default_factory=list)
+    summaries: list = field(default_factory=list)
+    warnings: set = field(default_factory=set)
+    reviewed: int = 0
+    skipped: int = 0
+    stale: bool = False
+
+
+async def review(pr, files, sandbox=None, seconds=None):
+    with span("garmrr.review", review_id=pr.get("review_id", "")):
+        return await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+
+
+async def review_batches(api, root, path, pr, batches, config, sandbox, started, reports):
+    """started is when this pull request began, so setup counts towards its time limit.
+
+    reports fills up as batches finish, so a review that fails halfway still leaves a trace.
+    """
+    results, pending = Results(reports=reports), deque(batches)
+    limits = policy()
+    while pending:
+        seconds = limits.worker.review_seconds
+        if seconds is not None:
+            seconds -= time.monotonic() - started
+        out_of_time = seconds is not None and seconds <= 0
+        if out_of_time or (limits.worker.batches and len(results.reports) >= limits.worker.batches):
+            if out_of_time:
+                results.warnings.add(f"time limit reached, {SO_FAR}")
+            results.skipped += sum(map(len, pending))
+            break
+        batch = pending.popleft()
+        if results.reviewed and api.get(path).raise_for_status().json()["head"]["sha"] != pr["head"]["sha"]:
+            results.stale = True
+            break
+        pr = dict(pr, rules=batch_rules(config, batch), base_context=base_context(api, root, pr["base"]["sha"], batch))
+        if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
+            if len(batch) == 1:
+                results.skipped += 1
+                results.warnings.add("request size limit exceeded")
+            else:
+                mid = len(batch) // 2
+                pending.extendleft((batch[mid:], batch[:mid]))
+            continue
+        add(results, batch, await review(pr, batch, sandbox, seconds))
+    return results
+
+
+def add(results, batch, report):
+    session = report.get("session") or {}
+    usage = session.get("usage") or {}
+    print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
+          "output", usage.get("completion_tokens"), flush=True)
+    results.reviewed += len(batch)
+    results.reports.append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
+    results.summaries.append("- " + report["summary"])
+    results.comments.extend(report["comments"])
+    if warning := (report.get("coverage") or {}).get("warning"):
+        results.warnings.add(warning)
+    if report.get("stopped"):
+        results.warnings.add(f"stopped at {report['stopped']}, {SO_FAR}")

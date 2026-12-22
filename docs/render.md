@@ -20,7 +20,7 @@ Recalculate using input tokens × $0.75/million plus output tokens × $4.50/mill
 
 ## 1. Prepare credentials
 
-Start with one trusted test repository. Save the old webhook URL privately. Confirm the GitHub App has pull requests read/write, contents and issues read, and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
+Keep the GitHub App private, so only your own account can install it. The **Advanced** page of the app settings shows and changes this. Install it on one trusted repository first. Save the old webhook URL privately. Confirm the GitHub App has pull requests read/write, contents and issues read, and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
 
 Use a dedicated Fly organization on Sprites 2. Install the current flyctl, log in and create a token limited to the disposable Sprite name prefix. Check billing and credits before testing.
 
@@ -52,7 +52,7 @@ npx wrangler@4 secret put QUEUE_SECRET --config edge/render.jsonc
 The deployment registers the ReviewOwner SQLite migration. Copy the HTTPS workers.dev origin. The Worker cannot accept webhook traffic until the remaining secrets are set.
 
 
-In [Render](https://dashboard.render.com/) create a Blueprint from Sarthakischauhan/garmrr. Select branch `deploy/render` before merge or main after merge. Use the root `render.yaml`. Confirm the preview shows one Free Docker web service with no disk and no paid resources. Leave automatic deploys off during the trial.
+In [Render](https://dashboard.render.com/) create a Blueprint from Sarthakischauhan/garmrr. Select branch `main`. Use the root `render.yaml`. Confirm the preview shows one Free Docker web service with no disk and no paid resources. Leave automatic deploys off during the trial.
 
 Supply these secret environment variables through the dashboard. Nothing secret belongs in Git.
 

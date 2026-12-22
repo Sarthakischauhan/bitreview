@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
+from garmrr.services import batch_review, pull_request
 from garmrr.api.events import route
 from garmrr.app import create_app
 from garmrr.repositories.jobs import enqueue
@@ -49,7 +49,7 @@ class Tests(unittest.TestCase):
         changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
                    for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
         with patch("garmrr.services.batching.policy", return_value=budget), patch.object(
-            pull_request, "policy", return_value=budget
+            batch_review, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
             post, = self.simulate("abc", True)
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
@@ -95,7 +95,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.pull_request.review",
+                "garmrr.services.batch_review.review",
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
@@ -143,7 +143,7 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.pull_request.review",
+                "garmrr.services.batch_review.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -184,10 +184,11 @@ class Tests(unittest.TestCase):
         limited = policy().model_copy(deep=True)
         limited.worker.patch_chars, limited.worker.review_seconds = 1, 60
         two = files + [dict(files[0], filename="b.py")]
-        with patch("garmrr.services.pull_request.policy", return_value=limited), \
+        with patch("garmrr.services.batch_review.policy", return_value=limited), \
                 patch("garmrr.services.batching.policy", return_value=limited), \
-                patch("garmrr.services.pull_request.time") as time:
-            time.monotonic.side_effect = [0, 10, 70]
+                patch("garmrr.services.pull_request.time") as start, \
+                patch("garmrr.services.batch_review.time") as now:
+            start.monotonic.return_value, now.monotonic.side_effect = 0, [10, 70]
             (_, body), = self.bot(self.state(), changed=two)
         self.assertEqual(self.review.call_count, 1)
         self.assertEqual(self.review.call_args.args[3], 50)

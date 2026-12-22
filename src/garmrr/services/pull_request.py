@@ -1,34 +1,26 @@
-"""Review a pull request: read policy and feedback, call the agent and post one review."""
+"""Decide whether a pull request needs a review, run it and post the result."""
 
 import json
 import os
 import time
-from collections import deque
 from contextlib import nullcontext
 from functools import partial
 
 import httpx
 
-from garmrr import agent
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
-from garmrr.adapters.tracing import span
 from garmrr.models.comment import rank
-from garmrr.models.diff import review_input
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import threads
-from garmrr.services.batching import batch_rules, select
+from garmrr.services.batch_review import review_batches
+from garmrr.services.batching import select
 from garmrr.services.commands import TRUSTED, commands, helped, review_markers
 from garmrr.services.feedback import learn
 from garmrr.services.sandbox import Sandbox
-from garmrr.settings import Settings, policy
-
-
-async def review(pr, files, sandbox=None, seconds=None):
-    with span("garmrr.review", review_id=pr.get("review_id", "")):
-        return await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+from garmrr.settings import Settings
 
 
 async def process(api, store, path, pr, publish, token=nullcontext):
@@ -80,9 +72,6 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
-    comments = []
-    summaries = []
-    warnings = set()
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
@@ -102,51 +91,15 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         )
     ):
         pr["snapshot"] = snap
-    pending = deque(batches)
-    reviewed_files = 0
-    limits = policy()
-    limit = limits.request_chars
     # One Sprite serves every batch and is deleted before anything is posted.
     machine = Sandbox(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
-                       [f["filename"] for b in batches for f in b], token) if remote else nullcontext()
+                      [f["filename"] for b in batches for f in b], token) if remote else nullcontext()
     async with machine as sandbox:
-        while pending:
-            if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
-                skipped += sum(map(len, pending))
-                break
-            seconds = limits.worker.review_seconds
-            if seconds is not None:
-                seconds -= time.monotonic() - started
-                if seconds <= 0:
-                    skipped += sum(map(len, pending))
-                    warnings.add("time limit reached, showing what was found so far")
-                    break
-            batch = pending.popleft()
-            if reviewed_files and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
-                record["status"] = "stale"
-                return
-            pr["rules"] = batch_rules(config, batch)
-            pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
-            if limit and len(json.dumps(review_input(pr, batch)[0])) > limit:
-                if len(batch) == 1:
-                    skipped += 1
-                    warnings.add("request size limit exceeded")
-                else:
-                    mid = len(batch) // 2
-                    pending.extendleft((batch[mid:], batch[:mid]))
-                continue
-            reviewed_files += len(batch)
-            report = await review(pr, batch, sandbox, seconds)
-            if report.get("stopped"):
-                warnings.add(f"stopped at {report['stopped']}, showing what was found so far")
-            session = report.get("session") or {}
-            usage = session.get("usage") or {}
-            print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
-                  "output", usage.get("completion_tokens"), flush=True)
-            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
-            summaries.append("- " + report["summary"])
-            warnings.add((report.get("coverage") or {}).get("warning"))
-            comments.extend(report["comments"])
+        results = await review_batches(api, root, path, pr, batches, config, sandbox, started, record["batches"])
+    if results.stale:
+        record["status"] = "stale"
+        return
+    comments = results.comments
     if publish and comments:
         comments = unseen(api, path, comments)
     comments = rank(comments)
@@ -154,19 +107,16 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
         record["status"] = "stale"
         return
-    skipped += max(0, current.get("changed_files", len(files)) - len(files))
-    coverage = f"{reviewed_files} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
+    coverage = f"{results.reviewed} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
     if since:
         coverage += f" · incremental since {since[:7]}"
     if tools and not remote and not pr.get("snapshot"):
         coverage += " · repository tools unavailable, patch-only review"
-    coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
+    coverage += "".join(f" · {w}" for w in sorted(results.warnings))
     record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments)
     if not publish:
-        # Hosted dry runs have no other place to read what would have been posted.
-        for c in comments:
-            print("dry run finding", json.dumps({k: c.get(k) for k in ("path", "line", "severity", "proven", "body")},
-                                                ensure_ascii=False), flush=True)
+        show(comments)
     if publish and (batches or skipped):
         await coordinator.guard()
         api.post(
@@ -174,7 +124,7 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
             json=dict(
                 commit_id=sha,
                 event="COMMENT",
-                body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *summaries])]),
+                body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *results.summaries])]),
                 comments=[{k: v for k, v in c.items() if k not in {"severity", "proven"}} for c in comments],
             ),
         ).raise_for_status()
@@ -188,6 +138,13 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         flush=True,
     )
     store.complete((key, run_id), state, sha)
+
+
+def show(comments):
+    """Print what a dry run would have posted. A hosted run has no other place to read it."""
+    for c in comments:
+        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "body")}
+        print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)
 
 
 HELP = """Garmr commands, posted as a whole top-level PR comment:
