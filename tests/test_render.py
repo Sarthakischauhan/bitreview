@@ -19,7 +19,8 @@ from tests.test_integration import investigator
 
 def render_env():
     service, = yaml.safe_load(Path("render.yaml").read_text())["services"]
-    return {"COORDINATOR_URL": "https://worker.invalid"} | {item["key"]: item.get("value", "fixture" * 6) for item in service["envVars"] if item["key"] != "COORDINATOR_URL"}
+    values = {item["key"]: item.get("value", "fixture" * 6) for item in service["envVars"]}
+    return values | {"COORDINATOR_URL": "https://worker.invalid", "INSTALLATION_ID": "1, 5"}
 
 
 class Render(unittest.IsolatedAsyncioTestCase):

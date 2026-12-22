@@ -33,12 +33,22 @@ async def e2b_shell(data, budget):
         await asyncio.shield(box.kill())
 
 
+async def restrict(box, *hosts):
+    """Allow only these hosts. Empty rules would allow everything, so block with a name that never resolves."""
+    from sprites import NetworkPolicy, PolicyRule
+
+    rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts or ("garmrr.invalid",)])
+    await box.update_network_policy(rules)
+    if (await box.get_network_policy()).rules != rules.rules:
+        raise RuntimeError("Sprite network policy was not confirmed")
+
+
 @asynccontextmanager
 async def sprite_instance(budget):
     import os
     import time
     import uuid
-    from sprites import AsyncSpritesClient, NetworkPolicy, PolicyRule
+    from sprites import AsyncSpritesClient
 
     deadline = int(time.time() + budget.lifetime_seconds + 0.999)
     name = f"garmrr-{deadline}-{uuid.uuid4().hex[:20]}"
@@ -55,12 +65,7 @@ async def sprite_instance(budget):
             async with asyncio.timeout(budget.lifetime_seconds):
                 box = await client.create_sprite(name)
             timer = asyncio.create_task(expire())
-            # Empty rules allow internet. Require a non-resolving allowlist before sending any source.
-            rules = NetworkPolicy(rules=[PolicyRule(domain="garmrr.invalid", action="allow")])
-            await box.update_network_policy(rules)
-            current = await box.get_network_policy()
-            if current.rules != rules.rules:
-                raise RuntimeError("Sprite network policy was not confirmed")
+            await restrict(box)
             yield box, started + budget.lifetime_seconds
         finally:
             if timer is not None and not timer.done():

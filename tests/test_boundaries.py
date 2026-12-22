@@ -107,7 +107,7 @@ class Boundaries(unittest.TestCase):
 
     def test_guest_modules_stand_alone(self):
         # These are copied into the sandbox, which has no garmrr package.
-        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.runner", "garmrr.adapters.sandbox.extract"):
+        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.runner"):
             self.assertEqual(self.modules[name], [])
 
     def test_no_private_names_across_packages(self):

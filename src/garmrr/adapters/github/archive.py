@@ -1,4 +1,4 @@
-"""Safe GitHub archive extraction, shared with the standalone sandbox runner."""
+"""Safe extraction of GitHub archives for local snapshots."""
 
 import shutil
 import tarfile

@@ -27,6 +27,7 @@ Run `uv sync --locked --all-extras` and activate the environment. See [Setup](..
 | `garmrr dev [--real]` | Launch the demo or real webhook flow from a checkout |
 | `garmrr review --local --base main` | Send tracked changes relative to main for a patch review without GitHub writes |
 | `garmrr review --repo owner/name --pr 42` | Queue a review with one numeric INSTALLATION_ID for a running worker |
+| `garmrr sandbox-check` | Try clone, network block and checkpoint restore on real Fly Sprites |
 | `garmrr logs --follow` | Stream completed run summaries |
 | `garmrr replay RUN_ID` | Inspect a stored report, including sessions and refused findings, without rerunning a model |
 | `garmrr eval --help` | Replay labeled cases from a checkout |

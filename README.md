@@ -26,7 +26,7 @@ Choose a provider, model and reasoning effort globally or per stage (`review`, `
 
 ## Hosted trial
 
-[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. A Durable Object coordinates each PR. Fly runs all seven repository tools for each hosted batch and runs tests in a second Sprite. The direct webhook path below remains available for local and always-on deployments.
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests. The direct webhook path below remains available for local and always-on deployments.
 
 ## How it works
 

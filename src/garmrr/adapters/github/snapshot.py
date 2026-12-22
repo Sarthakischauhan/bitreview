@@ -9,7 +9,7 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from garmrr.adapters.sandbox.extract import MAX_BYTES, MAX_FILES, extract
+from garmrr.adapters.github.archive import MAX_BYTES, MAX_FILES, extract
 
 KEEP = 30
 
@@ -112,28 +112,3 @@ def prune(folder, keep):
     for entry in snapshots[: max(0, len(snapshots) - (KEEP - len(keep)))]:
         shutil.rmtree(entry, ignore_errors=True)
         (folder / f"{entry.name}.history.json").unlink(missing_ok=True)
-
-
-class PinnedStreams:
-    """Keep GitHub authorization on the host and never persist the archives there."""
-
-    def __init__(self, api, root, pr, paths):
-        self.api, self.root = api, root
-        self.refs = {key: pr[key]["sha"] for key in ("base", "head")}
-        self.paths, self.exclude = paths, pr["exclude"]
-
-    def archive(self, revision):
-        sha = self.refs[revision]
-        if not re.fullmatch("[0-9a-f]{40,64}", sha):
-            raise ValueError("Invalid revision")
-        with self.api.stream("GET", f"{self.root}/tarball/{sha}", follow_redirects=True) as response:
-            response.raise_for_status()
-            total = 0
-            for chunk in response.iter_bytes(chunk_size=4 * 1024 * 1024):
-                total += len(chunk)
-                if total > MAX_BYTES:
-                    raise ValueError("Snapshot exceeds budget")
-                yield chunk
-
-    def history(self):
-        return history_entries(self.api, self.root, self.refs["head"], self.paths, self.exclude)

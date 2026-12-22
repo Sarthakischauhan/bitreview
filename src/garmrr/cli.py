@@ -100,6 +100,7 @@ def main():
     cmds.add_parser("dev").add_argument("--real", action="store_true")
     cmds.add_parser("logs").add_argument("--follow", action="store_true")
     cmds.add_parser("replay").add_argument("review_id")
+    cmds.add_parser("sandbox-check").add_argument("--repo", default="Sarthakischauhan/garmrr")
     manual = cmds.add_parser("review")
     target = manual.add_mutually_exclusive_group(required=True)
     target.add_argument("--local", action="store_true")
@@ -138,12 +139,20 @@ def main():
                 check=True,
             )
         os.execv(sys.executable, [sys.executable, "edge/local.py"] + (["--real"] if args.real else []))
-    if cmd in ("doctor", "review", "eval", "logs", "replay"):
+    if cmd in ("doctor", "review", "eval", "logs", "replay", "sandbox-check"):
         load_dotenv(".env", interpolate=False)
     if Path("app.pem").is_file():
         os.environ.setdefault("APP_PRIVATE_KEY_PATH", "app.pem")
     if cmd == "doctor":
         doctor()
+    elif cmd == "sandbox-check":
+        from importlib.resources import files
+
+        from garmrr.adapters.sandbox.check import check
+
+        if not os.getenv("SPRITES_TOKEN"):
+            parser.error("Set SPRITES_TOKEN in .env")
+        asyncio.run(check(args.repo, files("garmrr.agent.tools").joinpath("files.py").read_bytes()))
     elif cmd == "logs":
         logs(args.follow)
     elif cmd == "replay":

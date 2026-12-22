@@ -29,5 +29,5 @@ server:
 sandbox:
   commands: null
   lifetime_seconds: 120
-  workspace_seconds: 1200  # Hosted workspace covers one batch
+  workspace_seconds: 3600  # One hosted Sprite covers the whole pull request
   command_seconds: 20  # Each of the four runs behind one proof

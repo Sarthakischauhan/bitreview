@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI, Request, Response
 
 from garmrr.adapters.agent_client import connect_agent, mount
+from garmrr.adapters.github.auth import allowed
 from garmrr.domain.constants import COMMANDS, TRUSTED
 from garmrr.services import hosted
 from garmrr.repositories.jobs import enqueue, track_delivery
@@ -74,6 +75,8 @@ async def lifespan(application):
             raise RuntimeError("Coordinated mode requires embedded queue ingress and an HTTPS coordinator")
         if os.getenv("REPO_TOOLS") == "true" and Settings.load().backend != "sprites":
             raise RuntimeError("Hosted repository tools require the Sprites backend")
+        if not os.getenv("INSTALLATION_ID", "").strip():
+            raise RuntimeError("Set INSTALLATION_ID to the installations that may use this host, or * for any")
         if not 1 <= int(os.getenv("REVIEW_WORKERS", "1")) <= 16:
             raise RuntimeError("Invalid review concurrency")
     application.state.active_jobs = set()
@@ -160,6 +163,8 @@ async def delivery_status(request: Request):
         job = route(message["event"], message["payload"])
     except (TypeError, KeyError, ValueError, AttributeError):
         return Response(status_code=400)
+    if job and not allowed(job[0]):
+        job = None
     if job and hosted.enabled():
         from garmrr.services.pull_request import handle
 

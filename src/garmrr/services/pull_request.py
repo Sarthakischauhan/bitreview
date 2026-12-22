@@ -3,18 +3,20 @@
 import json
 import os
 from collections import deque
+from contextlib import nullcontext
+from functools import partial
 
 import httpx
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.agent_client import connect_agent
-from garmrr.adapters.github.auth import allowed, installation_client, pages
+from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
 from garmrr.adapters.github.content import base_context, guidance, load_config
-from garmrr.adapters.github.snapshot import PinnedStreams, prepare
-from garmrr.adapters.sandbox.workspace import source
+from garmrr.adapters.github.snapshot import prepare
+from garmrr.adapters.sandbox.workspace import Checkout
 from garmrr.domain.findings import rank, review_input
 from garmrr.domain.models import ReviewResult
-from garmrr.domain.policy import GUIDANCE, batch_rules, commands, select
+from garmrr.domain.policy import GUIDANCE, batch_rules, commands, helped, review_markers, select
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import hosted, threads
 from garmrr.services.feedback import learn
@@ -45,44 +47,47 @@ async def review(pr, files):
         return ReviewResult.model_validate(response.raise_for_status().json()).model_dump(exclude_none=True)
 
 
-async def process(api, store, path, pr, publish):
+async def process(api, store, path, pr, publish, token=nullcontext):
     if pr["draft"]:
         return
     sha = pr["head"]["sha"]
     root, number = path.rsplit("/pulls/", 1)
     thread = root + "/issues/" + number + "/comments"
-    request, full, paused, helps = commands(pages(api, thread))
+    comments = list(pages(api, thread))
+    request, full, paused, helps = commands(comments)
+    # GitHub is the durable record. The local database can vanish when a host restarts.
+    markers = []
     if publish:
         await coordinator.guard()
-        help_reply(api, store, thread, helps)
+        help_reply(api, store, thread, set(helps) - helped(ours(comments)))
+        markers = review_markers(ours(pages(api, path + "/reviews")))
     key = f"{publish}:{path}:{sha}:{request}"
     if store.is_done(key):
         return
     config = load_config(api, root, pr["base"]["sha"])
     run_id = f"manual:{publish}:{path}:{request}"
-    served = store.is_done(run_id)
+    served = store.is_done(run_id) or request in {r for _, r in markers}
     fresh = request and not served
     if (paused or not config.get("automatic", True)) and not fresh:
         return
     marker = f"<!-- garmrr:{sha}:{request} -->"
-    if publish and any(
-        (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
-        and any(m in (r["body"] or "") for m in (marker, marker.replace("garmrr:", "bitreview:")))
-        for r in pages(api, path + "/reviews")
-    ):
+    if (sha, request) in markers:
         store.mark_done(key)
         return
     with store.run(path, sha) as record:
         await run_review(
-            api, store, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record
+            api, store, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record,
+            markers[-1][0] if markers else None, token,
         )
 
 
-async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record):
+async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record,
+                     last_published=None, token=nullcontext):
     pr = dict(pr, review_id=record["id"])
     files = list(pages(api, path + "/files"))
     state = f"{publish}:{path}"
-    scope, since = incremental(api, store, root, state, sha, files, force_full)
+    scope, since = incremental(
+        api, root, store.last_sha(state) or last_published, sha, files, force_full)
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
@@ -111,45 +116,41 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     reviewed_files = 0
     limits = policy()
     limit = limits.request_chars
-    while pending:
-        if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
-            skipped += sum(map(len, pending))
-            break
-        batch = pending.popleft()
-        if reviewed_files and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
-            record["status"] = "stale"
-            return
-        pr["rules"] = batch_rules(config, batch)
-        pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
-        if limit and len(json.dumps(review_input(pr, batch)[0])) > limit:
-            if len(batch) == 1:
-                skipped += 1
-                warnings.add("request size limit exceeded")
-            else:
-                mid = len(batch) // 2
-                pending.extendleft((batch[mid:], batch[:mid]))
-            continue
-        reviewed_files += len(batch)
-        if remote:
-            streams = PinnedStreams(api, root, pr, [f["filename"] for f in batch])
-            token = source.set(streams)
-            try:
-                report = await review(pr, batch)
-            finally:
-                source.reset(token)
-        else:
+    # One Sprite serves every batch and is deleted before anything is posted.
+    sandbox = Checkout(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
+                       [f["filename"] for b in batches for f in b], token) if remote else nullcontext()
+    async with sandbox:
+        while pending:
+            if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
+                skipped += sum(map(len, pending))
+                break
+            batch = pending.popleft()
+            if reviewed_files and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
+                record["status"] = "stale"
+                return
+            pr["rules"] = batch_rules(config, batch)
+            pr["base_context"] = base_context(api, root, pr["base"]["sha"], batch)
+            if limit and len(json.dumps(review_input(pr, batch)[0])) > limit:
+                if len(batch) == 1:
+                    skipped += 1
+                    warnings.add("request size limit exceeded")
+                else:
+                    mid = len(batch) // 2
+                    pending.extendleft((batch[mid:], batch[:mid]))
+                continue
+            reviewed_files += len(batch)
             report = await review(pr, batch)
-        if report is None:
-            record["status"] = "cancelled"
-            return
-        for stage in report.get("stages", []):
-            usage = stage.get("usage") or {}
-            print("usage", stage.get("model"), stage["stage"], "input", usage.get("prompt_tokens"),
-                  "output", usage.get("completion_tokens"), flush=True)
-        record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "stages")})
-        summaries.append("- " + report["summary"])
-        warnings.add((report.get("coverage") or {}).get("warning"))
-        comments.extend(report["comments"])
+            if report is None:
+                record["status"] = "cancelled"
+                return
+            for stage in report.get("stages", []):
+                usage = stage.get("usage") or {}
+                print("usage", stage.get("model"), stage["stage"], "input", usage.get("prompt_tokens"),
+                      "output", usage.get("completion_tokens"), flush=True)
+            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "stages")})
+            summaries.append("- " + report["summary"])
+            warnings.add((report.get("coverage") or {}).get("warning"))
+            comments.extend(report["comments"])
     if publish and comments:
         comments = unseen(api, path, comments)
     comments = rank(comments)
@@ -198,14 +199,14 @@ HELP = """Garmr commands, posted as a whole top-level PR comment:
 
 
 def help_reply(api, store, thread, helps):
-    if pending := store.unhelped(helps):
-        api.post(thread, json={"body": HELP}).raise_for_status()
+    if pending := store.unhelped(sorted(helps)):
+        marker = "".join(f"<!-- garmrr-help:{i} -->\n" for i in pending)
+        api.post(thread, json={"body": marker + HELP}).raise_for_status()
         store.mark_helped(pending)
 
 
-def incremental(api, store, root, scope, sha, files, full):
+def incremental(api, root, since, sha, files, full):
     """Return only files changed since the last review, and the commit it covered."""
-    since = store.last_sha(scope)
     if full or not since:
         return files, None
     try:
@@ -227,6 +228,10 @@ def unseen(api, path, comments):
     return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
 
 
+def ours(items):
+    return [i.get("body") or "" for i in items if (i.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
+
+
 async def handle(db, job, transport=None):
     installation, repo, number, kind = job
     if not allowed(installation):
@@ -245,6 +250,6 @@ async def handle(db, job, transport=None):
                 return latest["state"] == "open" and latest["head"]["sha"] == pr["head"]["sha"]
             held.current = current
         if kind == "review":
-            await process(api, store, path, pr, publish)
+            await process(api, store, path, pr, publish, token=partial(clone_token, installation, repo, transport))
         else:
             await threads.answer(api, store, path, pr, publish, pages(api, path + "/comments"))

@@ -1,5 +1,6 @@
 """Repository review policy, trusted PR commands and batching."""
 
+import re
 from fnmatch import fnmatchcase
 
 from garmrr.settings import policy
@@ -73,6 +74,16 @@ def commands(comments):
         elif kind == "help":
             helps.append(c["id"])
     return request, full, paused, helps
+
+
+def review_markers(bodies):
+    """(commit, request) of every review already posted, oldest first."""
+    found = [re.search(r"<!-- (?:garmrr|bitreview):([0-9a-f]+):(\d+) -->", body) for body in bodies]
+    return [(m[1], int(m[2])) for m in found if m]
+
+
+def helped(bodies):
+    return {int(i) for body in bodies for i in re.findall(r"<!-- garmrr-help:(\d+) -->", body)}
 
 
 def select(files, config):

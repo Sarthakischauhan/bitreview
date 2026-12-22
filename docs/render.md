@@ -1,6 +1,6 @@
 # Garmrr on Render Free
 
-**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. A SQLite-backed Durable Object coordinates each PR. Each review batch gets one Fly Sprite for the seven repository tools. If the agent runs a test it gets a second Sprite. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
+**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. A SQLite-backed Durable Object coordinates each PR. Each pull request gets one Fly Sprite. It clones the pinned commits from GitHub itself, then serves the file tools and runs tests. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
 
 ## Cost estimate
 
@@ -14,7 +14,7 @@
 
 Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on all batches and stages combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
 
-Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every tool-enabled batch starts a Sprite, and a second one if the agent uses `prove`. Recalculate using the full workspace lifetime and number of batches.
+Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every review starts one Sprite, however many batches it has. Recalculate using the full workspace lifetime and number of batches.
 
 [Render Free](https://render.com/docs/free) · [Queue pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [Fly Sprites rates](https://fly.io/sprites/) · [Model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
@@ -28,6 +28,14 @@ Use a dedicated Fly organization on Sprites 2. Install the current flyctl, log i
 fly auth login
 fly tokens create sprites --org YOUR_ORG --name garmrr --name-prefix garmrr-
 ```
+
+Put the token in `.env` as `SPRITES_TOKEN`, then test the sandbox before deploying anything else. This clones a public repository, checks the network block, overwrites the code as root and confirms the checkpoint restores it. It uses no GitHub App or model key.
+
+```sh
+uv run garmrr sandbox-check
+```
+
+The Fly Free plan allows three Sprites in total, so keep `REVIEW_WORKERS=1`.
 
 ## 2. Create the Cloudflare resources, then deploy Render
 
@@ -52,6 +60,7 @@ Supply these secret environment variables through the dashboard. Nothing secret 
 | --- | --- |
 | COORDINATOR_URL | Worker HTTPS origin only, without /lease |
 | APP_ID | Numeric GitHub App ID |
+| INSTALLATION_ID | Installations allowed to use this host, comma separated. It is the number at the end of the URL when you open the installed app under GitHub Settings, Applications, Configure. Startup fails if empty. Use `*` only if strangers may spend your credits |
 | APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
 | QUEUE_SECRET | New random value from step 1 |
 | SPRITES_TOKEN | Prefix-limited Fly token |
@@ -67,7 +76,7 @@ for route in jobs review answer runs webhook; do
 done
 ```
 
-Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public app exposes no generic model endpoint. The app key and model key share one process. Commands are sent only to the Sprite. Do not put credentials in tracked source files. Render streams pinned GitHub archives in chunks. Fly receives the complete archives, including excluded files, before filtering during extraction. Do not use path exclusions to enforce confidentiality. No GitHub token or authenticated download URL is supplied to the guest.
+Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public app exposes no generic model endpoint. The app key and model key share one process. Commands are sent only to the Sprite. Do not put credentials in tracked source files. The Sprite fetches the base and head commits from GitHub with a token limited to reading that one repository. The token is sent as a file, deleted after the clone and revoked before any PR code runs. Network access is limited to github.com during the clone and blocked afterwards. Excluded files are fetched, then deleted with the Git objects. Do not use path exclusions to enforce confidentiality.
 
 ## 3. Finish Worker configuration
 
@@ -84,7 +93,7 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 
 1. Stop the old local receiver. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
 2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and stage IDs in Render. Dry runs use model credits. No GitHub comment should appear.
-3. Use a change that a short test can catch, so the agent has a reason to call `prove`. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite receives a restrictive network policy before upload. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
+3. Use a change that a short test can catch, so the agent has a reason to call `prove`. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite can reach only github.com while cloning and nothing afterwards. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
 4. Wait until the queue drains. Set PUBLISH=true in Render, apply and wait for readiness. Keep the Blueprint in sync before a future resync. Comment `/garmrr full` on the test PR. Check that one review appears against the current commit, then redeliver the event to check deduplication. Check another event after 15 minutes of inactivity to test waking.
 5. To stop, deactivate the GitHub webhook, pause queue consumption and set PUBLISH=false. Drain or discard pending jobs deliberately before reactivating. Review Fly resources and revoke unused credentials.
 
@@ -92,12 +101,12 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 
 The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. Three failed attempts stop new claims for that delivery. A run that dies without reporting counts as one when its lease is reclaimed, including Render restarts. Subsequent polls consume the queue retry budget. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Monitor both queues, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
 
-Render Free sleeps after idle time and can restart unexpectedly. Local SQLite review history, feedback and incremental cursors can disappear. Retried jobs can repeat model work. GitHub review markers reduce repeated posting but delivery is not exactly once. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. Embedded Render also sweeps expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.client.sandbox.expiry` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Embedded mode disables run controls because each job owns its event loop. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+Render Free sleeps after idle time and can restart unexpectedly. Local SQLite can disappear. Posted reviews carry a hidden marker with the commit and command they cover, so redeliveries, old commands, help replies and incremental reviews all continue correctly from GitHub alone. Dry runs post nothing, so a redelivery after a restart repeats model work. A crash between posting and recording is recovered from the marker. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. Embedded Render also sweeps expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.client.sandbox.expiry` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Embedded mode disables run controls because each job owns its event loop. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
 
 ## Coordination and isolation
 
 With GARMRR_COORDINATED=true, Cloudflare Queues is the only pending job queue. Render calls the Worker’s signed /lease endpoint to acquire a 90-second lease per installation, repository and PR. The current generation renews every 20 seconds and before publication, and retries brief coordinator outages while its lease is still safe. Automatic PR jobs skip obsolete heads and cancel on a changed head. Completion receipts last seven days. A lease check and a GitHub POST cannot form one transaction, so keep marker reconciliation enabled.
 
-The embedded agent dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. PR code runs only in the second Sprite, because the Sprite user has passwordless sudo and could otherwise rewrite the files and tools that supply evidence. Shell output still comes from PR code, so it never counts as evidence alone. If a workspace stops early the review says findings may be missing. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher masks its own credentials and common secret formats, shows mentions and URLs as code, escapes HTML, then still posts the finding. It cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
+The embedded agent dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. PR code can use sudo in the Sprite, so nothing it touched is trusted. A checkpoint saved right after the clone is restored before the next file read. Shell output still comes from PR code, so it never counts as evidence alone. If a workspace stops early the review says findings may be missing. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher masks its own credentials and common secret formats, shows mentions and URLs as code, escapes HTML, then still posts the finding. It cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
 
 For the legacy local launcher, keep GARMRR_COORDINATED unset. The original snapshot and optional sandbox backends remain available.

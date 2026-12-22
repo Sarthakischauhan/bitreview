@@ -8,7 +8,7 @@ from importlib.resources import files as resources
 from pathlib import Path
 
 from garmrr.adapters.sandbox.local import lazy_shell
-from garmrr.adapters.sandbox.workspace import open_workspace, source
+from garmrr.adapters.sandbox.workspace import checkout
 from garmrr.agent.tools.files import RepoTools, resolve
 from garmrr.domain.findings import patch_lines
 from garmrr.settings import policy
@@ -61,7 +61,7 @@ def local(pr, calls):
 
 
 def hosted(workspace, calls):
-    """Same tool schemas, but every call runs in the guest that holds the source."""
+    """Same tool schemas, but every call runs in the Sprite that holds the source."""
     budget = policy()
     left = {"calls": calls, "bytes": budget.repository_bytes}
     reads, lock = set(), asyncio.Lock()
@@ -92,18 +92,16 @@ def hosted(workspace, calls):
 @asynccontextmanager
 async def open_codebase(pr, patches, calls=None):
     async with AsyncExitStack() as stack:
-        codebase, streams = None, source.get()
+        codebase, remote = None, checkout.get()
         try:
-            if streams:
-                guest = resources("garmrr.agent.tools").joinpath("files.py").read_bytes()
-                workspace = await stack.enter_async_context(
-                    open_workspace(streams, guest, pr.get("exclude", []), policy().sandbox))
-                codebase = hosted(workspace, calls)
+            if remote:
+                code = resources("garmrr.agent.tools").joinpath("files.py").read_bytes()
+                codebase = hosted(await remote.open(code), calls)
             elif found := local(pr, calls):
                 repo, read = found
                 shell = await stack.enter_async_context(lazy_shell(repo))
                 codebase = Codebase(repo.tools(), repo.reads, read, shell)
         except Exception as error:
             print("codebase unavailable", type(error).__name__, flush=True)
-        wanted = streams or pr.get("snapshot")
+        wanted = remote or pr.get("snapshot")
         yield codebase or PatchCodebase(patches, NO_CONTEXT if wanted else None)

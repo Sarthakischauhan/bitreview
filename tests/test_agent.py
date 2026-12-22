@@ -185,12 +185,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def script(call):
             self.assertEqual(self.names, ["report"])
 
-        token = workspace.source.set(object())
-        try:
-            with patch("garmrr.agent.codebase.open_workspace", side_effect=RuntimeError("no sprite")):
+        with patch.object(workspace, "sprite_instance", side_effect=RuntimeError("no sprite")):
+            async with workspace.Checkout("o/r", "a" * 40, "b" * 40):
                 result = await self.run_agent(script, snapshot=False)
-        finally:
-            workspace.source.reset(token)
         self.assertEqual(result["coverage"]["warning"], NO_CONTEXT)
 
     async def test_call_budget_never_blocks_reporting(self):
