@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from core_harness import Checkpoint
 from garmrr.adapters.symphony_journal import CheckpointJournal
-from garmrr.adapters.sandbox.local import lazy_shell
+from garmrr.adapters.sandbox.docker import lazy_shell
 from garmrr.adapters.tracing import span
 from garmrr.agent.tools.files import RepoTools, snapshot_from_files
 
@@ -41,20 +41,17 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(record.attributes["error"])
         provider.shutdown()
 
-    @patch.dict(os.environ, EXECUTION_BACKEND="e2b")
-    @patch("e2b.AsyncSandbox.create", new_callable=AsyncMock)
-    async def test_isolated_archive_and_cleanup(self, create):
-        box = create.return_value
-        box.commands.run.side_effect = [None, TimeoutError()]
+    @patch.dict(os.environ, EXECUTION_BACKEND="docker")
+    @patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock)
+    async def test_container_starts_on_first_command_without_excluded_files(self, docker):
         with TemporaryDirectory() as directory:
             head = snapshot_from_files(directory, "head", {"a": "ok", "secret": "excluded"})
             base = snapshot_from_files(directory, "base", {"a": "old"})
-            with self.assertRaises(TimeoutError):
-                async with lazy_shell(RepoTools(head, base, exclude=["secret"])) as shell:
-                    create.assert_not_called()
-                    await shell("cat a")
-            self.assertFalse(create.call_args.kwargs["allow_internet_access"])
-            box.kill.assert_awaited_once()
-            data = box.files.write.call_args.args[1]
-            with tarfile.open(fileobj=io.BytesIO(data)) as bundle:
-                self.assertEqual(bundle.getnames(), ["base/a", "head/a"])
+            async with lazy_shell(RepoTools(head, base, exclude=["secret"])) as shell:
+                docker.assert_not_called()
+                await shell("cat a")
+        start, upload, _, cleanup = docker.await_args_list
+        self.assertIn("--network=none", start.args)
+        self.assertEqual(cleanup.args[:2], ("rm", "-f"))
+        with tarfile.open(fileobj=io.BytesIO(upload.kwargs["data"])) as bundle:
+            self.assertEqual(bundle.getnames(), ["base/a", "head/a"])

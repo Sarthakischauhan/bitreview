@@ -53,10 +53,11 @@ With no token, run status, events and cancellation are unavailable. Event stream
 
 ## Symphony and data boundaries
 
-- Install the `worker` extra for GitHub and `agent` for the reviewer. The agent includes checkpoint journals. Add `sandbox` for E2B and `tracing` for Langfuse. The local launcher includes all extras.
+- Install the `worker` extra for GitHub and `agent` for the reviewer. The agent includes checkpoint journals. Add `sprites` for Fly Sprites and `tracing` for Langfuse. The local launcher includes all extras.
 - Use `REVIEW_MODEL_REVIEW` and `REVIEW_MODEL_ANSWER` to override `REVIEW_MODEL`. Model caching depends on the provider.
 - Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files through Garmrr’s store. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
-- By default the agent only reads snapshots and `prove` is unavailable. Set `EXECUTION_BACKEND=e2b`, `E2B_API_KEY` and `REPO_TOOLS=true` to let the agent run tests. The first command uploads visible base and head files to E2B, capped at 100 MB combined. No GitHub token or model key is provisioned. Repository contents can still contain secrets. Use exclusions and obtain permission to send code to E2B. Public traffic and internet access are disabled. Each of the four runs behind a proof has 20 seconds by default, with a 120-second sandbox lifetime and cleanup on exit. Missing dependencies can make a reproduction inconclusive.
+- `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only and has no `prove` tool. `docker` runs proofs in a disposable local container with no network. `sprites` gives each pull request one Fly Sprite and needs `GARMRR_IN_PROCESS=true`, because `services/sandbox.py` owns the Sprite and the agent must share its process. `adapters/sandbox/` only wraps Docker and Fly calls.
+- Each of the four runs behind a proof has 20 seconds by default. Missing dependencies can make a proof inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
 - For optional Langfuse Cloud tracing set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` for the project region. Review and stage spans include IDs, model, timings, token counts and tool counts. Prompts, responses, tool arguments and exception messages stay out of those spans. Check project quotas before enabling tracing on every PR.
 
 ## Verification

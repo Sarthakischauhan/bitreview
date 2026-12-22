@@ -13,16 +13,16 @@ from garmrr.adapters.agent_client import connect_agent
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
 from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
-from garmrr.adapters.sandbox.checkout import Checkout
 from garmrr.models.comment import rank
 from garmrr.models.diff import review_input
 from garmrr.models.messages import ReviewResult
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import hosted, threads
+from garmrr.services import threads
 from garmrr.services.batching import batch_rules, select
 from garmrr.services.commands import commands, helped, review_markers
 from garmrr.services.feedback import learn
-from garmrr.settings import policy
+from garmrr.services.sandbox import Sandbox
+from garmrr.settings import Settings, embedded, policy
 
 
 async def review(pr, files):
@@ -101,7 +101,7 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
         pr["rejected"] = learn(api, store, root, path, pages, pr.setdefault("prior", []))
     tools = os.getenv("REPO_TOOLS") == "true" and bool(batches)
-    remote = tools and hosted.enabled()
+    remote = tools and embedded() and Settings.load().backend == "sprites"
     if tools and not remote and (
         snap := prepare(
             api,
@@ -119,7 +119,7 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     limits = policy()
     limit = limits.request_chars
     # One Sprite serves every batch and is deleted before anything is posted.
-    sandbox = Checkout(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
+    sandbox = Sandbox(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
                        [f["filename"] for b in batches for f in b], token) if remote else nullcontext()
     async with sandbox:
         while pending:

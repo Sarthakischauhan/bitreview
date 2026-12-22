@@ -72,7 +72,7 @@ class Boundaries(unittest.TestCase):
 
     def test_scanner_sees_imports(self):
         imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
-        self.assertLessEqual({"garmrr.services.batching", "garmrr.services.hosted"}, imported)
+        self.assertLessEqual({"garmrr.services.batching", "garmrr.services.sandbox"}, imported)
 
     def test_every_package_has_a_layer(self):
         packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
@@ -96,6 +96,11 @@ class Boundaries(unittest.TestCase):
         for path in (SRC / "garmrr").rglob("*.py"):
             if path.parent.name != "repositories":
                 self.assertNotRegex(path.read_text(), r"db\.execute|sqlite3", path)
+
+    def test_only_the_sandbox_service_drives_sprites(self):
+        users = {name for name, imports in self.modules.items() for t, a, _ in imports
+                 if targets(t, a) == "garmrr.adapters.sandbox.sprites"}
+        self.assertEqual(users, {"garmrr.services.sandbox", "garmrr.api.webhook"})  # The webhook starts the cleanup loop.
 
     def test_eval_code_stays_out_of_the_package(self):
         for path in (SRC / "garmrr").rglob("*.py"):

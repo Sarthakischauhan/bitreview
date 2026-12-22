@@ -46,7 +46,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
         data = json.dumps(message).encode()
         sig = hmac.digest(env["QUEUE_SECRET"].encode(), data, "sha256").hex()
         with patch.dict(os.environ, env), patch("garmrr.api.webhook.pool") as pool, \
-                patch("garmrr.adapters.sandbox.expiry.reap", new_callable=AsyncMock), \
+                patch("garmrr.adapters.sandbox.sprites.reap", new_callable=AsyncMock), \
                 patch.object(hosted, "dispatch", side_effect=["pending","done"]) as start, TestClient(app) as client:
             for code in (202, 200):
                 res = client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig})

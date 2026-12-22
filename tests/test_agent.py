@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmrr.adapters.sandbox import checkout
+from garmrr.services import sandbox
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
@@ -185,8 +185,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def script(call):
             self.assertEqual(self.names, ["report"])
 
-        with patch.object(checkout, "sprite_instance", side_effect=RuntimeError("no sprite")):
-            async with checkout.Checkout("o/r", "a" * 40, "b" * 40):
+        with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
+            async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40):
                 result = await self.run_agent(script, snapshot=False)
         self.assertEqual(result["coverage"]["warning"], NO_CONTEXT)
 

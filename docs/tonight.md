@@ -2,7 +2,7 @@
 
 **Finish line** • One real GitHub PR gets one COMMENT review on its current commit while your local launcher and tunnel are stopped. A redelivery produces zero additional reviews. Leave publishing off if the dry run fails.
 
-Use one Fly.io Machine in San Jose, one persistent SQLite volume and the existing Garmrr GitHub App. Send the signed webhook directly to Fly. Symphony stays on loopback. Skip Cloudflare, E2B and tracing tonight. This is a single-host rollout with downtime during replacements. Fly hosting and model usage are billable. Check the Fly estimate and set a provider spending limit before accepting external PRs.
+Use one Fly.io Machine in San Jose, one persistent SQLite volume and the existing Garmrr GitHub App. Send the signed webhook directly to Fly. Symphony stays on loopback. Skip Cloudflare and tracing tonight. This is a single-host rollout with downtime during replacements. Fly hosting and model usage are billable. Check the Fly estimate and set a provider spending limit before accepting external PRs.
 
 ## What to create and who can call it
 

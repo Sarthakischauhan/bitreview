@@ -22,7 +22,7 @@ def provider_key_name(provider, values):
 
 class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
-    backend: str = Field(default="snapshot", pattern="^(snapshot|docker|e2b|sprites)$")
+    backend: str = Field(default="snapshot", pattern="^(snapshot|docker|sprites)$")
     session_dir: Path | None = None
 
     @classmethod

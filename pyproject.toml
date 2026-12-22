@@ -18,7 +18,6 @@ dependencies = [
 harness = ["symphony-harness==0.0.18", "symphony-core==0.0.13"]
 agent = ["garmrr[harness]", "symphony-server==0.0.3"]
 worker = ["PyJWT[crypto]==2.13.0"]
-sandbox = ["e2b==2.68.0"]
 sprites = ["sprites-py==0.9.0"]
 tracing = ["opentelemetry-exporter-otlp-proto-http>=1.35,<2", "opentelemetry-sdk>=1.35,<2"]
 

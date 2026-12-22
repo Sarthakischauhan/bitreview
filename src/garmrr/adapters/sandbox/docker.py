@@ -1,12 +1,15 @@
-"""Disposable Docker Desktop workspace. No checkout mount or host shell."""
+"""Disposable containers for reviews whose source is on this host. No mounts and no host shell."""
 
 import asyncio
+import io
 import logging
 import sys
+import tarfile
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from garmrr.adapters.sandbox.shell import bounded
+from garmrr.settings import Settings, policy
 
 
 async def docker(*args, data=None):
@@ -58,3 +61,41 @@ async def docker_shell(data, budget):
                 if original is None:
                     raise
                 logging.getLogger(__name__).warning("Docker cleanup failed for %s", name, exc_info=True)
+
+
+def archive(repository):
+    stream = io.BytesIO()
+    total = 0
+    with tarfile.open(fileobj=stream, mode="w:gz") as bundle:
+        for revision in ("base", "head"):
+            for name in repository.files(revision):
+                _, path = repository.locate(revision, name)
+                total += path.stat().st_size
+                if total > 100_000_000:
+                    raise ValueError("sandbox upload budget exceeded")
+                bundle.add(path, arcname=revision + "/" + name, recursive=False)
+    return stream.getvalue()
+
+
+@asynccontextmanager
+async def lazy_shell(repository):
+    """Yield run(command), or None unless Docker is enabled. The container starts on first use."""
+    if Settings.load().backend != "docker":
+        yield None
+        return
+    budget = policy().sandbox
+    remaining, run, lock = budget.commands, None, asyncio.Lock()
+    async with AsyncExitStack() as stack:
+        async def shell(command):
+            nonlocal remaining, run
+            async with lock:
+                if remaining == 0:
+                    raise RuntimeError("Sandbox command budget exhausted")
+                if remaining is not None:
+                    remaining -= 1
+                if run is None:
+                    data = await asyncio.to_thread(archive, repository)
+                    run = await stack.enter_async_context(docker_shell(data, budget))
+                return await run(command)
+
+        yield shell

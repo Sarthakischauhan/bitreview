@@ -1,7 +1,4 @@
-"""Commands every sandbox backend shares."""
-
-# Unpack an uploaded archive that holds head/ and base/.
-UNPACK = "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review"
+"""The command wrapper every sandbox uses."""
 
 # tail keeps reading, so noisy commands finish with their real exit code and their summary survives.
 SCRIPT = r"""timeout -k 1 "$1" bash -c "$2" 2>&1 | tail -c 8000

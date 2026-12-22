@@ -1,46 +1,98 @@
-"""Fly Sprites: create, restrict and always delete them."""
+"""Fly Sprites. One method per Fly operation, no review logic."""
 
 import asyncio
+import logging
+import os
+import re
+import time
+import uuid
 from contextlib import asynccontextmanager
 
-from garmrr.adapters.sandbox.shell import UNPACK, bounded
+log = logging.getLogger(__name__)
 
 
-async def restrict(box, *hosts):
-    """Allow only these hosts. Empty rules would allow everything, so block with a name that never resolves."""
-    from sprites import NetworkPolicy, PolicyRule
+class Sprite:
+    def __init__(self, box, deadline):
+        self.box, self.deadline = box, deadline
+        self.lost = False  # A call failed because the Sprite did, not the command.
 
-    rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts or ("garmrr.invalid",)])
-    await box.update_network_policy(rules)
-    if (await box.get_network_policy()).rules != rules.rules:
-        raise RuntimeError("Sprite network policy was not confirmed")
+    async def run(self, *args, timeout=30, cwd=None):
+        from sprites import ExecError
+
+        try:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Sprite expired")
+            async with asyncio.timeout(remaining):
+                result = await self.box.run(*args, timeout=timeout, capture_output=True, check=True, cwd=cwd)
+        except Exception as exc:
+            if time.monotonic() >= self.deadline or not isinstance(exc, (ExecError, TimeoutError)):
+                self.lost = True
+            raise
+        return (result.stdout or b"").decode("utf-8", "replace")
+
+    async def succeeds(self, *args):
+        """Probe a Sprite that may be restarting. Any failure just means not yet."""
+        try:
+            await self.box.run(*args, timeout=10, capture_output=True, check=True)
+            return True
+        except Exception:
+            return False
+
+    async def write(self, path, data):
+        await (self.box.filesystem("/") / path).write_bytes(data)
+
+    async def allow_network(self, *hosts):
+        """Allow only these hosts. Empty rules would allow everything, so block with a name that never resolves."""
+        from sprites import NetworkPolicy, PolicyRule
+
+        rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts or ("garmrr.invalid",)])
+        await self.box.update_network_policy(rules)
+        if (await self.box.get_network_policy()).rules != rules.rules:
+            raise RuntimeError("Sprite network policy was not confirmed")
+
+    async def checkpoint(self):
+        await self.run("sync")
+        comment = "garmrr-" + uuid.uuid4().hex
+        raise_errors(await self.box.create_checkpoint(comment))
+        found = [c.id for c in await self.box.list_checkpoints() if c.comment == comment]
+        if not found:
+            raise RuntimeError("Sprite checkpoint was not saved")
+        return found[0]
+
+    async def restore(self, checkpoint, timeout):
+        """Fly accepts this and restores in the background. The caller must wait for it."""
+        raise_errors(await self.box.restore_checkpoint(checkpoint, timeout=timeout))
+
+
+def raise_errors(messages):
+    if any(message.type == "error" for message in messages):
+        raise RuntimeError("Sprite checkpoint operation failed")
 
 
 @asynccontextmanager
-async def sprite_instance(budget):
-    import os
-    import time
-    import uuid
-
+async def create_sprite(seconds):
+    """A Sprite with no network that is deleted on exit or after this many seconds."""
     from sprites import AsyncSpritesClient
 
-    deadline = int(time.time() + budget.lifetime_seconds + 0.999)
-    name = f"garmrr-{deadline}-{uuid.uuid4().hex[:20]}"
+    # The name carries the deadline so that reap() can find Sprites whose owner died.
+    name = f"garmrr-{int(time.time() + seconds + 0.999)}-{uuid.uuid4().hex[:20]}"
     async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:
         print("creating sprite", name, flush=True)
         started = time.monotonic()
         timer = None
 
         async def expire():
-            await asyncio.sleep(max(0, started + budget.lifetime_seconds - time.monotonic()))
+            await asyncio.sleep(max(0, started + seconds - time.monotonic()))
             await client.destroy_sprite(name)
 
         try:
-            async with asyncio.timeout(budget.lifetime_seconds):
+            async with asyncio.timeout(seconds):
                 box = await client.create_sprite(name)
             timer = asyncio.create_task(expire())
-            await restrict(box)
-            yield box, started + budget.lifetime_seconds
+            sprite = Sprite(box, started + seconds)
+            await sprite.allow_network()
+            yield sprite
         finally:
             if timer is not None and not timer.done():
                 timer.cancel()
@@ -51,25 +103,45 @@ async def sprite_instance(budget):
             print("deleted sprite", name, "elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
 
 
-@asynccontextmanager
-async def sprite_shell(data, budget):
-    import time
+async def sweep(client):
+    from sprites import ListOptions
 
-    async with sprite_instance(budget) as (box, deadline):
-        fs = box.filesystem("/")
-        # Sprites 2 file API writes are limited to 16 MiB per request.
-        for i in range(0, len(data), 8_388_608):
-            part = fs / f"/tmp/garmrr-part-{i:010d}"
-            await part.write_bytes(data[i:i + 8_388_608])
-        setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + UNPACK
-        await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
+    options = ListOptions(prefix="garmrr-")
+    expired = []
+    while True:
+        page = await client.list_sprites(options)
+        for sprite in page.sprites:
+            match = re.fullmatch(r"garmrr-([0-9]{10})-[0-9a-f]{20}", sprite.name)
+            if match and int(match[1]) <= time.time():
+                expired.append(sprite.name)
+        if not page.has_more:
+            break
+        if not page.next_continuation_token or page.next_continuation_token == options.continuation_token:
+            raise RuntimeError("Missing Sprite continuation token")
+        options.continuation_token = page.next_continuation_token
+    for name in expired:
+        try:
+            await client.destroy_sprite(name)
+        except Exception:
+            log.warning("Failed to reclaim expired Sprite %s", name)
 
-        async def run(command):
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Sprite lifetime exceeded")
-            result = await box.run(
-                *bounded(command, budget.command_seconds), capture_output=True, cwd="/tmp/review/head",
-                timeout=budget.command_seconds + 4, check=True,
-            )
-            return (result.stdout or b"").decode("utf-8", "replace")
-        yield run
+
+async def reap():
+    """Delete Sprites past their deadline, including ones left by a crashed host."""
+    from sprites import AsyncSpritesClient
+
+    async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:
+        await sweep(client)
+
+
+async def watch():
+    while True:
+        try:
+            await reap()
+        except Exception as exc:
+            log.warning("Sprite cleanup unavailable: %s", type(exc).__name__)
+        await asyncio.sleep(60)
+
+
+if __name__ == "__main__":
+    asyncio.run(reap())

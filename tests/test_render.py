@@ -25,7 +25,7 @@ def render_env():
 
 class Render(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.enterContext(patch("garmrr.adapters.sandbox.expiry.reap", new_callable=AsyncMock))
+        self.enterContext(patch("garmrr.adapters.sandbox.sprites.reap", new_callable=AsyncMock))
 
     def test_private_routes_and_readiness(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
@@ -36,27 +36,23 @@ class Render(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.post(route, json={}).status_code, 404)
             self.assertEqual(client.post("/webhook", json={}).status_code, 404)
 
-    async def test_inprocess_verification_uses_remote_shell(self):
+    async def test_in_process_agent_runs_proofs_in_a_sandbox(self):
         case = json.loads(Path("evals/cases/py-return-contract-caller.json").read_text())
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, {**render_env(), "EXECUTION_BACKEND": "e2b", "SNAPSHOT_ROOT": tmp, "AGENT_URL": "http://invalid.invalid"}
+            os.environ, {**render_env(), "EXECUTION_BACKEND": "docker", "SNAPSHOT_ROOT": tmp, "AGENT_URL": "http://invalid.invalid"}
         ), patch("garmrr.adapters.symphony.live", investigator), patch(
-            "e2b.AsyncSandbox.create", new_callable=AsyncMock
-        ) as create:
-            box = create.return_value
-            box.commands.run.return_value = SimpleNamespace(stdout="test result")
+            "garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
+        ) as docker:
             payload = dict(case, snapshot=replay.snapshot(case, Path(tmp)), rules=[], guidance={},
                            min_severity="medium", base_context={})
             mount(agent_app)
             result = await review(payload, replay.changed_files(*replay.trees(case)))
             self.assertEqual([r["stage"] for r in result["stages"]], ["review"])
             self.assertEqual(len(result["comments"]), 1)
-            create.assert_awaited_once()
-            self.assertFalse(create.call_args.kwargs["allow_internet_access"])
-            self.assertFalse(create.call_args.kwargs["network"]["allow_public_traffic"])
-            self.assertIn("unittest discover", box.commands.run.call_args.args[0])
-            box.kill.assert_awaited_once()
+            commands = [call.args for call in docker.await_args_list]
+            self.assertEqual([c[0] for c in commands], ["run", "exec", *["exec"] * 4, "rm"])
+            self.assertIn("unittest discover", commands[2][-1])
 
     def test_signed_queue_retry_waits_for_completion(self):
         import hmac
@@ -89,11 +85,11 @@ class Render(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(done.headers["X-Garmrr-Done"], "a-1")
                 self.assertIsNone(claim(db))
 
-    async def test_sprite_cleanup_and_policy_before_upload(self):
+    async def test_sprites_start_blocked_and_are_always_deleted(self):
+        import asyncio
         from unittest.mock import MagicMock
         from sprites import NetworkPolicy, PolicyRule
-        from garmrr.adapters.sandbox.sprites import sprite_shell
-        from garmrr.settings import policy
+        from garmrr.adapters.sandbox.sprites import create_sprite
 
         with patch.dict(os.environ, render_env()), patch("sprites.AsyncSpritesClient") as cls:
             client = cls.return_value.__aenter__.return_value
@@ -102,30 +98,25 @@ class Render(unittest.IsolatedAsyncioTestCase):
             client.destroy_sprite = AsyncMock()
             box.update_network_policy = AsyncMock()
             box.get_network_policy = AsyncMock(return_value=NetworkPolicy())
-            with self.assertRaises(RuntimeError):
-                async with sprite_shell(b"secret", policy().sandbox):
+            with self.assertRaisesRegex(RuntimeError, "network policy"):
+                async with create_sprite(60):
                     self.fail("policy must fail closed")
-            box.filesystem.assert_not_called()
             client.destroy_sprite.assert_awaited_once()
             box.get_network_policy.return_value = NetworkPolicy([PolicyRule(domain="garmrr.invalid", action="allow")])
-            part = box.filesystem.return_value.__truediv__.return_value
-            part.write_bytes = AsyncMock()
             box.run = AsyncMock(return_value=SimpleNamespace(stdout=b"test passed"))
-            async with sprite_shell(b"tar", policy().sandbox) as run:
-                self.assertEqual(await run("pytest"), "test passed")
-            part.write_bytes.assert_awaited_once_with(b"tar")
+            async with create_sprite(60) as sprite:
+                self.assertEqual(await sprite.run("pytest"), "test passed")
             self.assertEqual(client.destroy_sprite.await_count, 2)
-            import asyncio
-            budget = SimpleNamespace(lifetime_seconds=0.02, command_seconds=1)
-            async with sprite_shell(b"tar", budget) as run:
+            async with create_sprite(0.02) as sprite:
                 await asyncio.sleep(0.05)
                 self.assertEqual(client.destroy_sprite.await_count, 3)
                 with self.assertRaises(TimeoutError):
-                    await run("pytest")
+                    await sprite.run("pytest")
+                self.assertTrue(sprite.lost)
             self.assertEqual(client.destroy_sprite.await_count, 3)
 
     async def test_sweep_only_expired_review_sprites(self):
-        from garmrr.adapters.sandbox.expiry import sweep
+        from garmrr.adapters.sandbox.sprites import sweep
 
         old = "garmrr-1000000000-" + "a" * 20
         live = "garmrr-9999999999-" + "b" * 20

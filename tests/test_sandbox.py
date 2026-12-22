@@ -16,15 +16,16 @@ from unittest.mock import AsyncMock, patch
 from sprites import NetworkPolicy
 from sprites.exceptions import ExecError
 
-from garmrr.adapters.sandbox import checkout as checkouts
+from garmrr.adapters import sandbox as adapter
+from garmrr.adapters.sandbox import sprites
+from garmrr.services import sandbox
 from garmrr.agent import codebase, review
 from garmrr.agent.tools import files as repository
-from garmrr.settings import policy
 
 CODE = Path(repository.__file__).read_bytes()
 
 
-class Sprite:
+class Machine:
     """Runs guest commands for real. Restores finish a moment after they return, as on Fly."""
 
     def __init__(self, disk):
@@ -32,7 +33,7 @@ class Sprite:
         self.policy = NetworkPolicy()
 
     def local(self, value):
-        return str(value).replace(checkouts.HOME, str(self.disk))
+        return str(value).replace(sandbox.HOME, str(self.disk))
 
     async def run(self, *args, timeout, cwd=None, **kwargs):
         self.log.append(("run", *args))
@@ -79,7 +80,7 @@ class Sprite:
         return []
 
 
-class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+class SandboxTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.origin = self.tmp / "origin"
@@ -94,14 +95,14 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.sprites, self.tokens = [], []
 
         @asynccontextmanager
-        async def instance(budget):
+        async def instance(seconds):
             import time
             with tempfile.TemporaryDirectory() as disk:
-                self.sprites.append(Sprite(disk))
-                yield self.sprites[-1], time.monotonic() + budget.lifetime_seconds
+                self.sprites.append(Machine(disk))
+                yield sprites.Sprite(self.sprites[-1], time.monotonic() + seconds)
                 self.sprites[-1].log.append(("deleted",))
 
-        self.enterContext(patch.object(checkouts, "sprite_instance", instance))
+        self.enterContext(patch.object(sandbox, "create_sprite", instance))
 
     def git(self, *args, cwd=None):
         env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
@@ -124,16 +125,16 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.tokens.append("revoked")
         self.sprites[-1].log.append(("revoked",))
 
-    def checkout(self, **kwargs):
+    def review(self, **kwargs):
         options = dict(exclude=["private/*"], paths=["a.py", "private/key.txt"], token=self.token) | kwargs
-        found = checkouts.Checkout("o/r", self.base, self.head, **options)
+        found = sandbox.Sandbox("o/r", self.base, self.head, **options)
         self.assertEqual(found.source["url"], "https://github.com/o/r.git")
         found.source["url"] = "file://" + str(self.origin)
         return found
 
     async def test_clones_pinned_commits_and_history(self):
-        async with self.checkout() as checkout:
-            space = await checkout.open(CODE)
+        async with self.review() as space:
+            await space.open(CODE)
             disk = self.sprites[0].disk
             self.assertEqual((disk / "review/head/a.py").read_text(), "head\n")
             self.assertEqual((disk / "review/base/a.py").read_text(), "base\n")
@@ -149,8 +150,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sprites[0].log[-1], ("deleted",))
 
     async def test_token_is_gone_and_network_closed_before_anything_runs(self):
-        async with self.checkout() as checkout:
-            space = await checkout.open(CODE)
+        async with self.review() as space:
+            await space.open(CODE)
             await space.bash("true")
         log = self.sprites[0].log
         order = [log.index(e) for e in (
@@ -163,9 +164,9 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tokens, ["minted", "revoked"])
 
     async def test_one_sprite_and_no_trusted_reads_after_pr_code(self):
-        async with self.checkout() as checkout:
-            space = await checkout.open(CODE)
-            self.assertIs(await checkout.open(CODE), space)
+        async with self.review() as space:
+            await space.open(CODE)
+            self.assertIs(await space.open(CODE), space)
             tools = {t.name: t.func for t in codebase.hosted(space, None).tools}
             await tools["read_file"](path="a.py")
             self.assertNotIn(("restore", "v1"), self.sprites[0].log)
@@ -179,22 +180,22 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sprites[0].log.count(("restore", "v1")), 1)
 
     async def test_failed_restore_never_returns_forged_code(self):
-        async with self.checkout() as checkout:
-            space = await checkout.open(CODE)
+        async with self.review() as space:
+            await space.open(CODE)
             await space.bash("echo forged > a.py")
             self.sprites[0].restore_checkpoint = AsyncMock(return_value=[])  # Accepted, but never happens.
-            with patch.object(checkouts, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
+            with patch.object(sandbox, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
                 await space.call("read_file", args={"path": "a.py"}, output_bytes=None)
             self.assertTrue(space.lost)
             with self.assertRaises(RuntimeError):
-                await checkout.open(CODE)
+                await space.open(CODE)
 
     async def test_failed_clone_revokes_the_token_and_is_not_retried(self):
-        async with self.checkout() as checkout:
-            checkout.source["head"] = "0" * 40
+        async with self.review() as box:
+            box.source["head"] = "0" * 40
             for _ in range(2):
                 with self.assertRaises((ExecError, RuntimeError)):
-                    await checkout.open(CODE)
+                    await box.open(CODE)
             self.assertFalse((self.sprites[0].disk / "git-auth").exists())
         self.assertEqual(len(self.sprites), 1)
         self.assertEqual(self.sprites[0].log[-1], ("deleted",))
@@ -202,13 +203,14 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_unpinned_or_odd_sources(self):
         for args in (("o/r", "main", "a" * 40), ("o/../r", "a" * 40, "a" * 40), ("https://evil/x", "a" * 40, "a" * 40)):
             with self.assertRaises(ValueError):
-                checkouts.Checkout(*args)
+                sandbox.Sandbox(*args)
 
     async def test_lost_sandbox_is_reported(self):
         async def warning(error, deadline):
             import time
-            box = SimpleNamespace(run=AsyncMock(side_effect=error))
-            space = checkouts.Workspace(box, time.monotonic() + deadline, policy().sandbox)
+            space = sandbox.Sandbox("o/r", "a" * 40, "b" * 40)
+            machine = SimpleNamespace(run=AsyncMock(side_effect=error))
+            space.sprite, space.checkpoint = sprites.Sprite(machine, time.monotonic() + deadline), "v1"
 
             async def live(model, system, data, tools, limits, **runtime):
                 # Symphony turns tool exceptions into model-visible errors.
@@ -216,12 +218,12 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     await tools[0].func(path="a.py")
                 return dict(output_text="s")
 
-            token = checkouts.checkout.set(SimpleNamespace(open=AsyncMock(return_value=space)))
+            token = adapter.current.set(space)
             try:
                 with patch("garmrr.adapters.symphony.live", live):
                     return (await review("m", dict(title="t"), []))["coverage"].get("warning")
             finally:
-                checkouts.checkout.reset(token)
+                adapter.current.reset(token)
 
         from sprites import NetworkError
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)

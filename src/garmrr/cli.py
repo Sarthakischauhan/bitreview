@@ -25,8 +25,6 @@ def doctor():
     secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
     required = ["APP_ID", "BOT_LOGIN", secret]
     required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
-    if cfg.backend == "e2b":
-        required.append("E2B_API_KEY")
     if cfg.backend == "sprites":
         required.append("SPRITES_TOKEN")
     missing = [name for name in required if not os.getenv(name)]
@@ -35,7 +33,6 @@ def doctor():
     for module, enabled in (
         ("core_harness", True),
         ("jwt", True),
-        ("e2b", cfg.backend == "e2b"),
         ("sprites", cfg.backend == "sprites"),
         ("opentelemetry", os.getenv("LANGFUSE_PUBLIC_KEY")),
     ):
@@ -148,7 +145,7 @@ def main():
     elif cmd == "sandbox-check":
         from importlib.resources import files
 
-        from garmrr.adapters.sandbox.check import check
+        from garmrr.services.sandbox_check import check
 
         if not os.getenv("SPRITES_TOKEN"):
             parser.error("Set SPRITES_TOKEN in .env")

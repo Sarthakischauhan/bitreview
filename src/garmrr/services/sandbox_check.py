@@ -4,7 +4,7 @@ import time
 
 import httpx
 
-from garmrr.adapters.sandbox.checkout import HOME, Checkout
+from garmrr.services.sandbox import HOME, Sandbox
 
 
 async def check(repository, tools_source):
@@ -20,18 +20,18 @@ async def check(repository, tools_source):
         if not passed:
             raise SystemExit("Do not enable hosted reviews until this passes.")
 
-    async with Checkout(repository, base, head, paths=["README.md"]) as checkout:
-        workspace = await checkout.open(tools_source)
+    async with Sandbox(repository, base, head, paths=["README.md"]) as sandbox:
+        await sandbox.open(tools_source)
         step("create Sprite, clone two commits, save checkpoint")
 
         async def read():
-            return await workspace.call("read_file", args={"path": "README.md"}, output_bytes=2000)
+            return await sandbox.call("read_file", args={"path": "README.md"}, output_bytes=2000)
 
         before = await read()
         step("read a file", "README.md@head:1:" in before)
-        out = await workspace.bash("timeout 8 git ls-remote https://github.com/" + repository)
+        out = await sandbox.bash("timeout 8 git ls-remote https://github.com/" + repository)
         step("network is blocked after the clone", "exit=0" not in out)
-        await workspace.bash("echo forged > README.md; sudo sh -c 'echo forged > " + HOME + "/repository.py'")
+        await sandbox.bash("echo forged > README.md; sudo sh -c 'echo forged > " + HOME + "/repository.py'")
         step("overwrite the source and tools as root")
         step("restore the checkpoint and read the original file", await read() == before)
     step("delete Sprite")

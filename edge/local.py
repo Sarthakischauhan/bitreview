@@ -172,7 +172,6 @@ def run(real=False):
                     allowed = {
                         "SESSION_DIR",
                         "EXECUTION_BACKEND",
-                        "SPRITES_TOKEN",
                         "GARMRR_RUN_TOKEN",
                         "LANGFUSE_PUBLIC_KEY",
                         "LANGFUSE_SECRET_KEY",

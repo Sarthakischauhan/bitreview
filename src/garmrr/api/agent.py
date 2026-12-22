@@ -27,6 +27,10 @@ async def authorize(request, context):
     )
 
 
+if Settings.load().backend == "sprites" and not embedded():
+    # Services own the Sprite, so the agent must share their process to use it.
+    raise RuntimeError("EXECUTION_BACKEND=sprites needs GARMRR_IN_PROCESS=true. Use docker with a separate agent")
+
 runs = RunManager(**policy().server.model_dump())
 # Agent sessions own their provider registries. Generic chat submissions are disabled.
 config = ServerConfig(

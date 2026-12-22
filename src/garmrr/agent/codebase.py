@@ -7,8 +7,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from importlib.resources import files as resources
 from pathlib import Path
 
-from garmrr.adapters.sandbox.checkout import checkout
-from garmrr.adapters.sandbox.local import lazy_shell
+from garmrr.adapters import sandbox
+from garmrr.adapters.sandbox.docker import lazy_shell
 from garmrr.agent.tools.files import RepoTools, resolve
 from garmrr.models.diff import patch_lines
 from garmrr.settings import policy
@@ -60,7 +60,7 @@ def local(pr, calls):
     return repo, lambda **args: asyncio.to_thread(checker.read_file, **args)
 
 
-def hosted(workspace, calls):
+def hosted(remote, calls):
     """Same tool schemas, but every call runs in the Sprite that holds the source."""
     budget = policy()
     left = {"calls": calls, "bytes": budget.repository_bytes}
@@ -74,7 +74,7 @@ def hosted(workspace, calls):
                 if left["calls"] is not None:
                     left["calls"] -= 1
                 limit = min((v for v in (left["bytes"], budget.tool_output_bytes) if v is not None), default=None)
-                result = json.loads(await workspace.call(name, args=args, output_bytes=limit))
+                result = json.loads(await remote.call(name, args=args, output_bytes=limit))
                 text = result["text"]
                 if left["bytes"] is not None:
                     text = text.encode()[:left["bytes"]].decode(errors="ignore")
@@ -84,15 +84,15 @@ def hosted(workspace, calls):
         return invoke
 
     async def read(**args):
-        return json.loads(await workspace.call("read_file", args=args, output_bytes=budget.tool_output_bytes))["text"]
+        return json.loads(await remote.call("read_file", args=args, output_bytes=budget.tool_output_bytes))["text"]
 
-    return Codebase(RepoTools(".").tools(wrap=wrap), reads, read, workspace.bash, lambda: workspace.lost)
+    return Codebase(RepoTools(".").tools(wrap=wrap), reads, read, remote.bash, lambda: remote.lost)
 
 
 @asynccontextmanager
 async def open_codebase(pr, patches, calls=None):
     async with AsyncExitStack() as stack:
-        codebase, remote = None, checkout.get()
+        codebase, remote = None, sandbox.current.get()
         try:
             if remote:
                 code = resources("garmrr.agent.tools").joinpath("files.py").read_bytes()

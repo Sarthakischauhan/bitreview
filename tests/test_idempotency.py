@@ -109,16 +109,16 @@ class RestartTests(unittest.TestCase):
         self.event()
         self.assertEqual(len(self.reviewed), 1)
 
-    def test_every_batch_shares_one_checkout(self):
+    def test_every_batch_shares_one_sandbox(self):
         made = []
 
-        def checkout(*args):
+        def sandbox(*args):
             made.append(args)
             return nullcontext()
 
         self.github.files = [{"filename": f"{n}.py", "patch": PATCH + "z" * 30000} for n in range(3)]
-        with patch.object(pull_request, "Checkout", checkout):
-            self.event(GARMRR_COORDINATED="true", REPO_TOOLS="true")
+        with patch.object(pull_request, "Sandbox", sandbox):
+            self.event(GARMRR_IN_PROCESS="true", EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
         self.assertEqual(len(self.reviewed), 3)
         (repository, base, head, _, paths, _), = made
         self.assertEqual((repository, base, head, len(paths)), ("o/r", "c" * 40, "a" * 40, 3))

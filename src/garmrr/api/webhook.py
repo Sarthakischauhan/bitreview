@@ -66,9 +66,8 @@ async def lifespan(application):
         from garmrr.api.agent import app as agent
 
         mount(agent)
-        key = {"sprites": "SPRITES_TOKEN", "e2b": "E2B_API_KEY"}.get(Settings.load().backend)
-        if key and not os.getenv(key):
-            raise RuntimeError(f"{key} required for sandbox verification")
+        if Settings.load().backend == "sprites" and not os.getenv("SPRITES_TOKEN"):
+            raise RuntimeError("SPRITES_TOKEN is required for the sprites backend")
     policy()  # Fail startup on invalid operator YAML before accepting jobs.
     if hosted.enabled():
         if not embedded() or os.getenv("GARMRR_QUEUE_ONLY") != "true" or not os.getenv("COORDINATOR_URL", "").startswith("https://"):
@@ -85,7 +84,7 @@ async def lifespan(application):
         application.state.threads = threads
         cleanup = None
         if embedded() and Settings.load().backend == "sprites":
-            from garmrr.adapters.sandbox.expiry import watch
+            from garmrr.adapters.sandbox.sprites import watch
 
             cleanup = asyncio.create_task(watch())
         try:
