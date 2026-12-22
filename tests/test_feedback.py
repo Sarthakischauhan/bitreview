@@ -1,17 +1,18 @@
 import asyncio
-import json
+import io
 import os
 import sqlite3
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 import httpx
-from fastapi.testclient import TestClient
 
-from garmrr.agent import prompts
-from garmrr.api import service
-from garmrr.github import app, pipeline
-from garmrr.github.feedback import learn
+from garmrr.agent import prompts, review
+from garmrr.adapters.github import auth as app
+from garmrr.repositories.reviews import Reviews
+from garmrr.services import pull_request
+from garmrr.services.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -66,7 +67,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
+            rejected = learn(api, Reviews(self.db), "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,
@@ -78,17 +79,28 @@ class LearningTests(unittest.TestCase):
         )
         self.assertEqual(rejected, ["Race", "Null deref"])
 
+    def test_dry_run_prints_what_it_would_post(self):
+        finding = dict(path="a.py", line=1, side="RIGHT", severity="high", proven=False, body="Null deref")
+
+        async def agent_review(model, pr, files, sandbox=None):
+            return {"summary": "Change", "comments": [finding]}
+
+        posts, out = [], io.StringIO()
+        with github(False, posts) as api, patch("garmrr.agent.review", agent_review), redirect_stdout(out):
+            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, False))
+        self.assertEqual(posts, [])
+        self.assertIn('"line": 1, "severity": "high", "proven": false, "body": "Null deref"', out.getvalue())
+        self.assertIn("Null deref", self.db.execute("SELECT report FROM runs").fetchone()[0])
+
     def run_process(self, broken=False):
         posts, sent = [], []
-        real = httpx.AsyncClient
 
-        def agent_call(req):
-            sent.append(json.loads(req.content))
-            return httpx.Response(200, json={"summary": "Change", "comments": []})
+        async def agent_review(model, pr, files, sandbox=None):
+            sent.append(pr)
+            return {"summary": "Change", "comments": []}
 
-        mock = lambda **kw: real(transport=httpx.MockTransport(agent_call), **kw)
-        with github(broken, posts) as api, patch("garmrr.github.pipeline.httpx.AsyncClient", mock):
-            asyncio.run(pipeline.process(api, self.db, "/repos/o/r/pulls/1", pr, True))
+        with github(broken, posts) as api, patch("garmrr.agent.review", agent_review):
+            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, True))
         return posts, sent
 
     def test_rejected_reach_agent(self):
@@ -101,8 +113,9 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(sent[0]["rejected"], [])
         self.assertEqual(len(posts), 1)
 
-    def test_reviewer_passes_rejected_feedback(self):
-        with patch("garmrr.review.orchestrator.ask", return_value={"summary": "Change", "findings": []}) as ask:
-            TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
-        self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
-        self.assertIn("rejected_feedback", prompts.POLICY)
+    def test_agent_sees_rejected_feedback(self):
+        record = {"model": "m:x", "output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
+        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
+            asyncio.run(review("m:x", dict(pr, rejected=["Race"]), files))
+        self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
+        self.assertIn("rejected_feedback", prompts.REVIEW)

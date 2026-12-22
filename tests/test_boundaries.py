@@ -1,4 +1,4 @@
-"""Package boundaries: the agent never touches GitHub credentials, the worker reaches the agent only over HTTP."""
+"""Layer rules: models know nothing outside themselves, adapters wrap the outside, repositories own SQL."""
 
 import ast
 import unittest
@@ -7,8 +7,18 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src"
 
 
+LAYERS = {
+    "models": {"models"},
+    "repositories": {"repositories"},
+    "adapters": {"adapters", "models", "settings"},
+    "agent": {"agent", "adapters", "models", "settings"},
+    "services": {"services", "agent", "adapters", "repositories", "models", "settings"},
+    "api": {"api", "services", "adapters", "repositories", "models", "settings"},
+}
+
+
 def area(module):
-    """garmrr.review.orchestrator -> agent, garmrr.contract -> contract, garmrr -> ''."""
+    """garmrr.agent.reviewer -> agent, garmrr -> ''."""
     parts = module.split(".")
     return parts[1] if len(parts) > 1 else ""
 
@@ -37,7 +47,7 @@ def modules():
 
 
 def targets(target, alias):
-    """`from garmrr.agent import review` imports garmrr.review.orchestrator; `from garmrr.config import x` imports config."""
+    """`from garmrr.services import hosted` imports garmrr.services.hosted."""
     if alias:
         path = SRC.joinpath(*target.split("."), alias)
         if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
@@ -61,39 +71,45 @@ class Boundaries(unittest.TestCase):
         return bad
 
     def test_scanner_sees_imports(self):
-        self.assertIn("garmrr.github.pipeline", self.modules)
-        imported = {targets(t, a) for t, a, _ in self.modules["garmrr.github.pipeline"]}
-        self.assertIn("garmrr.config", imported)
-        lazy = {targets(t, a) for t, a, _ in self.modules["garmrr.review.orchestrator"]}
-        self.assertIn("garmrr.tools.repository", lazy)
+        imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
+        self.assertLessEqual({"garmrr.services.batching", "garmrr.services.sandbox"}, imported)
+
+    def test_every_package_has_a_layer(self):
+        packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
+        self.assertEqual(packages, set(LAYERS))
 
     def test_imports_are_absolute(self):
         relative = [f"{n}:{line}" for n, imports in self.modules.items()
                     for target, _, line in imports if target.startswith("relative")]
         self.assertEqual(relative, [])
 
-    def test_agent_and_tools_never_import_github_or_config(self):
-        bad = self.violations({"agent", "review", "tools"}, lambda imported, _: imported in {"github", "config"})
+    def test_layers(self):
+        for layer, allowed in LAYERS.items():
+            self.assertEqual(self.violations({layer}, lambda dep, _: dep not in allowed), [])
+
+    def test_agent_never_touches_github(self):
+        bad = [name for name, imports in self.modules.items() if area(name) == "agent"
+               for t, a, _ in imports if targets(t, a).startswith(("garmrr.adapters.github", "garmrr.adapters.coordinator"))]
         self.assertEqual(bad, [])
 
-    def test_github_talks_to_the_agent_only_over_http(self):
-        bad = self.violations({"github"}, lambda imported, target: imported in {"agent", "tools"} or target.startswith("garmrr.review.") and target not in {"garmrr.review.ranking", "garmrr.review.models"})
-        self.assertEqual(bad, [])
+    def test_only_repositories_write_sql(self):
+        for path in (SRC / "garmrr").rglob("*.py"):
+            if path.parent.name != "repositories":
+                self.assertNotRegex(path.read_text(), r"db\.execute|sqlite3", path)
 
-    def test_tools_import_only_contract(self):
-        bad = self.violations({"tools"}, lambda imported, own: imported not in {"contract", own})
-        self.assertEqual(bad, [])
+    def test_only_the_sandbox_service_drives_sprites(self):
+        users = {name for name, imports in self.modules.items() for t, a, _ in imports
+                 if targets(t, a) == "garmrr.adapters.sandbox.sprites"}
+        self.assertEqual(users, {"garmrr.services.sandbox"})
 
-    def test_contract_imports_nothing_from_garmrr(self):
-        bad = self.violations({"contract"}, lambda imported, _: True)
-        self.assertEqual(bad, [])
+    def test_eval_code_stays_out_of_the_package(self):
+        for path in (SRC / "garmrr").rglob("*.py"):
+            self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
 
-    def test_eval_is_a_leaf(self):
-        bad = self.violations({"eval"}, lambda imported, own: imported not in {"agent", "review", "tools", "config", "contract", own})
-        self.assertEqual(bad, [])
-        others = {area(n) for n in self.modules} - {"eval"}
-        bad = self.violations(others, lambda imported, _: imported == "eval")
-        self.assertEqual(bad, [])
+    def test_guest_modules_stand_alone(self):
+        # These are copied into the sandbox, which has no garmrr package.
+        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.guest"):
+            self.assertEqual(self.modules[name], [])
 
     def test_no_private_names_across_packages(self):
         bad = []

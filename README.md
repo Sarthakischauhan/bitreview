@@ -4,37 +4,46 @@
 
 ## Folder structure
 
-| Path | Responsibility |
+| Path | What it holds |
 | --- | --- |
-| `edge/` | Cloudflare Worker and local workerd launcher |
-| `src/garmrr/api/` | Signed webhook and private reviewer HTTP endpoints |
-| `src/garmrr/jobs/` | SQLite job leases, retries and worker pool |
-| `src/garmrr/github/` | App tokens, snapshots, feedback, incremental PRs and publishing |
-| `src/garmrr/review/` | Typed requests, investigation, verification, ranking and suppression |
-| `src/garmrr/agent/` | Symphony sessions, packaged prompts and trusted skills |
-| `src/garmrr/tools/` and `execution/` | Read-only repository tools and optional E2B execution |
-| `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
-| `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
-| `tests/` and `deploy/` | Regression checks and process supervision |
+| `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
+| `src/garmrr/api/` | `jobs.py` receives Cloudflare Queue deliveries. `webhook.py` receives GitHub directly when there is no Worker. `events.py` checks signatures and picks the job |
+| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs, own the sandbox |
+| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
+| `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
+| `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
+| `src/garmrr/models/` | The data everything passes around: diffs, comments and safe text. No I/O |
+| `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
+| `edge/` | Cloudflare Worker, Durable Object and local demo |
+| `tests/` and `deploy/` | Tests and deployment helpers |
 
-Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with up to five inline findings by default. It never approves, requests changes or merges.
+Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
+
+Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
+
+Choose a provider, model and reasoning effort globally or per stage (`review`, `answer`) in [runs.yaml](src/garmrr/runs.yaml). See [local setup and examples](SETUP.md).
+
+## Hosted trial
+
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process receives signed jobs and runs the agent. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests. The direct webhook path below remains available for local and always-on deployments.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    GH[GitHub] --> Edge[Cloudflare Worker]
-    Edge --> API[Webhook receiver]
-    API --> Queue[(SQLite)]
-    Queue --> W[GitHub worker]
-    W --> A[Private Symphony service]
-    A --> S[Read-only snapshots]
-    A --> E[Optional E2B verifier]
-    A --> W
-    W --> GH
+    GH[GitHub] --> W[Cloudflare Worker]
+    W --> Q[Cloudflare Queue]
+    Q --> J["garmrr process: /jobs"]
+    J <-->|lease, done receipts| DO[Durable Object]
+    J --> A[Review agent]
+    A <-->|read, test| S[One Fly Sprite per PR]
+    A --> P[Posted review]
+    P --> GH
 ```
+
+Without Cloudflare, GitHub calls `/webhook` on the same process and SQLite holds the queue.
 
 ## Use it
 
@@ -45,7 +54,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 
-After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat an identical inline comment on the same line.
+After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
 
 **Ask questions**. Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
@@ -63,8 +72,7 @@ Configure each repository with an optional `.garmrr.json` on its base branch.
     {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
   ],
   "guidance": ["AGENTS.md", "CLAUDE.md"],
-  "min_severity": "medium",
-  "max_comments": 5
+  "min_severity": "medium"
 }
 ```
 
@@ -73,7 +81,7 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - path_rules adds up to 30 rule sets that apply only to batches containing a matching file.
 - guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
 - min_severity set to high drops medium findings after verification.
-- max_comments limits comments per review from 1 to 10.
+- Existing `max_comments` settings are ignored. Reviews have no finding count limit.
 
 ## Learning
 
@@ -81,38 +89,45 @@ Before each review Garmr reads feedback on its own inline comments in that PR. A
 
 ## Repository tools
 
-Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent mounts that volume read-only and never sees GitHub credentials.
+Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent only reads them and is never given GitHub credentials. With Sprites, the Sprite clones the code itself and nothing is downloaded here.
 
-The model can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
+The agent runs in one loop and decides what to read, when to test and when to stop. It can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
 
 - Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
 - Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
-- By default a tool set allows 40 calls and 120,000 bytes of output, then answers that the budget is exhausted. Snapshots are capped at 20,000 files and 300 MB, and the worker keeps the 30 most recent per repository.
+- Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. The worker retains up to 30 snapshots per repository.
 - If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
 
 ## Run it
 
 Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run `docker compose up` behind a tunnel. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
-**Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
+**Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. One process holds the GitHub key and the model key. The agent only gets read, test and report tools, and code from a pull request runs only inside the sandbox.
+
+## Run configuration
+
+[Three-hour deployment checklist](docs/tonight.md) · [Operator YAML](src/garmrr/runs.yaml)
+
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped. Provider costs can accumulate until a run ends.
 
 ## Review limits
 
-- Each batch includes up to 42,000 patch characters and nearby base code around the first hunk of up to five files. Missing and oversized patches are skipped. At most four batches run per review.
-- A separate Symphony session challenges candidates using the configured verification model. Findings must point to proposed added lines. The default is read-only. Optional E2B commands run only during verification.
+- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Missing patches are skipped. Model context limits still apply.
+- One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
+- With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation
 
-`eval/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [eval/README.md](eval/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
+`evals/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [evals/README.md](evals/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
 
 ```sh
-python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
-python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
-python -m garmrr.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
-python -m garmrr.eval.compare eval/results/diff.json eval/results/tools.json
+python -m evals.replay --mode diff --cassettes evals/cassettes/diff --cassette-mode record --out evals/results/diff.json
+python -m evals.replay --mode diff --cassettes evals/cassettes/diff --out evals/results/diff.json
+python -m evals.replay --mode tools --cassettes evals/cassettes/tools --cassette-mode record --out evals/results/tools.json
+python -m evals.compare evals/results/diff.json evals/results/tools.json
 ```
 
 Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
@@ -122,7 +137,7 @@ Recording needs the model key. Replay reads only the recorded responses, so CI n
 In a Python 3.12 virtual environment, from the repository root:
 
 ```sh
-pip install -e '.[agent,worker]'
+pip install -e '.[sprites,tracing]'
 python -m unittest discover -s tests -t .
 ```
 

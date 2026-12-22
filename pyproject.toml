@@ -9,14 +9,14 @@ description = "Self-hosted GitHub reviews powered by Symphony"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "PyYAML>=6.0.2,<7",
   "httpx==0.28.1", "pydantic>=2.12,<3", "python-dotenv>=1.1",
   "fastapi==0.141.1", "uvicorn==0.52.1",
+  "PyJWT[crypto]==2.13.0", "symphony-harness==0.0.18", "symphony-core==0.0.13",
 ]
 
 [project.optional-dependencies]
-agent = ["symphony-server==0.0.3", "symphony-harness==0.0.18", "symphony-core==0.0.13"]
-worker = ["PyJWT[crypto]==2.13.0"]
-sandbox = ["e2b==2.68.0"]
+sprites = ["sprites-py==0.9.0"]
 tracing = ["opentelemetry-exporter-otlp-proto-http>=1.35,<2", "opentelemetry-sdk>=1.35,<2"]
 
 [project.scripts]
@@ -26,7 +26,7 @@ garmrr = "garmrr.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-garmrr = ["agent/prompts/*.md", "agent/skills/*/SKILL.md"]
+garmrr = ["runs.yaml", "agent/prompts/*.md"]
 
 [tool.ruff]
 line-length = 110

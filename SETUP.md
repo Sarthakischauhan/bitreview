@@ -1,8 +1,10 @@
 # Setup
 
+For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/render.md). The tunnel and Fly Machine steps below are separate alternatives.
+
 ## Start locally
 
-Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd, the backend and the agent, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
+Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd and garmrr, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
 
 For an existing app such as Garmrr, keep your current secrets. On a fresh checkout run:
 
@@ -23,7 +25,7 @@ cloudflared tunnel --url http://127.0.0.1:8787
 
 Point the app webhook at the tunnel URL followed by `/webhook`. Install the app on the target repositories and open a non-draft PR. Check `.venv/bin/garmrr logs --follow`. To post, set `PUBLISH=true`, restart the launcher and comment `/garmrr review`. Dry runs still use model credits. Stop with Ctrl+C.
 
-The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080. Keep port 8000 private.
+The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080.
 
 ## 1. Register the GitHub App
 
@@ -49,26 +51,44 @@ An existing app from the polling version works too: turn on webhooks, add the th
 
 ## 2. Model key
 
-`REVIEW_MODEL` picks the model as `provider:model`. Set the matching key.
+Edit [runs.yaml](src/garmrr/runs.yaml) or set `GARMRR_RUN_CONFIG` to a trusted YAML file. Restart after editing. Keep keys in `.env`. Set both provider and model together. For example, to spend more reasoning on reviews, edit the existing defaults and stages.
+
+```yaml
+defaults:
+  provider: openai
+  model: gpt-5.4-mini
+  reasoning_effort: low
+stages:
+  review: {reasoning_effort: high}
+  answer: {provider: anthropic, model: claude-sonnet-5-5, reasoning_effort: null}
+```
+
+This example needs both keys. Omit a stage field to inherit its default. Use `null` to leave effort to the provider. Symphony receives the selected effort directly, so choose a level your model supports. Model precedence is stage environment variable (e.g. `REVIEW_MODEL_REVIEW`), stage YAML, `REVIEW_MODEL`, then YAML defaults. Environment model values use `provider:model`.
+
+After `./local.sh`, run a real patch-only review with `.venv/bin/garmrr review --local --base origin/main`. The agent sees only the diff and nothing is posted. To let it read the repository, use `./local.sh --real` with `REPO_TOOLS=true` and your GitHub App settings. Set `EXECUTION_BACKEND=docker` to let it run tests in disposable containers, or keep the read-only snapshot default.
 
 | Model | Key |
 | --- | --- |
 | `openai:gpt-5.4-mini` (default) | `OPENAI_API_KEY` |
 | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+| `vercel:openai/gpt-5.4-mini` | `AI_GATEWAY_API_KEY` |
+
+### Vercel AI Gateway
+
+Set `AI_GATEWAY_API_KEY` in .env. Symphony also accepts `VERCEL_AI_GATEWAY_API_KEY`. For gateway-only reviews, remove any direct `REVIEW_MODEL` or stage overrides and edit the existing defaults in runs.yaml.
+
+```yaml
+defaults:
+  provider: vercel
+  model: openai/gpt-5.4-mini
+  reasoning_effort: medium
+```
+
+Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_REVIEW=vercel:openai/gpt-5.4-mini`. Only stages using direct providers need their respective keys.
 
 ## 3a. Run on Fly.io (always on)
 
-Needs [flyctl](https://fly.io/docs/flyctl/install/) and a Fly account. One always-on 1 GB machine with a 1 GB volume runs both services, so the GitHub key and the model key share that machine; use Docker Compose when you want them in separate containers.
-
-```sh
-fly launch --no-deploy --copy-config --name <your-app-name>
-fly volumes create garmrr_data --size 1
-fly secrets set APP_ID=<id> BOT_LOGIN='garmrr[bot]' WEBHOOK_SECRET=<secret> \
-  OPENAI_API_KEY=<key> APP_PRIVATE_KEY="$(cat app.pem)"
-fly deploy
-```
-
-Your webhook URL is `https://<your-app-name>.fly.dev/webhook`. Logs: `fly logs`.
+Follow the [three-hour rollout](docs/tonight.md) to stage secrets, deploy one persistent machine and test before publishing.
 
 ## 3b. Run on your machine
 
@@ -78,7 +98,7 @@ docker compose up -d --build
 cloudflared tunnel --url http://localhost:8080
 ```
 
-The tunnel prints an `https://….trycloudflare.com` address; your webhook URL is that address plus `/webhook`. Quick tunnels change on restart, so update the app each time or use a named tunnel. Logs: `docker compose logs -f worker agent`.
+The tunnel prints an `https://….trycloudflare.com` address; your webhook URL is that address plus `/webhook`. Quick tunnels change on restart, so update the app each time or use a named tunnel. Logs: `docker compose logs -f`.
 
 ## 4. Connect the webhook
 
@@ -97,7 +117,7 @@ sequenceDiagram
     G->>B: webhook (signed)
     B-->>G: 202
     B->>G: read PR, files, snapshots
-    B->>B: plan, investigate, verify
+    B->>B: review with tools
     B->>G: COMMENT review when PUBLISH=true
 ```
 

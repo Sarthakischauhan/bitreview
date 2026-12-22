@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from garmrr.jobs.queue import claim, enqueue, renew, finish
-from garmrr.storage.database import connect
+from garmrr.repositories.jobs import claim, enqueue, renew, finish
+from garmrr.repositories.database import connect
 
 
 class Jobs(unittest.TestCase):

@@ -2,6 +2,8 @@
 
 **Goal**  Catch regressions that matter, explain how to reproduce them, and keep repeat feedback out of the PR.
 
+**Superseded** by the single-agent design in [Architecture](docs/architecture.md). The separate planning, specialist and verification stages below were built, then replaced by one agent with rules in its tools.
+
 **Current implementation**  See [the package map](README.md#folder-structure) and [operations guide](docs/architecture.md). The checklist below records the original quality targets. Several are partially implemented, including pinned snapshots, staged review, feedback, incremental updates, specialist routing and isolated verification. Remaining release gates include live sandbox and tracing checks, a labeled quality comparison and a hosted load test.
 
 ## P0 · Measure quality and investigate across files

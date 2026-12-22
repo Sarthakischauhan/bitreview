@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: garmrr
+    runtime: docker
+    region: oregon
+    plan: free
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /readyz
+    envVars:
+      - key: COORDINATOR_URL
+        sync: false
+      - key: REVIEW_WORKERS
+        value: "1"
+      - key: REPO_TOOLS
+        value: "true"
+      - key: SNAPSHOT_ROOT
+        value: /snapshots
+      - key: STATE_DB
+        value: /data/reviews.sqlite3
+      - key: EXECUTION_BACKEND
+        value: sprites
+      - key: PUBLISH
+        value: "false"
+      - key: BOT_LOGIN
+        value: "garmrr[bot]"
+      - key: APP_ID
+        sync: false
+      - key: INSTALLATION_ID
+        sync: false
+      - key: APP_PRIVATE_KEY
+        sync: false
+      - key: QUEUE_SECRET
+        sync: false
+      # For Vercel-only deployments replace OPENAI_API_KEY with AI_GATEWAY_API_KEY.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SPRITES_TOKEN
+        sync: false

@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -13,37 +12,41 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr.settings import Settings
-from garmrr.storage.database import connect
+from garmrr.repositories.database import connect
+from garmrr.repositories.reviews import Reviews
+from garmrr.settings import STAGES, Settings, provider_key_name
 
 
 def doctor():
     cfg = Settings.load()
-    provider = cfg.model.partition(":")[0].upper()
-    required = ["APP_ID", "BOT_LOGIN", "WEBHOOK_SECRET", f"{provider}_API_KEY"]
-    if cfg.backend == "e2b":
-        required.append("E2B_API_KEY")
+    providers = {cfg.stage_model(stage, cfg.model).partition(":")[0].upper()
+                 for stage in STAGES}
+    secret = "QUEUE_SECRET" if os.getenv("COORDINATOR_URL") else "WEBHOOK_SECRET"
+    required = ["APP_ID", "BOT_LOGIN", secret]
+    required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
+    if cfg.backend == "sprites":
+        required.append("SPRITES_TOKEN")
     missing = [name for name in required if not os.getenv(name)]
     if not os.getenv("APP_PRIVATE_KEY") and not Path(os.getenv("APP_PRIVATE_KEY_PATH", "app.pem")).is_file():
         missing.append("app.pem")
     for module, enabled in (
         ("core_harness", True),
         ("jwt", True),
-        ("e2b", cfg.backend == "e2b"),
+        ("sprites", cfg.backend == "sprites"),
         ("opentelemetry", os.getenv("LANGFUSE_PUBLIC_KEY")),
     ):
         if enabled and not find_spec(module):
             missing.append(module)
     if missing:
         raise SystemExit("Missing: " + ", ".join(missing))
-    from garmrr.github.app import app_token
+    from garmrr.adapters.github.auth import app_token
 
     try:
         app_token()
     except Exception:
         raise SystemExit("Invalid GitHub App signing configuration") from None
-    with connect() as db:
-        db.execute("SELECT 1 FROM jobs")
+    with connect():  # Opening it creates or checks the schema.
+        pass
     print("Local configuration OK. Credentials have not been sent to providers.")
 
 
@@ -51,9 +54,7 @@ def logs(follow):
     with connect() as db:
         seen = set()
         while True:
-            for n, review_id, path, status, report in db.execute(
-                "SELECT rowid,id,path,status,report FROM runs WHERE status!='running' ORDER BY rowid"
-            ):
+            for review_id, path, status, report in Reviews(db).finished_runs():
                 if review_id in seen:
                     continue
                 print(review_id, path, status, report, flush=True)
@@ -64,8 +65,8 @@ def logs(follow):
 
 
 async def local_review(base):
-    from garmrr.config import select
-    from garmrr.review.orchestrator import review
+    from garmrr.agent import review
+    from garmrr.services.batching import select
 
     def git(*args):
         return subprocess.check_output(["git", *args])
@@ -90,11 +91,12 @@ async def local_review(base):
 def main():
     parser = argparse.ArgumentParser(prog="garmrr")
     cmds = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "doctor", "worker", "agent", "serve", "eval"):
+    for name in ("init", "doctor", "serve", "eval"):
         cmds.add_parser(name, add_help=name != "eval")
     cmds.add_parser("dev").add_argument("--real", action="store_true")
     cmds.add_parser("logs").add_argument("--follow", action="store_true")
     cmds.add_parser("replay").add_argument("review_id")
+    cmds.add_parser("sandbox-check").add_argument("--repo", default="Sarthakischauhan/garmrr")
     manual = cmds.add_parser("review")
     target = manual.add_mutually_exclusive_group(required=True)
     target.add_argument("--local", action="store_true")
@@ -112,7 +114,7 @@ def main():
             f.write(
                 "BOT_LOGIN=garmrr[bot]\nAPP_ID=\nWEBHOOK_SECRET="
                 + secrets.token_hex(32)
-                + "\nOPENAI_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
+                + "\nOPENAI_API_KEY=\nAI_GATEWAY_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
             )
         print("Created .env. Configure the same webhook secret in GitHub.")
         return
@@ -133,29 +135,39 @@ def main():
                 check=True,
             )
         os.execv(sys.executable, [sys.executable, "edge/local.py"] + (["--real"] if args.real else []))
-    if cmd in ("doctor", "review", "eval", "logs", "replay"):
+    if cmd in ("doctor", "review", "eval", "logs", "replay", "sandbox-check"):
         load_dotenv(".env", interpolate=False)
     if Path("app.pem").is_file():
         os.environ.setdefault("APP_PRIVATE_KEY_PATH", "app.pem")
     if cmd == "doctor":
         doctor()
+    elif cmd == "sandbox-check":
+        from importlib.resources import files
+
+        from garmrr.services.sandbox_check import check
+
+        if not os.getenv("SPRITES_TOKEN"):
+            parser.error("Set SPRITES_TOKEN in .env")
+        asyncio.run(check(args.repo, files("garmrr.agent.tools").joinpath("files.py").read_bytes()))
     elif cmd == "logs":
         logs(args.follow)
     elif cmd == "replay":
         with connect() as db:
-            row = db.execute("SELECT report FROM runs WHERE id=?", (args.review_id,)).fetchone()
-            if not row:
+            report = Reviews(db).report(args.review_id)
+            if not report:
                 parser.error("Unknown review ID")
-            print(json.dumps(json.loads(row[0]), indent=2))
+            print(json.dumps(json.loads(report), indent=2))
     elif cmd == "eval":
-        os.execv(sys.executable, [sys.executable, "-m", "garmrr.eval.replay", *rest])
+        if not Path("evals/replay.py").is_file():
+            parser.error("Run eval from the Garmrr checkout")
+        os.execv(sys.executable, [sys.executable, "-m", "evals.replay", *rest])
     elif cmd == "review":
         if args.local:
             asyncio.run(local_review(args.base))
         else:
             import re
 
-            from garmrr.jobs.queue import enqueue
+            from garmrr.repositories.jobs import enqueue
 
             installation = os.getenv("INSTALLATION_ID", "")
             if (
@@ -166,27 +178,9 @@ def main():
             ):
                 parser.error("Set one INSTALLATION_ID and supply --repo owner/name --pr NUMBER")
             enqueue((int(installation), args.repo, args.pr, "review"))
-            print("Queued for worker")
-    elif cmd == "worker":
-        import threading
-
-        from garmrr.jobs.worker import pool
-
-        stop = threading.Event()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, lambda *_: stop.set())
-        with pool() as threads:
-            while not stop.wait(1):
-                if not all(t.is_alive() for t in threads):
-                    raise SystemExit("Consumer stopped unexpectedly")
+            print("Queued for the running garmrr serve")
     else:
         import uvicorn
 
-        backend = cmd == "serve"
-        name = "webhook" if backend else "service"
-        uvicorn.run(
-            f"garmrr.api.{name}:app",
-            host=os.getenv("HOST", "127.0.0.1"),
-            port=int(os.getenv("PORT", "8080" if backend else "8000")),
-            access_log=False,
-        )
+        uvicorn.run("garmrr.app:create_app", factory=True, host=os.getenv("HOST", "127.0.0.1"),
+                    port=int(os.getenv("PORT", "8080")), access_log=False)

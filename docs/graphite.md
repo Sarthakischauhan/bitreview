@@ -8,7 +8,7 @@ flowchart LR
         G1[New PR] --> G2["Codebase-aware review<br/>mechanism undocumented"] --> G3["Categorized comment<br/>with committable fix"] --> G4["Acceptance and<br/>downvote dashboard"]
     end
     subgraph B["Garmr"]
-        B1[Webhook] --> B2["Plan, investigate with tools,<br/>verify in a fresh session"] --> B3["Severity comment<br/>with suggestion"] --> B4["Reactions feed rejected<br/>findings; replay scores"]
+        B1[Webhook] --> B2["One agent reads, tests<br/>and reports through tools"] --> B3["Severity comment<br/>with suggestion"] --> B4["Reactions feed rejected<br/>findings; replay scores"]
     end
 ```
 
@@ -16,10 +16,10 @@ flowchart LR
 | --- | --- | --- |
 | Trigger | Automatically on new PRs in selected repos | Webhooks for opened, new commits, ready, commands and replies |
 | Context | "Analyzes your entire codebase" | Pinned base and head snapshots with seven read-only tools |
-| Verification | Not documented | Separate verifier session; evidence must come from files actually read |
+| Verification | Not documented | Quoted evidence must match the source. Optional tests run on base and head, and garmrr judges the exit codes |
 | Comment types | Logic, edge cases, security, performance, accidentally committed code | High or medium severity only |
 | Fixes | Committable suggestion on every comment | Suggestion only when small and certain |
-| Size limit | Skips PRs over 200,000 characters | Up to 4 batches of 42,000 patch characters |
+| Size limit | Skips PRs over 200,000 characters | Configurable batch target, no default batch count limit |
 | Custom rules | UI prompts, file-based rules by glob, templates | `.garmrr.json` rules, path rules, guidance files |
 | Exclusions | By category, path, pattern, `linguist-generated`, PR filters | By path glob and `min_severity` |
 | Feedback | Accepted = led to a code change; upvote and downvote rates; per-rule metrics | Reactions and dismissal replies; rejected findings sent back to the model |

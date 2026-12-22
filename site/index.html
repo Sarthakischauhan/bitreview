@@ -383,7 +383,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
       <div class="facts">
         <div><span class="paw" data-paw></span><p><b>rules and path rules</b> for what only your team knows.</p></div>
         <div><span class="paw" data-paw></span><p><b>guidance</b> reads your AGENTS.md and CLAUDE.md by default.</p></div>
-        <div><span class="paw" data-paw></span><p><b>min_severity</b> and <b>max_comments</b> keep the noise down. five comments by default.</p></div>
+        <div><span class="paw" data-paw></span><p><b>min_severity</b> lets you choose which findings to publish.</p></div>
       </div>
     </div>
     <div class="cfg">
@@ -603,7 +603,7 @@ document.getElementById("calls").innerHTML=[["read_file","events.ts@head:140"],[
 document.getElementById("verdicts").innerHTML=[["tokens_used: 0 returns null",1],["9999 → 10000 breaks the parser",1],["a pipe in the line cuts it short",1],["count() now accepts strings",0]].map(([t,k])=>`<div class="${k?"":"x"}"><span>${esc(t)}</span><em class="${k?"ok":"no"}">${k?"kept":"dropped"}</em></div>`).join("");
 
 /* strip */
-document.getElementById("strip").innerHTML=["runs on github webhooks","comments on added lines only","five comments at most, by default","reviews only what changed since last time"].map(t=>`<span><span class="paw">${paw}</span>${t}</span>`).join("");
+document.getElementById("strip").innerHTML=["runs on github webhooks","comments on added lines only","high severity findings first","reviews only what changed since last time"].map(t=>`<span><span class="paw">${paw}</span>${t}</span>`).join("");
 
 /* config */
 const CFG=`{
@@ -616,8 +616,7 @@ const CFG=`{
     {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
   ],
   "guidance": ["AGENTS.md", "CLAUDE.md"],
-  "min_severity": "medium",
-  "max_comments": 5
+  "min_severity": "medium"
 }`;
 document.getElementById("cfg").innerHTML=esc(CFG).replace(/("[^"]*")(\s*:)/g,'<span class="k">$1</span>$2').replace(/(:\s*|\[|,\s*)("[^"]*")/g,'$1<span class="s">$2</span>');
 const cb=document.getElementById("copy");

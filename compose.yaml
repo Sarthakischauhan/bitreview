@@ -1,56 +1,38 @@
 services:
-  agent:
-    build:
-      context: .
-      target: agent
+  garmrr:
+    build: .
     restart: unless-stopped
+    ports:
+      - 127.0.0.1:8080:8080
     volumes:
-      - snapshots:/snapshots:ro
-      - sessions:/sessions
+      - data:/data
+      - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
+      - ./app.pem:/run/app.pem:ro
     environment:
-      SNAPSHOT_ROOT: /snapshots
-      REVIEW_MODEL: ${REVIEW_MODEL:-openai:gpt-5.4-mini}
-      REVIEW_SKILLS: ${REVIEW_SKILLS:-true}
-      REVIEW_SPECIALISTS: ${REVIEW_SPECIALISTS:-1}
-      REVIEW_MODEL_PLAN: ${REVIEW_MODEL_PLAN:-}
-      REVIEW_MODEL_INVESTIGATE: ${REVIEW_MODEL_INVESTIGATE:-}
-      REVIEW_MODEL_VERIFY: ${REVIEW_MODEL_VERIFY:-}
+      APP_ID: ${APP_ID:?required}
+      APP_PRIVATE_KEY_PATH: /run/app.pem
+      BOT_LOGIN: ${BOT_LOGIN:?required}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
+      INSTALLATION_ID: ${INSTALLATION_ID:-}
+      PUBLISH: ${PUBLISH:-false}
+      REPO_TOOLS: ${REPO_TOOLS:-false}
       EXECUTION_BACKEND: ${EXECUTION_BACKEND:-snapshot}
+      SPRITES_TOKEN: ${SPRITES_TOKEN:-}
+      REVIEW_WORKERS: ${REVIEW_WORKERS:-2}
+      GARMRR_RUN_CONFIG: /etc/garmrr-runs.yaml
+      REVIEW_MODEL: ${REVIEW_MODEL:-}
+      REVIEW_MODEL_REVIEW: ${REVIEW_MODEL_REVIEW:-}
+      REVIEW_MODEL_ANSWER: ${REVIEW_MODEL_ANSWER:-}
       SESSION_DIR: ${SESSION_DIR:-}
-      E2B_API_KEY: ${E2B_API_KEY:-}
-      GARMRR_RUN_TOKEN: ${GARMRR_RUN_TOKEN:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
+      VERCEL_AI_GATEWAY_API_KEY: ${VERCEL_AI_GATEWAY_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       XAI_API_KEY: ${XAI_API_KEY:-}
-  worker:
-    build:
-      context: .
-      target: worker
-    restart: unless-stopped
-    depends_on: [agent]
-    ports:
-      - 127.0.0.1:8080:8080
-    volumes:
-      - state:/state
-      - snapshots:/snapshots
-      - ./app.pem:/run/app.pem:ro
-    environment:
-      REVIEW_WORKERS: ${REVIEW_WORKERS:-2}
-      STATE_DB: /state/reviews.sqlite3
-      APP_PRIVATE_KEY_PATH: /run/app.pem
-      APP_ID: ${APP_ID:?required}
-      INSTALLATION_ID: ${INSTALLATION_ID:-}
-      BOT_LOGIN: ${BOT_LOGIN:?required}
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
-      PUBLISH: ${PUBLISH:-false}
-      REPO_TOOLS: ${REPO_TOOLS:-false}
-      SNAPSHOT_ROOT: /snapshots
 volumes:
-  state:
-  snapshots:
-  sessions:
+  data:

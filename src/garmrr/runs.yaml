@@ -1,0 +1,28 @@
+# Trusted deployment settings. null disables a nullable budget.
+defaults:
+  # Vercel AI Gateway uses provider: vercel and model: openai/gpt-5.4-mini
+  provider: openai
+  model: gpt-5.4-mini
+  reasoning_effort: null  # Provider default. Set low, medium or high if supported.
+  max_turns: null
+  max_tool_calls: null  # Reading and proving. Reporting is never capped.
+  max_runtime_seconds: null
+  max_tokens: null
+  tool_result_max_chars: 32000
+  max_parallel_tool_calls: 3
+# Each stage inherits defaults. Override individual fields as needed.
+stages:
+  review: {}
+  answer: {}  # Replies to review comments
+repository_bytes: null
+tool_output_bytes: 32000
+request_chars: null
+worker:
+  patch_chars: 42000  # Batch target. Larger individual patches get their own batch.
+  batches: null
+  context_files: 5
+sandbox:
+  commands: null
+  lifetime_seconds: 120
+  workspace_seconds: 3600  # One hosted Sprite covers the whole pull request
+  command_seconds: 20  # Each of the four runs behind one proof
