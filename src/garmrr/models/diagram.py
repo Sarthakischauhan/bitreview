@@ -5,6 +5,8 @@ import re
 from garmrr.models.text import redact
 
 STEPS = 12
+# Mermaid sketches flowcharts with rough.js. A version without this look draws them normally.
+SKETCH = "---\nconfig:\n  look: handDrawn\n---\n"
 LIMITS = {"from": 40, "to": 40, "label": 60}
 
 
@@ -36,7 +38,7 @@ def mermaid(kind, steps):
         else:
             arrows.append(f'{start}{"->>" if changed else "-->>"}{end}: {label}')
     if kind == "flow":
-        header, declared = "flowchart LR", [f'{key}["{name}"]' for name, key in names.items()]
+        header, declared = SKETCH + "flowchart LR", [f'{key}["{name}"]' for name, key in names.items()]
     else:
         # A bare "end" would close a block, so names are padded with a non-breaking space.
         header, declared = "sequenceDiagram", [f"participant {key} as \u00a0{name}\u00a0" for name, key in names.items()]

@@ -2,9 +2,8 @@
 
 import re
 
-CHIPS = "https://raw.githubusercontent.com/Sarthakischauhan/garmrr/main/assets/chips/"
-LABELS = {"high": "High severity", "medium": "Medium severity", "reproduced": "Reproduced", "fix-tested": "Fix tested"}
-CHIP = re.compile(rf'<img src="{re.escape(CHIPS)}[^>]*> ?')
+TAGS = {"high": "🔴 High", "medium": "🟡 Medium", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
+TAG_LINE = re.compile(rf"^(?:(?:{'|'.join(TAGS.values())})(?: · |$))+$\n?", re.M)
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
 
@@ -21,20 +20,20 @@ HELP = """Garmr knows these tricks. Post one as a whole top-level PR comment:
 `/garmrr` alone fetches too, and `/garmr` works as a shorter alias."""
 
 
-def chips(finding):
+def tags(finding):
     names = [finding.get("severity"), finding.get("proven") and "reproduced", finding.get("tested") and "fix-tested"]
-    return " ".join(f'<img src="{CHIPS}{n}.svg" alt="{LABELS[n]}" height="20">' for n in names if n in LABELS)
+    return " · ".join(TAGS[n] for n in names if n in TAGS)
 
 
 def plain(body):
-    """A posted comment without its chips, for anything that reads it back."""
-    return re.sub(r"\n{3,}", "\n\n", CHIP.sub("", body or "")).strip()
+    """A posted comment without its tags, for anything that reads it back."""
+    return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", body or "")).strip()
 
 
 def inline(finding):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
-    body = "\n\n".join(filter(None, (title, chips(finding), rest)))
+    body = "\n\n".join(filter(None, (title, tags(finding), rest)))
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
 
 
@@ -53,7 +52,7 @@ def cell(text):
 
 
 def table(findings):
-    rows = [f"| {chips(f)} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
+    rows = [f"| {tags(f).replace(' · ', '<br>').replace(' ', '&nbsp;')} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
             f"| `{cell(f['path'].replace('`', ''))}:{f['line']}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 

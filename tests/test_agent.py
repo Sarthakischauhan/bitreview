@@ -13,6 +13,7 @@ from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.tools.files import snapshot_from_files
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
+from garmrr.models.diagram import SKETCH
 from garmrr.models.diff import patch_lines, changes
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -102,7 +103,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("one diagram", await call("draw", kind="flow", steps=steps))
 
         self.assertEqual((await self.run_agent(script))["diagram"], "\n    ".join([
-            "flowchart LR", 'n0["report.py"]', 'n1["total()"]', 'n0 -->|"passes"| n1', 'n1 ==>|"raises error b"| n0']))
+            SKETCH + "flowchart LR", 'n0["report.py"]', 'n1["total()"]', 'n0 -->|"passes"| n1', 'n1 ==>|"raises error b"| n0']))
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
