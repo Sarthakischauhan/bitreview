@@ -1,38 +1,31 @@
-"""Run one agent session on Symphony, live or from a recorded cassette."""
+"""Run one agent session on Symphony, and let a host observe or replace it."""
 
 import asyncio
-import hashlib
 import json
-import os
 import time
 import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
 from functools import partial
-from pathlib import Path
 
 from garmrr.adapters.tracing import span
 from garmrr.settings import Settings, policy
 
+# Hooks for hosts. trace collects records, stage_runner tracks live runs, interceptor may skip them.
 trace = ContextVar("trace", default=None)
 stage_runner = ContextVar("stage_runner", default=None)
+interceptor = ContextVar("interceptor", default=None)
 
 
 class StageCancelled(Exception):
     """An operator stopped this session."""
 
 
-def key(model, system, data, tools):
-    names = sorted(t.name for t in tools)
-    text = json.dumps([model, system, data, names], ensure_ascii=False, sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest()[:24]
-
-
 async def live(model, system, data, tools, limits, *, reasoning_effort=None, session_id=None, run_id=None, sink=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig, PersistenceAddon
 
-    from garmrr.adapters.journal import CheckpointJournal
+    from garmrr.adapters.symphony_journal import CheckpointJournal
 
     directory = Settings.load().session_dir
     started = time.monotonic()
@@ -65,23 +58,17 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None, ses
 
 
 async def complete(model, system, data, tools=(), limits=None, stage="review", outcome=None):
-    """Run one session. outcome() captures what its tools collected, so cassettes can replay it."""
+    """Run one session and return its record. outcome() adds what its tools collected."""
     settings = Settings.load()
     if limits is None:
         limits = policy().limits(stage)
     model = settings.stage_model(stage, model)
-    mode = os.getenv("CASSETTE_MODE", "live")
-    folder = os.getenv("CASSETTE_DIR")
     effort = policy().effort(stage)
-    identity = [model, effort] if effort else model
-    path = Path(folder) / f"{stage}-{key(identity, system, data, tools)}.json" if folder else None
-    if mode == "replay":
-        record = json.loads(path.read_text())
-    else:
+
+    async def run():
         with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
-            invoke = partial(live, model, system, data, tools, dict(limits or {}))
-            if effort is not None:
-                invoke = partial(invoke, reasoning_effort=effort)
+            options = {} if effort is None else {"reasoning_effort": effort}
+            invoke = partial(live, model, system, data, tools, dict(limits), **options)
             runner = stage_runner.get()
             record = await (runner(stage, invoke) if runner else invoke())
             if outcome:
@@ -91,9 +78,13 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
                 observation.set_attribute("gen_ai.usage.input_tokens", usage.get("prompt_tokens", 0))
                 observation.set_attribute("gen_ai.usage.output_tokens", usage.get("completion_tokens", 0))
                 observation.set_attribute("garmrr.tool_calls", len(record.get("tool_calls", [])))
-        if mode == "record" and path:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
+            return record
+
+    if intercept := interceptor.get():
+        request = dict(stage=stage, model=model, effort=effort, system=system, data=data, tools=[t.name for t in tools])
+        record = await intercept(request, run)
+    else:
+        record = await run()
     if (log := trace.get()) is not None:
         log.append(dict(record, stage=stage, model=model, reasoning_effort=effort))
     return record

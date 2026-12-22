@@ -3,6 +3,7 @@
 import time
 import uuid
 from dataclasses import dataclass
+
 from garmrr.repositories.database import connect
 
 LEASE = 90

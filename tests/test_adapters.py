@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from core_harness import Checkpoint
-from garmrr.adapters.journal import CheckpointJournal
+from garmrr.adapters.symphony_journal import CheckpointJournal
 from garmrr.adapters.sandbox.local import lazy_shell
 from garmrr.adapters.tracing import span
 from garmrr.agent.tools.files import RepoTools, snapshot_from_files

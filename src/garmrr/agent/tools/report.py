@@ -1,6 +1,6 @@
 """The only way a finding gets out. Refusals tell the agent what to fix."""
 
-from garmrr.domain.findings import comment, heading
+from garmrr.models.comment import comment, heading
 
 NEARBY = 2
 

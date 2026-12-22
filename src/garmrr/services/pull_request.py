@@ -11,14 +11,16 @@ import httpx
 from garmrr.adapters import coordinator
 from garmrr.adapters.agent_client import connect_agent
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import base_context, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
-from garmrr.adapters.sandbox.workspace import Checkout
-from garmrr.domain.findings import rank, review_input
-from garmrr.domain.models import ReviewResult
-from garmrr.domain.policy import GUIDANCE, batch_rules, commands, helped, review_markers, select
+from garmrr.adapters.sandbox.checkout import Checkout
+from garmrr.models.comment import rank
+from garmrr.models.diff import review_input
+from garmrr.models.messages import ReviewResult
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import hosted, threads
+from garmrr.services.batching import batch_rules, select
+from garmrr.services.commands import commands, helped, review_markers
 from garmrr.services.feedback import learn
 from garmrr.settings import policy
 

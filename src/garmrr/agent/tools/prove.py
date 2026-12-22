@@ -5,7 +5,7 @@ import base64
 import re
 import shlex
 
-from garmrr.domain.sanitize import redact
+from garmrr.models.text import redact
 
 SHOWN = 3000
 

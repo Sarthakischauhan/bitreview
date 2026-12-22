@@ -5,8 +5,49 @@ import json
 import re
 from urllib.parse import quote
 
-from garmrr.domain.policy import validate
 from garmrr.settings import policy
+
+GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
+KEYS = {
+    "rules",
+    "exclude",
+    "automatic",
+    "path_rules",
+    "guidance",
+    "min_severity",
+    "max_comments",
+}
+
+
+def validate(config):
+    """Check one repository's .garmrr.json."""
+    if not isinstance(config, dict) or set(config) - KEYS:
+        raise ValueError("Unknown policy")
+    for name in ("rules", "exclude", "guidance"):
+        if not strings(config.get(name, [])):
+            raise ValueError(name)
+    if len(config.get("guidance", [])) > 10:
+        raise ValueError("guidance")
+    scoped = config.get("path_rules", [])
+    if not isinstance(scoped, list) or len(scoped) > 30 or not all(
+        isinstance(r, dict)
+        and set(r) == {"path", "rules"}
+        and isinstance(r["path"], str)
+        and strings(r["rules"])
+        for r in scoped
+    ):
+        raise ValueError("path_rules")
+    if type(config.get("automatic", True)) is not bool:
+        raise ValueError("automatic")
+    if config.get("min_severity", "medium") not in ("medium", "high"):
+        raise ValueError("min_severity")
+    # Old base-branch policies must continue to load without truncating reviews.
+    config.pop("max_comments", None)
+    return config
+
+
+def strings(values):
+    return isinstance(values, list) and all(isinstance(v, str) for v in values)
 
 
 def load_config(api, root, sha):

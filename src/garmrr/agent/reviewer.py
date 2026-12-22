@@ -7,7 +7,8 @@ from garmrr.agent.codebase import open_codebase
 from garmrr.agent.prompts import REVIEW
 from garmrr.agent.tools.prove import Prover
 from garmrr.agent.tools.report import Reporter
-from garmrr.domain.findings import rank, review_input, summarize
+from garmrr.models.comment import rank, summarize
+from garmrr.models.diff import review_input
 from garmrr.settings import policy
 
 

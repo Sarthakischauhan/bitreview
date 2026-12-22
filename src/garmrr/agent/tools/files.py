@@ -9,7 +9,6 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-
 SNAPSHOT_ROOT = None
 MAX_FILE = 1_000_000
 MAX_FILES = 20_000

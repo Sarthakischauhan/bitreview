@@ -14,8 +14,8 @@ from contextlib import AsyncExitStack, nullcontext
 from contextvars import ContextVar
 from importlib.resources import files
 
-from garmrr.adapters.sandbox.remote import restrict, sprite_instance
 from garmrr.adapters.sandbox.shell import bounded
+from garmrr.adapters.sandbox.sprites import restrict, sprite_instance
 from garmrr.settings import policy
 
 HOME = "/home/sprite/garmrr"
@@ -50,16 +50,16 @@ class Workspace:
     async def write(self, name, data):
         await (self.box.filesystem("/") / f"{HOME}/{name}").write_bytes(data)
 
-    async def runner(self, op, timeout=30, **params):
+    async def guest(self, op, timeout=30, **params):
         encoded = base64.b64encode(json.dumps(dict(op=op, **params)).encode()).decode()
-        return await self.command("python3", "-I", HOME + "/runner.py", encoded, timeout=timeout)
+        return await self.command("python3", "-I", HOME + "/guest.py", encoded, timeout=timeout)
 
     async def call(self, op, **params):
         """Run a file tool against source that no PR code has touched."""
         async with self.lock:
             if self.dirty:
                 await self.restore()
-            return await self.runner(op, **params)
+            return await self.guest(op, **params)
 
     async def bash(self, command):
         async with self.lock:
@@ -150,7 +150,7 @@ class Checkout:
         box, deadline = await self.stack.enter_async_context(sprite_instance(lifetime))
         workspace = Workspace(box, deadline, budget)
         await workspace.command("mkdir", "-p", HOME)
-        await workspace.write("runner.py", files("garmrr.adapters.sandbox").joinpath("runner.py").read_bytes())
+        await workspace.write("guest.py", files("garmrr.adapters.sandbox").joinpath("guest.py").read_bytes())
         await workspace.write("repository.py", tools_source)
         await restrict(box, "github.com")
         # The token is revoked when this block ends, before any PR code can run.
@@ -160,7 +160,7 @@ class Checkout:
                 # Sent as a file. The SDK puts exec arguments and env in the request URL.
                 await workspace.write("git-auth", (
                     f'[http "https://github.com/"]\n\textraheader = Authorization: Basic {basic}\n').encode())
-            await workspace.runner("clone", args=self.source, timeout=CLONE_SECONDS)
+            await workspace.guest("clone", args=self.source, timeout=CLONE_SECONDS)
         await restrict(box)
         await workspace.save()
         return workspace

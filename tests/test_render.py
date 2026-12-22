@@ -92,7 +92,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
     async def test_sprite_cleanup_and_policy_before_upload(self):
         from unittest.mock import MagicMock
         from sprites import NetworkPolicy, PolicyRule
-        from garmrr.adapters.sandbox.remote import sprite_shell
+        from garmrr.adapters.sandbox.sprites import sprite_shell
         from garmrr.settings import policy
 
         with patch.dict(os.environ, render_env()), patch("sprites.AsyncSpritesClient") as cls:

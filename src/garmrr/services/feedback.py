@@ -3,7 +3,7 @@ import re
 
 import httpx
 
-from garmrr.domain.constants import DISMISS, TRUSTED
+from garmrr.services.commands import DISMISS, TRUSTED
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}

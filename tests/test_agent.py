@@ -7,13 +7,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmrr.adapters.sandbox import workspace
+from garmrr.adapters.sandbox import checkout
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.tools.files import snapshot_from_files
 from garmrr.agent.tools.prove import Prover, verdict
-from garmrr.domain.findings import patch_lines, changes
+from garmrr.models.diff import patch_lines, changes
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
         "report.py": "from cart import total\n\ndef mean():\n    return total([])\n"}
@@ -185,8 +185,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def script(call):
             self.assertEqual(self.names, ["report"])
 
-        with patch.object(workspace, "sprite_instance", side_effect=RuntimeError("no sprite")):
-            async with workspace.Checkout("o/r", "a" * 40, "b" * 40):
+        with patch.object(checkout, "sprite_instance", side_effect=RuntimeError("no sprite")):
+            async with checkout.Checkout("o/r", "a" * 40, "b" * 40):
                 result = await self.run_agent(script, snapshot=False)
         self.assertEqual(result["coverage"]["warning"], NO_CONTEXT)
 

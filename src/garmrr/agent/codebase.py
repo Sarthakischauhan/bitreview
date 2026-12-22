@@ -7,10 +7,10 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from importlib.resources import files as resources
 from pathlib import Path
 
+from garmrr.adapters.sandbox.checkout import checkout
 from garmrr.adapters.sandbox.local import lazy_shell
-from garmrr.adapters.sandbox.workspace import checkout
 from garmrr.agent.tools.files import RepoTools, resolve
-from garmrr.domain.findings import patch_lines
+from garmrr.models.diff import patch_lines
 from garmrr.settings import policy
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."

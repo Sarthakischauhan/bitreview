@@ -12,9 +12,9 @@ from fastapi import FastAPI, Request, Response
 
 from garmrr.adapters.agent_client import connect_agent, mount
 from garmrr.adapters.github.auth import allowed
-from garmrr.domain.constants import COMMANDS, TRUSTED
-from garmrr.services import hosted
 from garmrr.repositories.jobs import enqueue, track_delivery
+from garmrr.services import hosted
+from garmrr.services.commands import COMMANDS, TRUSTED
 from garmrr.services.worker import pool
 from garmrr.settings import Settings, embedded, policy
 

@@ -5,8 +5,9 @@ import io
 import tarfile
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from garmrr.adapters.sandbox.docker import workspace
-from garmrr.adapters.sandbox.remote import e2b_shell, sprite_shell
+from garmrr.adapters.sandbox.docker import docker_shell
+from garmrr.adapters.sandbox.e2b import e2b_shell
+from garmrr.adapters.sandbox.sprites import sprite_shell
 from garmrr.settings import Settings, policy
 
 
@@ -31,7 +32,7 @@ async def lazy_shell(repository):
     if backend == "snapshot":
         yield None
         return
-    factory = {"docker": workspace, "sprites": sprite_shell, "e2b": e2b_shell}[backend]
+    factory = {"docker": docker_shell, "sprites": sprite_shell, "e2b": e2b_shell}[backend]
     budget = policy().sandbox
     remaining, run, lock = budget.commands, None, asyncio.Lock()
     async with AsyncExitStack() as stack:

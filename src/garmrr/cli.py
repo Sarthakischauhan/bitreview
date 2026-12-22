@@ -13,9 +13,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr.settings import STAGES, Settings, provider_key_name
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
+from garmrr.settings import STAGES, Settings, provider_key_name
 
 
 def doctor():
@@ -69,8 +69,8 @@ def logs(follow):
 
 
 async def local_review(base):
-    from garmrr.domain.policy import select
     from garmrr.agent import review
+    from garmrr.services.batching import select
 
     def git(*args):
         return subprocess.check_output(["git", *args])

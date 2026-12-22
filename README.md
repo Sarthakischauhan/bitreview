@@ -11,12 +11,12 @@
 | `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
-| `src/garmrr/domain/` | Rules with no I/O: diff anchors, comment building, output safety, repository policy |
-| `evals/` | Labeled cases and the offline runner. Not shipped in the package |
+| `src/garmrr/models/` | The data everything passes around: diffs, comments, messages and safe text. No I/O |
+| `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
 | `edge/` | Cloudflare Worker, Durable Object and local demo |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
-Calls go one way: `api` to `services` to `adapters` and `repositories`. Only `domain` is shared by all. `tests/test_boundaries.py` enforces this.
+Calls go one way: `api` to `services` to `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
 Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 

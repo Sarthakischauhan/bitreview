@@ -4,7 +4,7 @@ import time
 
 import httpx
 
-from garmrr.adapters.sandbox.workspace import HOME, Checkout
+from garmrr.adapters.sandbox.checkout import HOME, Checkout
 
 
 async def check(repository, tools_source):

@@ -27,8 +27,9 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 usage=SimpleNamespace(model_dump=lambda: {}), tool_calls=[],
             )
 
-        with patch("core_harness.CoreHarness.run", respond):
+        with patch("core_harness.CoreHarness.run", respond), patch("garmrr.api.agent.span") as span:
             response = await self.client.post("/review", json=PR)
+        self.assertEqual(span.call_args.args, ("garmrr.review",))
         self.assertEqual(response.status_code, 200, response.text)
         stage, = response.json()["stages"]
         path = "/runs/" + stage["run_id"]

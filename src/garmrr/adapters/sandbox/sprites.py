@@ -1,36 +1,9 @@
-"""Remote sandbox clients for E2B and Fly Sprites."""
+"""Fly Sprites: create, restrict and always delete them."""
 
 import asyncio
-import shlex
 from contextlib import asynccontextmanager
 
-from garmrr.adapters.sandbox.shell import bounded
-
-SETUP = "mkdir -p /tmp/review/head /tmp/review/base && tar -xzf /tmp/revisions.tar.gz -C /tmp/review"
-
-
-@asynccontextmanager
-async def e2b_shell(data, budget):
-    from e2b import AsyncSandbox
-
-    box = await AsyncSandbox.create(
-        timeout=budget.lifetime_seconds, secure=True,
-        allow_internet_access=False, network={"allow_public_traffic": False},
-    )
-    try:
-        await box.files.write("/tmp/revisions.tar.gz", data)
-        await box.commands.run(SETUP, timeout=15)
-
-        async def run(command):
-            result = await box.commands.run(
-                shlex.join(bounded(command, budget.command_seconds)),
-                cwd="/tmp/review/head", timeout=budget.command_seconds + 4,
-            )
-            return result.stdout
-
-        yield run
-    finally:
-        await asyncio.shield(box.kill())
+from garmrr.adapters.sandbox.shell import UNPACK, bounded
 
 
 async def restrict(box, *hosts):
@@ -48,6 +21,7 @@ async def sprite_instance(budget):
     import os
     import time
     import uuid
+
     from sprites import AsyncSpritesClient
 
     deadline = int(time.time() + budget.lifetime_seconds + 0.999)
@@ -87,7 +61,7 @@ async def sprite_shell(data, budget):
         for i in range(0, len(data), 8_388_608):
             part = fs / f"/tmp/garmrr-part-{i:010d}"
             await part.write_bytes(data[i:i + 8_388_608])
-        setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + SETUP
+        setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + UNPACK
         await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
 
         async def run(command):

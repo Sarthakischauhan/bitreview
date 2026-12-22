@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, patch
 from sprites import NetworkPolicy
 from sprites.exceptions import ExecError
 
-from garmrr.adapters.sandbox import workspace
+from garmrr.adapters.sandbox import checkout as checkouts
 from garmrr.agent import codebase, review
 from garmrr.agent.tools import files as repository
 from garmrr.settings import policy
@@ -32,7 +32,7 @@ class Sprite:
         self.policy = NetworkPolicy()
 
     def local(self, value):
-        return str(value).replace(workspace.HOME, str(self.disk))
+        return str(value).replace(checkouts.HOME, str(self.disk))
 
     async def run(self, *args, timeout, cwd=None, **kwargs):
         self.log.append(("run", *args))
@@ -101,7 +101,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 yield self.sprites[-1], time.monotonic() + budget.lifetime_seconds
                 self.sprites[-1].log.append(("deleted",))
 
-        self.enterContext(patch.object(workspace, "sprite_instance", instance))
+        self.enterContext(patch.object(checkouts, "sprite_instance", instance))
 
     def git(self, *args, cwd=None):
         env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
@@ -126,7 +126,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
     def checkout(self, **kwargs):
         options = dict(exclude=["private/*"], paths=["a.py", "private/key.txt"], token=self.token) | kwargs
-        found = workspace.Checkout("o/r", self.base, self.head, **options)
+        found = checkouts.Checkout("o/r", self.base, self.head, **options)
         self.assertEqual(found.source["url"], "https://github.com/o/r.git")
         found.source["url"] = "file://" + str(self.origin)
         return found
@@ -169,7 +169,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             tools = {t.name: t.func for t in codebase.hosted(space, None).tools}
             await tools["read_file"](path="a.py")
             self.assertNotIn(("restore", "v1"), self.sprites[0].log)
-            out = await space.bash("cat a.py ../base/a.py; for f in a.py ../base/a.py ../../repository.py ../../runner.py; do echo forged > $f; done")
+            out = await space.bash("cat a.py ../base/a.py; for f in a.py ../base/a.py ../../repository.py ../../guest.py; do echo forged > $f; done")
             self.assertTrue(out.startswith("head\nbase\n"), out)
             self.assertIn("forged", await space.bash("cat a.py"))
             self.assertIn("a.py@head:1: head", await tools["read_file"](path="a.py"))
@@ -183,7 +183,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             space = await checkout.open(CODE)
             await space.bash("echo forged > a.py")
             self.sprites[0].restore_checkpoint = AsyncMock(return_value=[])  # Accepted, but never happens.
-            with patch.object(workspace, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
+            with patch.object(checkouts, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
                 await space.call("read_file", args={"path": "a.py"}, output_bytes=None)
             self.assertTrue(space.lost)
             with self.assertRaises(RuntimeError):
@@ -202,13 +202,13 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_unpinned_or_odd_sources(self):
         for args in (("o/r", "main", "a" * 40), ("o/../r", "a" * 40, "a" * 40), ("https://evil/x", "a" * 40, "a" * 40)):
             with self.assertRaises(ValueError):
-                workspace.Checkout(*args)
+                checkouts.Checkout(*args)
 
     async def test_lost_sandbox_is_reported(self):
         async def warning(error, deadline):
             import time
             box = SimpleNamespace(run=AsyncMock(side_effect=error))
-            space = workspace.Workspace(box, time.monotonic() + deadline, policy().sandbox)
+            space = checkouts.Workspace(box, time.monotonic() + deadline, policy().sandbox)
 
             async def live(model, system, data, tools, limits, **runtime):
                 # Symphony turns tool exceptions into model-visible errors.
@@ -216,12 +216,12 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     await tools[0].func(path="a.py")
                 return dict(output_text="s")
 
-            token = workspace.checkout.set(SimpleNamespace(open=AsyncMock(return_value=space)))
+            token = checkouts.checkout.set(SimpleNamespace(open=AsyncMock(return_value=space)))
             try:
                 with patch("garmrr.adapters.symphony.live", live):
                     return (await review("m", dict(title="t"), []))["coverage"].get("warning")
             finally:
-                workspace.checkout.reset(token)
+                checkouts.checkout.reset(token)
 
         from sprites import NetworkError
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)

@@ -5,7 +5,7 @@ import tarfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from garmrr.adapters.sandbox.docker import workspace
+from garmrr.adapters.sandbox.docker import docker_shell
 from garmrr.settings import Sandbox
 
 
@@ -23,7 +23,7 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
     async def test_boot_and_teardown(self):
         with patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock) as cli:
             data = snapshot()
-            async with workspace(data, Sandbox()) as run:
+            async with docker_shell(data, Sandbox()) as run:
                 await run("cat marker")
             start, upload, command, cleanup = cli.await_args_list
             self.assertIn("--network=none", start.args)
@@ -34,30 +34,30 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_does_not_mask_startup_error(self):
         with patch("garmrr.adapters.sandbox.docker.docker", side_effect=[RuntimeError("startup"), RuntimeError("cleanup")]), self.assertLogs("garmrr.adapters.sandbox.docker"):
             with self.assertRaisesRegex(RuntimeError, "startup"):
-                async with workspace(snapshot(), Sandbox()):
+                async with docker_shell(snapshot(), Sandbox()):
                     self.fail()
 
     async def test_upload_failure(self):
         with patch("garmrr.adapters.sandbox.docker.docker", side_effect=["", RuntimeError("upload"), ""]) as cli:
             with self.assertRaisesRegex(RuntimeError, "upload"):
-                async with workspace(snapshot(), Sandbox()):
+                async with docker_shell(snapshot(), Sandbox()):
                     self.fail()
             self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
 
     async def test_cancel(self):
         with patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock) as cli:
             with self.assertRaises(asyncio.CancelledError):
-                async with workspace(snapshot(), Sandbox()):
+                async with docker_shell(snapshot(), Sandbox()):
                     raise asyncio.CancelledError
             self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
 
     @unittest.skipUnless(os.getenv("GARMRR_DOCKER_TEST") == "1", "requires Docker Desktop")
     async def test_actual_container(self):
-        async with workspace(snapshot(), Sandbox()) as run:
+        async with docker_shell(snapshot(), Sandbox()) as run:
             result = await run("cat marker ../base/marker")
             self.assertEqual(result.strip(), "headbase\nexit=0")
             await run("touch previous")
-        async with workspace(snapshot(), Sandbox()) as run:
+        async with docker_shell(snapshot(), Sandbox()) as run:
             self.assertEqual((await run("test ! -e previous")).strip(), "exit=0")
 
 

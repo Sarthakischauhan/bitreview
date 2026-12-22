@@ -4,9 +4,9 @@ import os
 import threading
 from contextlib import contextmanager
 
-from garmrr.services import pull_request
-from garmrr.repositories.jobs import LEASE, claim, finish, renew
 from garmrr.repositories.database import connect
+from garmrr.repositories.jobs import LEASE, claim, finish, renew
+from garmrr.services import pull_request
 
 log = logging.getLogger(__name__)
 

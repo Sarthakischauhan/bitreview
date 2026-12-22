@@ -2,10 +2,9 @@ import os
 import re
 
 from garmrr.adapters.agent_client import connect_agent
-
 from garmrr.adapters.coordinator import guard
-from garmrr.domain.sanitize import redact
-from garmrr.domain.constants import DISMISS, TRUSTED
+from garmrr.models.text import redact
+from garmrr.services.commands import DISMISS, TRUSTED
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
 

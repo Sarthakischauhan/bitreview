@@ -1,9 +1,9 @@
 """Disposable Docker Desktop workspace. No checkout mount or host shell."""
 
 import asyncio
-import uuid
 import logging
 import sys
+import uuid
 from contextlib import asynccontextmanager
 
 from garmrr.adapters.sandbox.shell import bounded
@@ -27,7 +27,7 @@ async def docker(*args, data=None):
 
 
 @asynccontextmanager
-async def workspace(data, budget):
+async def docker_shell(data, budget):
     name = "garmrr-" + uuid.uuid4().hex
     try:
         await docker(

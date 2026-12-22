@@ -1,4 +1,4 @@
-"""Layer rules: domain knows nothing outside itself, adapters wrap the outside, repositories own SQL."""
+"""Layer rules: models know nothing outside themselves, adapters wrap the outside, repositories own SQL."""
 
 import ast
 import unittest
@@ -8,12 +8,12 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 LAYERS = {
-    "domain": {"domain", "settings"},
+    "models": {"models"},
     "repositories": {"repositories"},
-    "adapters": {"adapters", "domain", "settings"},
-    "agent": {"agent", "adapters", "domain", "settings"},
-    "services": {"services", "adapters", "repositories", "domain", "settings"},
-    "api": {"api", "agent", "services", "adapters", "repositories", "domain", "settings"},
+    "adapters": {"adapters", "models", "settings"},
+    "agent": {"agent", "adapters", "models", "settings"},
+    "services": {"services", "adapters", "repositories", "models", "settings"},
+    "api": {"api", "agent", "services", "adapters", "repositories", "models", "settings"},
 }
 
 
@@ -72,7 +72,7 @@ class Boundaries(unittest.TestCase):
 
     def test_scanner_sees_imports(self):
         imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
-        self.assertLessEqual({"garmrr.domain.policy", "garmrr.services.hosted"}, imported)
+        self.assertLessEqual({"garmrr.services.batching", "garmrr.services.hosted"}, imported)
 
     def test_every_package_has_a_layer(self):
         packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
@@ -97,6 +97,10 @@ class Boundaries(unittest.TestCase):
             if path.parent.name != "repositories":
                 self.assertNotRegex(path.read_text(), r"db\.execute|sqlite3", path)
 
+    def test_eval_code_stays_out_of_the_package(self):
+        for path in (SRC / "garmrr").rglob("*.py"):
+            self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
+
     def test_agent_imports_without_server(self):
         import subprocess
         import sys
@@ -107,7 +111,7 @@ class Boundaries(unittest.TestCase):
 
     def test_guest_modules_stand_alone(self):
         # These are copied into the sandbox, which has no garmrr package.
-        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.runner"):
+        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.guest"):
             self.assertEqual(self.modules[name], [])
 
     def test_no_private_names_across_packages(self):

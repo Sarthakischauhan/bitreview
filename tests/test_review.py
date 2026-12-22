@@ -44,7 +44,7 @@ class Tests(unittest.TestCase):
         budget = RunPolicy(request_chars=700)
         changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
                    for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
-        with patch("garmrr.domain.policy.policy", return_value=budget), patch.object(
+        with patch("garmrr.services.batching.policy", return_value=budget), patch.object(
             pull_request, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
             post, = self.simulate("abc", True)
@@ -362,7 +362,7 @@ class PolicyTests(unittest.TestCase):
                 load(bad)
 
     def test_path_rules(self):
-        from garmrr.domain.policy import batch_rules
+        from garmrr.services.batching import batch_rules
 
         config = {
             "rules": ["Base."],
@@ -414,7 +414,7 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_commands(self):
-        from garmrr.domain.policy import commands
+        from garmrr.services.commands import commands
 
         said = lambda *bodies, who="OWNER": [
             dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
@@ -437,7 +437,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
-        from garmrr.domain.policy import select
+        from garmrr.services.batching import select
 
         batch, skipped, excluded = select(
             [
@@ -481,7 +481,7 @@ class PolicyTests(unittest.TestCase):
             )
 
     def test_anchor(self):
-        from garmrr.domain.findings import changes
+        from garmrr.models.diff import changes
 
         _, anchors = changes(
             [

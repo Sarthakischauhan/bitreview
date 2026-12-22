@@ -97,7 +97,7 @@ class DeploymentRegression(unittest.TestCase):
             self.assertFalse(any(k.startswith("REVIEW_MODEL") for k in data))
 
     def test_structured_severity_wins(self):
-        from garmrr.domain.findings import rank
+        from garmrr.models.comment import rank
         medium = dict(severity="medium", body="**High** retry count", proven=True)
         high = dict(severity="high", body="Lost payment")
         self.assertEqual(rank([medium, high]), [high, medium])

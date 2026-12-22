@@ -2,8 +2,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from garmrr.domain.findings import comment, summarize
-from garmrr.domain.sanitize import inert, redact
+from garmrr.models.comment import comment, summarize
+from garmrr.models.text import inert, redact
 
 
 class Redact(unittest.TestCase):

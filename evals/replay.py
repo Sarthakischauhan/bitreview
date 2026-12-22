@@ -18,18 +18,19 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.parse import unquote
 
+from evals import ROOT, grade
+from evals.cassettes import cassettes
 from garmrr import agent
 from garmrr.adapters import symphony
-from garmrr.settings import Settings, policy
+from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.agent import prompts
-from garmrr.domain.findings import rank
-from garmrr.adapters.github.content import base_context, guidance, load_config
-from garmrr.domain.policy import GUIDANCE, batch_rules, select
-from evals import ROOT, grade
+from garmrr.models.comment import rank
+from garmrr.services.batching import batch_rules, select
+from garmrr.settings import Settings, policy
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-# Mirrors the worker's batching in domain.policy.select and adapters.github.content.
+# Mirrors the worker's batching in services.batching and adapters.github.content.
 
 
 def safe_path(path):
@@ -271,11 +272,9 @@ def main(argv=None):
     args = parser().parse_args(argv)
     if args.cassette_mode != "live" and not args.cassettes:
         raise SystemExit("--cassettes is required to record or replay")
-    os.environ["CASSETTE_MODE"] = args.cassette_mode
-    if args.cassettes:
-        os.environ["CASSETTE_DIR"] = str(Path(args.cassettes).resolve())
     cases, digest = load(args.cases, args.case, args.split)
-    results = asyncio.run(replay(cases, args))
+    with cassettes(args.cassettes, args.cassette_mode):
+        results = asyncio.run(replay(cases, args))
     report = grade.regrade({"pins": pins(args, cases, digest), "cases": results}, grade.adjudications(args.adjudications))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

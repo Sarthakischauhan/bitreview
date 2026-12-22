@@ -6,11 +6,11 @@ from core_ai.registry import ModelRegistry
 from core_server import RunManager, ServerConfig, create_app
 from fastapi import Depends, HTTPException
 
-from garmrr.agent import answer, review
 from garmrr.adapters.symphony import StageCancelled, stage_runner, trace
 from garmrr.adapters.tracing import span
-from garmrr.domain.models import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
+from garmrr.agent import answer, review
 from garmrr.api.runs import managed_stage
+from garmrr.models.messages import AnswerRequest, AnswerResult, ReviewRequest, ReviewResult
 from garmrr.settings import Settings, embedded, policy
 
 
@@ -69,7 +69,7 @@ async def run(payload: ReviewRequest):
     records = []
     token = trace.set(records)
     try:
-        with span("garmrr.domain", review_id=payload.review_id):
+        with span("garmrr.review", review_id=payload.review_id):
             result = await review(Settings.load().model, data, data["files"])
             return dict(result, stages=[summary(r) for r in records])
     except StageCancelled:
