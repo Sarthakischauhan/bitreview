@@ -70,3 +70,37 @@ test("one PR owner, expiry, fencing, idempotent completion and bounded failures"
   }
   assert.equal((await send("claim","f",null,"other")).state,"failed");
 });
+
+test("crashed runs count as attempts and an unclaimed expired lease stays renewable", async () => {
+  const {ReviewOwner} = await import("./hosted.mjs");
+  const rows = new Map();
+  let alarm = null;
+  const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
+    put:(key,val)=>rows.set(key,val), delete:key=>rows.delete(key),
+    getAlarm:()=>alarm, setAlarm:at=>{alarm = at;}};
+  const object = new ReviewOwner({storage});
+  const send = async (action, owner, generation, delivery="d") =>
+    (await object.fetch({json:async()=>({action,owner,generation,delivery})})).json();
+  const crash = () => { rows.get("lease").until = 1; };
+  const first = await send("claim","a");
+  assert.ok(alarm);
+  crash();
+  assert.equal((await send("renew","a",first.generation)).state,"renewed");
+  crash();
+  // Another delivery on the PR is not charged for the crash.
+  const other = await send("claim","b",null,"other");
+  assert.equal(rows.get("failed:d").count,1);
+  assert.equal(rows.get("failed:other"),undefined);
+  assert.equal((await send("renew","a",first.generation)).state,"lost");
+  assert.equal((await send("finish","b",other.generation,"other")).state,"done");
+  const freed = await send("claim","r",null,"freed");
+  assert.equal((await send("release","r",freed.generation,"freed")).state,"released");
+  assert.equal((await send("renew","r",freed.generation,"freed")).state,"lost");
+  for (let i=0;i<2;i++) {
+    assert.equal((await send("claim","c")).state,"claimed");
+    crash();
+  }
+  for (let i=0;i<3;i++) assert.equal((await send("claim","c")).state,"failed");
+  assert.equal(rows.get("failed:d").count,3);
+  assert.equal((await send("claim","e",null,"next")).state,"claimed");
+});

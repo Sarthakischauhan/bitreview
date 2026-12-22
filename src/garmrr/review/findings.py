@@ -2,13 +2,9 @@
 
 import re
 
+from garmrr.review.secrets import redact
+
 UNSAFE = re.compile(r"@|://|www\.|[<>]|\]\(", re.I)
-
-
-SECRET = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[a-zA-Z0-9_-]{14,}"
-    r"|(?:password|api[_-]?key|access[_-]?token)\s*[:=]\s*['\"]?[^\s'\"]{8,}", re.I
-)
 
 
 def changes(files):
@@ -33,7 +29,8 @@ def changes(files):
 
 
 def summarize(summary):
-    if not isinstance(summary, str) or not summary.strip() or UNSAFE.search(summary) or SECRET.search(summary):
+    summary = redact(summary) if isinstance(summary, str) else ""
+    if not summary.strip() or UNSAFE.search(summary):
         summary = "Summary unavailable."
     return " ".join(summary.split())[:400]
 
@@ -53,9 +50,9 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
         if pr.get("min_severity") == "high" and item.get("severity") != "high":
             skip("min_severity")
             continue
-        body = item["body"]
-        if key in allowed and type(key[1]) is int and isinstance(body, str) and 0 < len(body.strip()) <= 1200:
-            if UNSAFE.search(body) or SECRET.search(body):
+        body = redact(item["body"]) if isinstance(item["body"], str) else None
+        if key in allowed and type(key[1]) is int and body is not None and 0 < len(body.strip()) <= 1200:
+            if UNSAFE.search(body):
                 skip("unsafe_body")
                 continue
             identity = (key, body.strip())
@@ -63,7 +60,7 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
                 skip("duplicate")
                 continue
             seen.add(identity)
-            body = body.strip()
+            body = text = body.strip()
             comment = dict(path=key[0], line=key[1], side="RIGHT")
             if item.get("severity") in ("high", "medium"):
                 comment["severity"] = item["severity"]
@@ -77,10 +74,10 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
                         fix = None
                 else:
                     fix = None
-            if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix and not SECRET.search(fix):
+            if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix and redact(fix) == fix:
                 body += f"\n\n```suggestion\n{fix}\n```"
             if legacy_render:
-                comment["legacy_body"] = legacy_render(item) + body[len(item["body"].strip()):]
+                comment["legacy_body"] = redact(legacy_render(item)) + body[len(text):]
             comments.append(dict(comment, body=body))
         else:
             skip("invalid_anchor" if key not in allowed else "invalid_body")

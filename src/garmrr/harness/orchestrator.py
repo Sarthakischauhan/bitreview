@@ -10,6 +10,7 @@ from garmrr.harness import investigation
 from garmrr.review.findings import UNSAFE, changes, locations, publishable, review_input, summarize  # noqa: F401
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
+SANDBOX_LOST = "sandbox unavailable for part of this review, findings may be missing"
 
 
 async def session(model, system, data, tools=(), limits=None, stage="ask"):
@@ -101,9 +102,12 @@ async def review(model, pr, files):
         code = resources("garmrr.harness.tools").joinpath("repository.py").read_bytes()
         budget = policy()
         async with open_workspace(streams, code, pr.get("exclude", []), budget.sandbox) as workspace:
-            return await investigation.investigate(
+            report = await investigation.investigate(
                 model, pr, data, anchors, lambda calls: Proxy(workspace, calls, budget)
             )
+            if workspace.lost:
+                report["coverage"]["warning"] = SANDBOX_LOST
+            return report
     if make := repository(pr):
         try:
             return await investigation.investigate(model, pr, data, anchors, make)

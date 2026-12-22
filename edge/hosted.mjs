@@ -12,17 +12,27 @@ export class ReviewOwner {
       const key = "done:" + delivery;
       if (await tx.get(key)) return {state:"done"};
       const failed = "failed:" + delivery;
-      const failures = (await tx.get(failed))?.count ?? 0;
+      const failure = async id => {
+        const count = ((await tx.get("failed:" + id))?.count ?? 0) + 1;
+        await tx.put("failed:" + id, {count, at:now});
+      };
       const current = await tx.get("lease");
       const live = current && current.until > now;
       if (action === "claim") {
         if (live) return {state:"pending"};
-        if (failures >= 3) return {state:"failed"};
+        // finish and release zero the lease. Any other expiry means the run died
+        // without reporting, so charge that delivery an attempt exactly once.
+        if (current?.until) {
+          await failure(current.delivery);
+          await tx.put("lease", {...current, until:0});
+        }
+        if (((await tx.get(failed))?.count ?? 0) >= 3) return {state:"failed"};
         const next = {owner, delivery, generation:(current?.generation ?? 0)+1, until:now+90000};
         await tx.put("lease", next);
         return {state:"claimed", generation:next.generation};
       }
-      if (!live || current.owner !== owner || current.delivery !== delivery ||
+      // An expired lease nobody reclaimed still belongs to its owner.
+      if (!current?.until || current.owner !== owner || current.delivery !== delivery ||
           current.generation !== generation) return {state:"lost"};
       if (action === "renew") {
         await tx.put("lease", {...current, until:now+90000});
@@ -32,12 +42,12 @@ export class ReviewOwner {
         await tx.put(key, now);
         await tx.delete(failed);
       } else {
-        await tx.put(failed, {count: failures+1, at:now});
+        await failure(delivery);
       }
       await tx.put("lease", {...current, until:0});
       return {state:action === "finish" ? "done" : "released"};
     });
-    if (["finish","release"].includes(action) && !(await this.storage.getAlarm()))
+    if (action !== "renew" && !(await this.storage.getAlarm()))
       await this.storage.setAlarm(now+86400000);
     return Response.json(result);
   }

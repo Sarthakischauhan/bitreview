@@ -17,14 +17,22 @@ class Workspace:
     def __init__(self, box, deadline, budget):
         self.box, self.deadline, self.budget = box, deadline, budget
         self.lock = asyncio.Lock()
+        self.lost = False  # A tool call failed because the sandbox did, not the command.
 
     async def command(self, *args, timeout=30):
+        from sprites import ExecError
+
         async with self.lock:
-            remaining = self.deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("Sprite expired")
-            async with asyncio.timeout(remaining):
-                result = await self.box.run(*args, timeout=timeout, capture_output=True, check=True)
+            try:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Sprite expired")
+                async with asyncio.timeout(remaining):
+                    result = await self.box.run(*args, timeout=timeout, capture_output=True, check=True)
+            except Exception as exc:
+                if time.monotonic() >= self.deadline or not isinstance(exc, (ExecError, TimeoutError)):
+                    self.lost = True
+                raise
             return (result.stdout or b"").decode("utf-8", "replace")
 
     async def call(self, op, **params):
