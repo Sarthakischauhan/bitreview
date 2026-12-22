@@ -1,6 +1,6 @@
 # Garmrr on Render Free
 
-**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. A SQLite-backed Durable Object coordinates each PR. All seven repository tools and the verifier shell use the same Fly Sprite per review batch. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
+**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. A SQLite-backed Durable Object coordinates each PR. Each review batch gets one Fly Sprite for the seven repository tools. If the verifier runs Bash it gets a second Sprite. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
 
 ## Cost estimate
 
@@ -14,7 +14,7 @@
 
 Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on all batches and stages combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
 
-Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every tool-enabled batch now starts a Sprite, even without Bash. Recalculate using the full workspace lifetime and number of batches.
+Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every tool-enabled batch starts a Sprite, and a second one if the verifier uses Bash. Recalculate using the full workspace lifetime and number of batches.
 
 [Render Free](https://render.com/docs/free) · [Queue pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [Fly Sprites rates](https://fly.io/sprites/) · [Model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
@@ -98,6 +98,6 @@ Render Free sleeps after idle time and can restart unexpectedly. Local SQLite re
 
 With GARMRR_COORDINATED=true, Cloudflare Queues is the only pending job queue. Render calls the Worker’s signed /lease endpoint to acquire a 90-second lease per installation, repository and PR. The current generation renews every 20 seconds and before publication, and retries brief coordinator outages while its lease is still safe. Automatic PR jobs skip obsolete heads and cancel on a changed head. Completion receipts last seven days. A lease check and a GitHub POST cannot form one transaction, so keep marker reconciliation enabled.
 
-The embedded harness dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. If it stops early the review says findings may be missing. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher masks its own credentials and common secret formats, shows mentions and URLs as code, escapes HTML, then still posts the finding. It cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
+The embedded harness dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. PR code runs only in the second Sprite, because the Sprite user has passwordless sudo and could otherwise rewrite the files and tools that supply evidence. Shell output still comes from PR code, so it never counts as evidence alone. If a workspace stops early the review says findings may be missing. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher masks its own credentials and common secret formats, shows mentions and URLs as code, escapes HTML, then still posts the finding. It cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
 
 For the legacy local launcher, keep GARMRR_COORDINATED unset. The original snapshot and optional verifier backends remain available.

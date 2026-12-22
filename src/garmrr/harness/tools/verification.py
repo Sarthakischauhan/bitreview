@@ -33,7 +33,7 @@ async def verification_tools(repository):
         remaining = policy().sandbox.commands
 
         async def bash(command: str):
-            """Test in the isolated head tree and compare ../base. Long output keeps only its last 8000 bytes."""
+            """Test in a separate copy of the head tree and compare ../base. File tools never see changes made here. Long output keeps only its last 8000 bytes."""
             nonlocal remaining
             if remaining == 0:
                 return "Command budget exceeded"

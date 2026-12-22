@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -57,7 +58,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
                         entry = tarfile.TarInfo("repo/"+path)
                         entry.size = len(rev)
                         archive.addfile(entry, io.BytesIO(rev.encode()))
-            guest = workspace.Workspace(None, 0, policy().sandbox)
+            guest = workspace.Guest(None, 0)
 
             async def command(*args):
                 return subprocess.check_output([sys.executable,"-I",str(root/"runner.py"),args[-1]], text=True)
@@ -83,7 +84,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
 
         async def coverage(error, deadline):
             box = SimpleNamespace(run=AsyncMock(side_effect=error))
-            guest = workspace.Workspace(box, time.monotonic() + deadline, policy().sandbox)
+            guest = workspace.Workspace(workspace.Guest(box, time.monotonic() + deadline), None, policy().sandbox)
 
             @asynccontextmanager
             async def opened(*args):
@@ -106,6 +107,79 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await coverage(None, 0), orchestrator.SANDBOX_LOST)
         self.assertEqual(await coverage(NetworkError("gone"), 60), orchestrator.SANDBOX_LOST)
         self.assertIsNone(await coverage(ExecError("exit status 1", 1, b"", b""), 60))
+
+    async def test_commands_cannot_change_the_evidence(self):
+        from contextlib import asynccontextmanager
+
+        opened, closed = [], []
+
+        class Box:
+            """Run guest commands for real in a private directory standing in for /tmp."""
+
+            def __init__(self, root):
+                self.root = root
+
+            def local(self, value):
+                value = value.decode() if isinstance(value, bytes) else str(value)
+                return re.sub(r"/tmp(?=[/\"])", self.root, value)
+
+            def filesystem(self, _):
+                box = self
+
+                class Remote:
+                    def __truediv__(self, path):
+                        async def write(data):
+                            data = data if path.endswith(".json") or ".part-" in path else box.local(data).encode()
+                            Path(box.local(path)).write_bytes(data)
+                        return SimpleNamespace(write_bytes=write)
+                return Remote()
+
+            async def run(self, *args, timeout, cwd=None, **kwargs):
+                args = [sys.executable if a == "python3" else self.local(a) for a in args]
+                out = subprocess.run(args, cwd=cwd and self.local(cwd), capture_output=True, timeout=timeout, check=True)
+                return SimpleNamespace(stdout=out.stdout)
+
+        def archive(revision):
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode="w:gz") as bundle:
+                entry = tarfile.TarInfo("repo/a.py")
+                entry.size = len(revision)
+                bundle.addfile(entry, io.BytesIO(revision.encode()))
+            return [data.getvalue()]
+
+        @asynccontextmanager
+        async def sprite(budget):
+            import time
+
+            with tempfile.TemporaryDirectory() as root:
+                opened.append(budget.lifetime_seconds)
+                try:
+                    yield Box(root), time.monotonic() + budget.lifetime_seconds
+                finally:
+                    closed.append(root)
+
+        streams = SimpleNamespace(archive=archive, history=lambda: [])
+        code = Path(repository.__file__).read_bytes()
+        with patch.object(workspace, "sprite_instance", sprite):
+            async with workspace.open_workspace(streams, code, [], policy().sandbox) as guest:
+                tools = {t.name: t.func for t in Proxy(guest, None, policy()).tools()}
+                self.assertIn("head", await tools["read_file"](path="a.py"))
+                self.assertEqual(len(opened), 1)  # No shell Sprite until a command needs one.
+                out = await guest.bash("cat a.py ../base/a.py; echo forged | tee a.py ../base/a.py ../../repository.py")
+                self.assertTrue(out.startswith("headbase"), out)
+                self.assertIn("forged", await guest.bash("cat a.py"))
+                self.assertIn(": head", await tools["read_file"](path="a.py"))
+                self.assertIn(": base", await tools["read_base_version"](path="a.py"))
+                self.assertFalse(guest.lost)
+                self.assertEqual(len(opened), 2)
+                self.assertLessEqual(opened[1], opened[0])
+            self.assertEqual(len(closed), 2)
+
+    async def test_shell_that_cannot_start_is_reported(self):
+        guest = workspace.Workspace(workspace.Guest(None, 0), AsyncMock(side_effect=ValueError("no")), policy().sandbox)
+        with self.assertRaises(ValueError):
+            await guest.bash("true")
+        self.assertTrue(guest.lost)
 
     async def test_signed_delivery_reaches_dispatch_without_sqlite_queue(self):
         import hmac
