@@ -14,7 +14,7 @@ from garmrr.adapters.github.content import GUIDANCE, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.models.comment import rank
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import threads
+from garmrr.services import presentation, threads
 from garmrr.services.batch_review import review_batches
 from garmrr.services.batching import select
 from garmrr.services.commands import TRUSTED, commands, helped, review_markers
@@ -108,12 +108,12 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         record["status"] = "stale"
         return
     skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
-    coverage = f"{results.reviewed} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    coverage = [f"{results.reviewed} file{'s' * (results.reviewed != 1)} sniffed", f"{excluded} excluded", f"{skipped} skipped"]
     if since:
-        coverage += f" · incremental since {since[:7]}"
+        coverage.append(f"incremental since {since[:7]}")
     if tools and not remote and not pr.get("snapshot"):
-        coverage += " · repository tools unavailable, patch-only review"
-    coverage += "".join(f" · {w}" for w in sorted(results.warnings))
+        coverage.append("repository tools unavailable, patch-only review")
+    coverage += sorted(results.warnings)
     record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments)
     if not publish:
         show(comments)
@@ -124,8 +124,10 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
             json=dict(
                 commit_id=sha,
                 event="COMMENT",
-                body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *results.summaries])]),
-                comments=[{k: v for k, v in c.items() if k not in {"severity", "proven"}} for c in comments],
+                body=presentation.overview(
+                    marker, comments, results.summaries, results.diagrams, results.reviewed,
+                    bool(skipped or results.warnings), coverage),
+                comments=[presentation.inline(c) for c in comments],
             ),
         ).raise_for_status()
         record.update(status="published", published=len(comments))
@@ -143,23 +145,14 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
 def show(comments):
     """Print what a dry run would have posted. A hosted run has no other place to read it."""
     for c in comments:
-        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "body")}
+        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body")}
         print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)
-
-
-HELP = """Garmr commands, posted as a whole top-level PR comment:
-- `/garmrr` or `/garmrr review`: review commits added since the last review now
-- `/garmrr full`: review the whole PR diff now
-- `/garmrr pause` and `/garmrr resume`: stop or restart automatic reviews
-- `/garmrr help`: show this list
-
-`/garmr` works as a shorter alias."""
 
 
 def help_reply(api, store, thread, helps):
     if pending := store.unhelped(sorted(helps)):
         marker = "".join(f"<!-- garmrr-help:{i} -->\n" for i in pending)
-        api.post(thread, json={"body": marker + HELP}).raise_for_status()
+        api.post(thread, json={"body": marker + presentation.HELP}).raise_for_status()
         store.mark_helped(pending)
 
 
@@ -179,11 +172,11 @@ def incremental(api, root, since, sha, files, full):
 
 def unseen(api, path, comments):
     posted = {
-        (c["path"], c.get("line"), c["body"])
+        (c["path"], c.get("line"), presentation.plain(c["body"]))
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }
-    return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
+    return [c for c in comments if (c["path"], c["line"], presentation.plain(c["body"])) not in posted]
 
 
 def ours(items):

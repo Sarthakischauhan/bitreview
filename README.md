@@ -9,7 +9,7 @@
 | `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
 | `src/garmrr/api/` | `jobs.py` receives Cloudflare Queue deliveries. `webhook.py` receives GitHub directly when there is no Worker. `events.py` checks signatures and picks the job |
 | `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
+| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`, `draw`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | The data everything passes around: diffs, comments and safe text. No I/O |
@@ -53,6 +53,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr full` reviews the whole PR diff now.
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
+- Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
 
@@ -116,7 +117,9 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before b
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
-- Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
+- Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the `FIX TESTED` chip.
+- The review summary lists every finding with its chips. PRs that change how parts work together also get one Mermaid diagram. The agent supplies plain steps and `models/diagram.py` writes the Mermaid.
+- All wording and chips live in `services/presentation.py`. The chip images load from `assets/chips` on `main`, so they need this repository to stay public. Without it, readers see their text labels.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation

@@ -6,6 +6,9 @@ import re
 # Slash commands start with the app slug; /garmr is accepted as a typo-friendly alias.
 COMMANDS = ("/garmrr", "/garmr", "/bitreview")
 
+# The same commands, as you would say them to a dog.
+TRICKS = {"fetch": "review", "sniff": "full", "sit": "pause", "walk": "resume", "speak": "help"}
+
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 # Replies that dismiss a Garmr finding. A thread reply that is exactly one of these
@@ -21,6 +24,7 @@ def commands(comments):
         if c.get("author_association") not in TRUSTED or (not words or words[0] not in COMMANDS):
             continue
         kind = " ".join(words[1:]) or "review"
+        kind = TRICKS.get(kind, kind)
         if kind in ("review", "full"):
             request, full = c["id"], kind == "full"
         elif kind in ("pause", "resume"):

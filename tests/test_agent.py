@@ -12,7 +12,7 @@ from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.tools.files import snapshot_from_files
-from garmrr.agent.tools.prove import Prover, verdict
+from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models.diff import patch_lines, changes
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -62,6 +62,48 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with patch("garmrr.adapters.symphony.live", live), patch("garmrr.agent.codebase.lazy_shell", opened):
             return await review("m:x", payload, FILES, sandbox)
 
+    async def test_suggestions_for_proven_bugs_must_fix_them(self):
+        finding = dict(FINDING, side="head", proof="p1")
+        fixed = "    return sum(items) / len(items) if items else 0"
+
+        async def script(call):
+            await call("prove", **TEST)
+            refused = await call("report", **finding, suggestion="    return sum(items) / len(items)")
+            self.assertIn("still fails with your suggestion", refused)
+            self.assertIn("ZeroDivisionError", refused)
+            self.assertIn("still fails", await call("report", **finding, suggestion="return broken("))
+            self.assertEqual(await call("report", **finding, suggestion=fixed), "accepted")
+
+        comment, = (await self.run_agent(script))["comments"]
+        self.assertTrue(comment["tested"])
+        self.assertTrue(comment["body"].endswith(f"```suggestion\n{fixed}\n```"))
+        self.assertEqual((self.root / "r/head/cart.py").read_text(), HEAD["cart.py"])
+
+    async def test_fix_replaces_exactly_the_given_lines(self):
+        (self.root / "r/head/run.sh").write_text("one\ntwo\nthree")
+        (self.root / "r/head/run.sh").chmod(0o755)
+        prover = Prover(self.shell)
+        for first, last, content, expected in (
+            (1, 1, "1", "1,two,three"), (2, 3, "2\n3", "one,2,3"), (2, 2, "", "one,three"), (1, 3, "it's $x", "it's $x"),
+        ):
+            proof = Proof("", "test -x run.sh && paste -sd, run.sh", None, None)
+            self.assertEqual(await prover.fixes(proof, Fix("run.sh", first, last, content)), (True, f"{expected}\n\nexit=0"))
+        self.assertEqual(await prover.fixes(Proof("", "true", "run.sh", "x"), Fix("run.sh", 1, 1, "")), (None, ""))
+        works, _ = await prover.fixes(Proof("", "true", None, None), Fix("no/such.py", 1, 1, ""))
+        self.assertIsNone(works)
+
+    async def test_draws_one_diagram(self):
+        steps = [dict(zip(("from", "to", "label", "changed"), s)) for s in (
+            ("report.py", "total()", "passes []", False), ("total()", "report.py", 'raises "error"; <b>', True))]
+
+        async def script(call):
+            self.assertIn("mark the steps", await call("draw", kind="flow", steps=steps[:1] * 2))
+            self.assertEqual(await call("draw", kind="flow", steps=steps), "accepted")
+            self.assertIn("one diagram", await call("draw", kind="flow", steps=steps))
+
+        self.assertEqual((await self.run_agent(script))["diagram"], "\n    ".join([
+            "flowchart LR", 'n0["report.py"]', 'n1["total()"]', 'n0 -->|"passes"| n1', 'n1 ==>|"raises error b"| n0']))
+
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
             self.assertIn("report.py", await call("find_callers", symbol="total"))
@@ -77,7 +119,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-2:], ["prove", "report"])
+        self.assertEqual(self.names[-3:], ["prove", "report", "draw"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
@@ -184,7 +226,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report"])
+            self.assertEqual(self.names, ["report", "draw"])
             self.assertIn("does not contain", await call("report", **FINDING))
             seen = [dict(path="cart.py", revision="base", line=2, code="if not items:")]
             self.assertEqual(await call("report", **dict(FINDING, evidence=seen)), "accepted")
@@ -195,7 +237,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_sandbox_falls_back_to_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report"])
+            self.assertEqual(self.names, ["report", "draw"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
             async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:
@@ -225,7 +267,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prover.proofs, {})
         written = await prover.prove("python3 checks/t.py", "checks/t.py", "import sys; sys.path[:0] = ['.']\nfrom cart import total\ntotal([])\n")
         self.assertIn("proof id p1", written)
-        self.assertIn("from cart import total", prover.proofs["p1"])
+        self.assertIn("from cart import total", prover.proofs["p1"].text)
         self.assertFalse((self.root / "r/head/checks").exists())
 
     def test_verdicts(self):

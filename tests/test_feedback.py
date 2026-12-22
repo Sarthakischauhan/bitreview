@@ -89,7 +89,7 @@ class LearningTests(unittest.TestCase):
         with github(False, posts) as api, patch("garmrr.agent.review", agent_review), redirect_stdout(out):
             asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, False))
         self.assertEqual(posts, [])
-        self.assertIn('"line": 1, "severity": "high", "proven": false, "body": "Null deref"', out.getvalue())
+        self.assertIn('"line": 1, "severity": "high", "proven": false, "tested": null, "body": "Null deref"', out.getvalue())
         self.assertIn("Null deref", self.db.execute("SELECT report FROM runs").fetchone()[0])
 
     def run_process(self, broken=False):

@@ -4,6 +4,7 @@ import re
 import httpx
 
 from garmrr.services.commands import DISMISS, TRUSTED
+from garmrr.services.presentation import plain
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -11,7 +12,7 @@ ACCEPT = {"+1", "heart", "hooray"}
 
 
 def clean(body):
-    body = re.sub(r"^\*\*(High|Medium)\*\* · ", "", body or "")
+    body = re.sub(r"^\*\*(High|Medium)\*\* · ", "", plain(body))
     body = re.sub(r"```suggestion\n.*?```", "", body, flags=re.S)
     return body.strip()[:400]
 
@@ -27,7 +28,7 @@ def learn(api, store, root, path, pages, prior=None):
         mine = {c["id"]: c for c in comments if (c.get("user") or {}).get("login") == bot}
         if prior is not None:
             prior.extend(
-                dict(path=c["path"], line=c["line"], body=c["body"][:500])
+                dict(path=c["path"], line=c["line"], body=plain(c["body"])[:500])
                 for c in mine.values()
                 if c.get("line") and c.get("body") and not c.get("in_reply_to_id")
             )
