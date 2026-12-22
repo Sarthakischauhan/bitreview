@@ -22,25 +22,24 @@ def provider_key_name(provider, values):
 
 class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
-    specialists: int = Field(default=1, ge=1)
     backend: str = Field(default="snapshot", pattern="^(snapshot|docker|e2b|sprites)$")
     session_dir: Path | None = None
-    skills: bool = False
 
     @classmethod
     def load(cls):
         return cls(
             model=os.getenv("REVIEW_MODEL") or policy().defaults.model_id,
-            specialists=os.getenv("REVIEW_SPECIALISTS") or policy().specialists,
             backend=os.getenv("EXECUTION_BACKEND", "snapshot"),
             session_dir=os.getenv("SESSION_DIR") or None,
-            skills=os.getenv("REVIEW_SKILLS", "false"),
         )
 
     def stage_model(self, stage, default):
         override = policy().stages.get(stage)
         selected = override.model_id if override and "model" in override.model_fields_set else default
         return os.getenv("REVIEW_MODEL_" + stage.upper()) or selected
+
+
+STAGES = ("review", "answer")
 
 
 class StrictConfig(BaseModel, extra="forbid", strict=True, allow_inf_nan=False):
@@ -82,16 +81,15 @@ class Sandbox(StrictConfig):
     commands: PositiveInt | None = None
     lifetime_seconds: PositiveInt = 120
     workspace_seconds: PositiveInt = 1200
-    command_seconds: PositiveInt = 8
+    command_seconds: PositiveInt = 20
 
 
 class RunPolicy(StrictConfig):
     defaults: Stage = Stage()
-    stages: dict[Literal["plan", "investigate", "verify", "ask"], Stage] = {}
+    stages: dict[Literal["review", "answer"], Stage] = {}
     worker: Worker = Worker()
     server: Server = Server()
     sandbox: Sandbox = Sandbox()
-    specialists: PositiveInt = 1
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     request_chars: PositiveInt | None = None

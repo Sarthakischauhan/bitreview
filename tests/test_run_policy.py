@@ -7,15 +7,14 @@ from unittest.mock import patch
 from core_harness import HarnessConfig
 from pydantic import ValidationError
 
-from garmrr.config import select
-from garmrr.harness.investigation import check_plan
-from garmrr.settings import RunPolicy, policy
-from garmrr.harness.tools.repository import RepoTools
+from garmrr.domain.policy import select
+from garmrr.settings import STAGES, RunPolicy, policy
+from garmrr.agent.tools.files import RepoTools
 
 
 class RunPolicyTests(unittest.TestCase):
     def test_no_implicit_harness_limits(self):
-        for stage in ("plan", "investigate", "verify", "ask"):
+        for stage in STAGES:
             cfg = HarnessConfig(**policy().limits(stage))
             self.assertIsNone(cfg.max_turns)
             self.assertIsNone(cfg.max_runtime_seconds)
@@ -29,15 +28,15 @@ class RunPolicyTests(unittest.TestCase):
             path.write_text("""
 defaults: {max_turns: 21, max_tokens: 80000}
 stages:
-  verify: {max_turns: null, max_tool_calls: 60}
+  review: {max_turns: null, max_tool_calls: 60}
 worker: {patch_chars: 4, batches: 1}
 """)
             with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(path)):
-                self.assertEqual(policy().limits("plan")["max_turns"], 21)
-                verify = HarnessConfig(**policy().limits("verify"))
-                self.assertIsNone(verify.max_turns)
-                self.assertEqual(verify.max_tool_calls, 60)
-                self.assertEqual(verify.max_tokens, 80000)
+                self.assertEqual(policy().limits("answer")["max_turns"], 21)
+                review = HarnessConfig(**policy().limits("review"))
+                self.assertIsNone(review.max_turns)
+                self.assertEqual(review.max_tool_calls, 60)
+                self.assertEqual(review.max_tokens, 80000)
                 files = [dict(filename="one", patch="abcde"), dict(filename="two", patch="xx")]
                 batches, skipped, _ = select(files, {})
                 self.assertEqual(batches, [[files[0]]])
@@ -49,9 +48,7 @@ worker: {patch_chars: 4, batches: 1}
             with self.assertRaises(ValidationError):
                 RunPolicy.model_validate(data)
 
-    def test_more_than_eight_risks_and_forty_calls(self):
-        risks = [dict(hypothesis=str(n), hunks=["a:1"], focus="api") for n in range(15)]
-        self.assertEqual(check_plan({"intent": "Change", "risks": risks})["risks"], risks)
+    def test_more_than_forty_calls(self):
         with tempfile.TemporaryDirectory() as tmp:
             tools = RepoTools(tmp)
             for _ in range(50):
@@ -60,7 +57,7 @@ worker: {patch_chars: 4, batches: 1}
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_routing_and_effort(self):
-        from garmrr.harness import session
+        from garmrr.adapters import symphony
         from garmrr.settings import Settings
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,32 +65,31 @@ class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
             path.write_text("""
 defaults: {provider: anthropic, model: example, reasoning_effort: medium}
 stages:
-  verify: {provider: openai, model: gpt-5.4-mini, reasoning_effort: high}
-  ask: {reasoning_effort: null}
+  review: {provider: openai, model: gpt-5.4-mini, reasoning_effort: high}
+  answer: {reasoning_effort: null}
 """)
             with patch.dict(os.environ, {"GARMRR_RUN_CONFIG": str(path), "OPENAI_API_KEY": "fixture"}, clear=True):
                 cfg = Settings.load()
                 self.assertEqual(cfg.model, "anthropic:example")
-                self.assertEqual(policy().effort("plan"), "medium")
-                self.assertIsNone(policy().effort("ask"))
+                self.assertIsNone(policy().effort("answer"))
                 with patch("core_harness.CoreHarness") as harness:
                     from unittest.mock import AsyncMock, MagicMock
                     harness.return_value.run = AsyncMock(return_value=MagicMock())
-                    await session.complete(cfg.model, "test", {}, stage="verify")
+                    await symphony.complete(cfg.model, "test", {}, stage="review")
                     self.assertEqual(harness.call_args.kwargs["model_id"], "openai:gpt-5.4-mini")
                     self.assertEqual(harness.call_args.kwargs["reasoning_effort"], "high")
-                os.environ["REVIEW_MODEL_VERIFY"] = "custom:test"
-                self.assertEqual(cfg.stage_model("verify", cfg.model), "custom:test")
+                os.environ["REVIEW_MODEL_REVIEW"] = "custom:test"
+                self.assertEqual(cfg.stage_model("review", cfg.model), "custom:test")
 
     def test_invalid_routing(self):
         for override in ({"provider": "x"}, {"model": "x"}, {"reasoning_effort": "typo"}):
             with self.assertRaises(ValidationError):
-                RunPolicy(stages={"verify": override})
+                RunPolicy(stages={"review": override})
 
     async def test_gateway_uses_symphony_registry(self):
         from core_harness import CoreHarness
         from types import SimpleNamespace
-        from garmrr.harness import session
+        from garmrr.adapters import symphony
         from garmrr.settings import Settings, provider_key_name
 
         async def respond(harness, message):
@@ -110,4 +106,4 @@ stages:
                 env = {"GARMRR_RUN_CONFIG": str(path), name: "fixture"}
                 with patch.dict(os.environ, env, clear=True), patch.object(CoreHarness, "run", respond):
                     self.assertEqual(provider_key_name("vercel", env), name)
-                    await session.complete(Settings.load().model, "test", {})
+                    await symphony.complete(Settings.load().model, "test", {})

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from garmrr.settings import policy, provider_key_name, read_policy
+from garmrr.settings import STAGES, policy, provider_key_name, read_policy
 
 
 def collect(values, pem):
@@ -16,7 +16,7 @@ def collect(values, pem):
     config = read_policy(Path(source)) if source else policy()
     models = {k: values[k] for k in ("REVIEW_MODEL",) if values.get(k)}
     selected = set()
-    for stage in ("PLAN", "INVESTIGATE", "VERIFY", "ASK"):
+    for stage in map(str.upper, STAGES):
         name = "REVIEW_MODEL_" + stage
         override = config.stages.get(stage.lower())
         default = values.get("REVIEW_MODEL") or config.defaults.model_id

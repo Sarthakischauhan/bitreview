@@ -12,12 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from garmrr.client.sandbox import workspace
-from garmrr.harness.tools import repository
-from garmrr.harness.tools.proxy import Proxy
-from garmrr.harness.tools.verification import verification_tools
-from garmrr.jobs import hosted, lease
-from garmrr.harness import investigation, orchestrator
+from garmrr.adapters.sandbox import workspace
+from garmrr.agent import codebase, review
+from garmrr.agent.tools import files as repository
+from garmrr.services import hosted
+from garmrr.adapters import coordinator as lease
 from garmrr.settings import policy
 
 
@@ -67,15 +66,16 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
             await guest.call("prepare", exclude=["private"])
             self.assertFalse((root/"review/head/private").exists())
             self.assertFalse((root/"review/escape").exists())
-            proxy = Proxy(guest, 3, policy())
-            tools = {tool.name:tool for tool in proxy.tools()}
+            guest.bash, guest.lost = None, False
+            hosted_code = codebase.hosted(guest, 3)
+            tools = {tool.name:tool for tool in hosted_code.tools}
             self.assertEqual(len(tools), 7)
             self.assertIn("head", await tools["read_file"].func(path="test.py"))
             self.assertIn("base", await tools["read_base_version"].func(path="test.py"))
-            self.assertIn("test.py", proxy.reads)
-            guest.bash = AsyncMock(return_value="ok")
-            async with verification_tools(proxy) as available:
-                self.assertEqual(await available[-1].func(command="pwd"), "ok")
+            self.assertIn("test.py", hosted_code.reads)
+            self.assertEqual(await hosted_code.cite("test.py", "head", 1, 3), {1: "head"})
+            await tools["read_file"].func(path="test.py")
+            self.assertIn("exhausted", await tools["read_file"].func(path="test.py"))
 
     async def test_lost_sandbox_is_reported(self):
         import time
@@ -90,22 +90,22 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
             async def opened(*args):
                 yield guest
 
-            async def investigate(model, pr, data, anchors, make):
-                # The harness turns tool exceptions into model-visible errors.
+            async def live(model, system, data, tools, limits, **runtime):
+                # Symphony turns tool exceptions into model-visible errors.
                 with self.assertRaises(Exception):
-                    await make(None).tools()[0].func(path="a.py")
-                return dict(summary="s", comments=[], coverage=dict(mode="tools"))
+                    await tools[0].func(path="a.py")
+                return dict(output_text="s")
 
             token = workspace.source.set(object())
             try:
-                with patch.object(workspace, "open_workspace", opened), \
-                        patch.object(investigation, "investigate", investigate):
-                    return (await orchestrator.review("m", dict(title="t"), []))["coverage"].get("warning")
+                with patch.object(codebase, "open_workspace", opened), \
+                        patch("garmrr.adapters.symphony.live", live):
+                    return (await review("m", dict(title="t"), []))["coverage"].get("warning")
             finally:
                 workspace.source.reset(token)
 
-        self.assertEqual(await coverage(None, 0), orchestrator.SANDBOX_LOST)
-        self.assertEqual(await coverage(NetworkError("gone"), 60), orchestrator.SANDBOX_LOST)
+        self.assertEqual(await coverage(None, 0), codebase.SANDBOX_LOST)
+        self.assertEqual(await coverage(NetworkError("gone"), 60), codebase.SANDBOX_LOST)
         self.assertIsNone(await coverage(ExecError("exit status 1", 1, b"", b""), 60))
 
     async def test_commands_cannot_change_the_evidence(self):
@@ -162,7 +162,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
         code = Path(repository.__file__).read_bytes()
         with patch.object(workspace, "sprite_instance", sprite):
             async with workspace.open_workspace(streams, code, [], policy().sandbox) as guest:
-                tools = {t.name: t.func for t in Proxy(guest, None, policy()).tools()}
+                tools = {t.name: t.func for t in codebase.hosted(guest, None).tools}
                 self.assertIn("head", await tools["read_file"](path="a.py"))
                 self.assertEqual(len(opened), 1)  # No shell Sprite until a command needs one.
                 out = await guest.bash("cat a.py ../base/a.py; echo forged | tee a.py ../base/a.py ../../repository.py")
@@ -185,7 +185,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
         import hmac
         import time
         from fastapi.testclient import TestClient
-        from garmrr.service.webhook import app
+        from garmrr.api.webhook import app
         from tests.test_render import render_env
 
         env = render_env()
@@ -195,8 +195,8 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
                                     pull_request=dict(number=2, head=dict(sha="a"*40))))
         data = json.dumps(message).encode()
         sig = hmac.digest(env["QUEUE_SECRET"].encode(), data, "sha256").hex()
-        with patch.dict(os.environ, env), patch("garmrr.service.webhook.pool") as pool, \
-                patch("garmrr.client.sandbox.expiry.reap", new_callable=AsyncMock), \
+        with patch.dict(os.environ, env), patch("garmrr.api.webhook.pool") as pool, \
+                patch("garmrr.adapters.sandbox.expiry.reap", new_callable=AsyncMock), \
                 patch.object(hosted, "dispatch", side_effect=["pending","done"]) as start, TestClient(app) as client:
             for code in (202, 200):
                 res = client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig})

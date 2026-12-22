@@ -51,7 +51,7 @@ An existing app from the polling version works too: turn on webhooks, add the th
 
 ## 2. Model key
 
-Edit [runs.yaml](src/garmrr/runs.yaml) or set `GARMRR_RUN_CONFIG` to a trusted YAML file. Restart after editing. Keep keys in `.env`. Set both provider and model together. For example, to spend more reasoning on verification, edit the existing defaults and stages.
+Edit [runs.yaml](src/garmrr/runs.yaml) or set `GARMRR_RUN_CONFIG` to a trusted YAML file. Restart after editing. Keep keys in `.env`. Set both provider and model together. For example, to spend more reasoning on reviews, edit the existing defaults and stages.
 
 ```yaml
 defaults:
@@ -59,15 +59,13 @@ defaults:
   model: gpt-5.4-mini
   reasoning_effort: low
 stages:
-  plan: {}
-  investigate: {reasoning_effort: medium}
-  verify: {reasoning_effort: high}
-  ask: {provider: anthropic, model: claude-sonnet-5-5, reasoning_effort: null}
+  review: {reasoning_effort: high}
+  answer: {provider: anthropic, model: claude-sonnet-5-5, reasoning_effort: null}
 ```
 
-This example needs both keys. Omit a stage field to inherit its default. Use `null` to leave effort to the provider. Symphony receives the selected effort directly, so choose a level your model supports. Model precedence is stage environment variable (e.g. `REVIEW_MODEL_VERIFY`), stage YAML, `REVIEW_MODEL`, then YAML defaults. Environment model values use `provider:model`.
+This example needs both keys. Omit a stage field to inherit its default. Use `null` to leave effort to the provider. Symphony receives the selected effort directly, so choose a level your model supports. Model precedence is stage environment variable (e.g. `REVIEW_MODEL_REVIEW`), stage YAML, `REVIEW_MODEL`, then YAML defaults. Environment model values use `provider:model`.
 
-After `./local.sh`, run a real patch-only review with `.venv/bin/garmrr review --local --base origin/main`. This uses the ask stage and calls the model without posting. For the full investigation and verification path, use `./local.sh --real` with `REPO_TOOLS=true` and your GitHub App settings. Set `EXECUTION_BACKEND=docker` for disposable local verification with Docker running, or keep the read-only snapshot default.
+After `./local.sh`, run a real patch-only review with `.venv/bin/garmrr review --local --base origin/main`. The agent sees only the diff and nothing is posted. To let it read the repository, use `./local.sh --real` with `REPO_TOOLS=true` and your GitHub App settings. Set `EXECUTION_BACKEND=docker` to let it run tests in disposable containers, or keep the read-only snapshot default.
 
 | Model | Key |
 | --- | --- |
@@ -86,7 +84,7 @@ defaults:
   reasoning_effort: medium
 ```
 
-Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_VERIFY=vercel:openai/gpt-5.4-mini`. Only stages using direct providers need their respective keys.
+Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_REVIEW=vercel:openai/gpt-5.4-mini`. Only stages using direct providers need their respective keys.
 
 ## 3a. Run on Fly.io (always on)
 
@@ -119,7 +117,7 @@ sequenceDiagram
     G->>B: webhook (signed)
     B-->>G: 202
     B->>G: read PR, files, snapshots
-    B->>B: plan, investigate, verify
+    B->>B: review with tools
     B->>G: COMMENT review when PUBLISH=true
 ```
 

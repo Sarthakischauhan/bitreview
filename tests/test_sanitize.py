@@ -2,8 +2,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from garmrr.review.findings import publishable, summarize
-from garmrr.review.sanitize import inert, redact
+from garmrr.domain.findings import comment, summarize
+from garmrr.domain.sanitize import inert, redact
 
 
 class Redact(unittest.TestCase):
@@ -24,14 +24,12 @@ class Redact(unittest.TestCase):
             self.assertEqual(redact("got plain words no pattern from /run/app.pem"), "got REDACTED from /run/app.pem")
 
     def test_finding_with_a_secret_is_masked_and_still_published(self):
-        item = dict(path="a.py", line=1, severity="high", body="Hardcoded password = 'correcthorse' ships to clients",
-                    suggestion="password = 'correcthorse'")
-        suppressed = []
-        comment, = publishable([item], {}, {("a.py", 1): 1}, {("a.py", None, 1)}, suppressed,
-                               legacy_render=lambda c: c["body"])
-        self.assertEqual(comment["body"], "Hardcoded password = 'REDACTED' ships to clients")
-        self.assertEqual(comment["legacy_body"], comment["body"])
-        self.assertEqual(suppressed, [])
+        finding = dict(path="a.py", line=1, severity="high", title="Hardcoded password", fix="Read it from the vault",
+                       explanation="password = 'correcthorse' ships to clients")
+        anchors = {("a.py", 1, "RIGHT"): 1}
+        self.assertIn("password = 'REDACTED' ships to clients", comment(finding, anchors)["body"])
+        with self.assertRaisesRegex(ValueError, "credentials"):
+            comment(dict(finding, suggestion="password = 'correcthorse'"), anchors)
         self.assertEqual(summarize("Adds password = 'correcthorse'"), "Adds password = 'REDACTED'")
 
 
@@ -65,10 +63,10 @@ class Inert(unittest.TestCase):
             self.assertEqual(inert(text), want)
 
     def test_findings_and_summaries_are_posted(self):
-        suppressed = []
-        item = dict(path="a.py", line=1, severity="high", body="Fails when a < b", suggestion="if a <= b:  # @x")
-        comment, = publishable([item], {}, {("a.py", 1): 1}, {("a.py", None, 1)}, suppressed)
-        self.assertEqual(comment["body"], "Fails when a &lt; b\n\n```suggestion\nif a <= b:  # @x\n```")
-        self.assertEqual(suppressed, [])
+        finding = dict(path="a.py", line=1, severity="high", title="Fails when a < b", explanation="Seen in @run",
+                       fix="Use <=", suggestion="if a <= b:  # @x")
+        self.assertEqual(
+            comment(finding, {("a.py", 1, "RIGHT"): 1})["body"],
+            "**Fails when a &lt; b**\n\nSeen in `@run`\n\nUse &lt;=\n\n```suggestion\nif a <= b:  # @x\n```")
         self.assertEqual(summarize("Adds @cache"), "Adds `@cache`")
         self.assertEqual(summarize(None), "Summary unavailable.")

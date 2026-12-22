@@ -8,11 +8,12 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.harness import prompts
-from garmrr.service import reviewer as service
-from garmrr.client.github import app
-from garmrr.jobs import pipeline
-from garmrr.client.github.feedback import learn
+from garmrr.agent import prompts
+from garmrr.api import agent as service
+from garmrr.adapters.github import auth as app
+from garmrr.repositories.reviews import Reviews
+from garmrr.services import pull_request
+from garmrr.services.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -67,7 +68,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, self.db, "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
+            rejected = learn(api, Reviews(self.db), "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,
@@ -88,8 +89,8 @@ class LearningTests(unittest.TestCase):
             return httpx.Response(200, json={"summary": "Change", "comments": []})
 
         mock = lambda **kw: real(transport=httpx.MockTransport(agent_call), **kw)
-        with github(broken, posts) as api, patch("garmrr.jobs.pipeline.httpx.AsyncClient", mock):
-            asyncio.run(pipeline.process(api, self.db, "/repos/o/r/pulls/1", pr, True))
+        with github(broken, posts) as api, patch("garmrr.services.pull_request.httpx.AsyncClient", mock):
+            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, True))
         return posts, sent
 
     def test_rejected_reach_agent(self):
@@ -102,8 +103,9 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(sent[0]["rejected"], [])
         self.assertEqual(len(posts), 1)
 
-    def test_reviewer_passes_rejected_feedback(self):
-        with patch("garmrr.harness.orchestrator.ask", return_value={"summary": "Change", "findings": []}) as ask:
+    def test_agent_sees_rejected_feedback(self):
+        record = {"output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
+        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
             TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
-        self.assertEqual(ask.call_args.args[2]["rejected_feedback"], ["Race"])
-        self.assertIn("rejected_feedback", prompts.POLICY)
+        self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
+        self.assertIn("rejected_feedback", prompts.REVIEW)

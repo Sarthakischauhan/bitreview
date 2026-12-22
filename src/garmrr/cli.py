@@ -13,14 +13,15 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr.settings import Settings, provider_key_name
-from garmrr.storage.database import connect
+from garmrr.settings import STAGES, Settings, provider_key_name
+from garmrr.repositories.database import connect
+from garmrr.repositories.reviews import Reviews
 
 
 def doctor():
     cfg = Settings.load()
     providers = {cfg.stage_model(stage, cfg.model).partition(":")[0].upper()
-                 for stage in ("plan", "investigate", "verify", "ask")}
+                 for stage in STAGES}
     secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
     required = ["APP_ID", "BOT_LOGIN", secret]
     required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
@@ -42,14 +43,14 @@ def doctor():
             missing.append(module)
     if missing:
         raise SystemExit("Missing: " + ", ".join(missing))
-    from garmrr.client.github.app import app_token
+    from garmrr.adapters.github.auth import app_token
 
     try:
         app_token()
     except Exception:
         raise SystemExit("Invalid GitHub App signing configuration") from None
-    with connect() as db:
-        db.execute("SELECT 1 FROM jobs")
+    with connect():  # Opening it creates or checks the schema.
+        pass
     print("Local configuration OK. Credentials have not been sent to providers.")
 
 
@@ -57,9 +58,7 @@ def logs(follow):
     with connect() as db:
         seen = set()
         while True:
-            for n, review_id, path, status, report in db.execute(
-                "SELECT rowid,id,path,status,report FROM runs WHERE status!='running' ORDER BY rowid"
-            ):
+            for review_id, path, status, report in Reviews(db).finished_runs():
                 if review_id in seen:
                     continue
                 print(review_id, path, status, report, flush=True)
@@ -70,8 +69,8 @@ def logs(follow):
 
 
 async def local_review(base):
-    from garmrr.config import select
-    from garmrr.harness import review
+    from garmrr.domain.policy import select
+    from garmrr.agent import review
 
     def git(*args):
         return subprocess.check_output(["git", *args])
@@ -149,19 +148,21 @@ def main():
         logs(args.follow)
     elif cmd == "replay":
         with connect() as db:
-            row = db.execute("SELECT report FROM runs WHERE id=?", (args.review_id,)).fetchone()
-            if not row:
+            report = Reviews(db).report(args.review_id)
+            if not report:
                 parser.error("Unknown review ID")
-            print(json.dumps(json.loads(row[0]), indent=2))
+            print(json.dumps(json.loads(report), indent=2))
     elif cmd == "eval":
-        os.execv(sys.executable, [sys.executable, "-m", "garmrr.eval.replay", *rest])
+        if not Path("evals/replay.py").is_file():
+            parser.error("Run eval from the Garmrr checkout")
+        os.execv(sys.executable, [sys.executable, "-m", "evals.replay", *rest])
     elif cmd == "review":
         if args.local:
             asyncio.run(local_review(args.base))
         else:
             import re
 
-            from garmrr.jobs.queue import enqueue
+            from garmrr.repositories.jobs import enqueue
 
             installation = os.getenv("INSTALLATION_ID", "")
             if (
@@ -176,7 +177,7 @@ def main():
     elif cmd == "worker":
         import threading
 
-        from garmrr.jobs.worker import pool
+        from garmrr.services.worker import pool
 
         stop = threading.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -189,9 +190,9 @@ def main():
         import uvicorn
 
         backend = cmd == "serve"
-        name = "webhook" if backend else "reviewer"
+        name = "webhook" if backend else "agent"
         uvicorn.run(
-            f"garmrr.service.{name}:app",
+            f"garmrr.api.{name}:app",
             host=os.getenv("HOST", "127.0.0.1"),
             port=int(os.getenv("PORT", "8080" if backend else "8000")),
             access_log=False,

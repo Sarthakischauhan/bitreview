@@ -5,17 +5,15 @@ defaults:
   model: gpt-5.4-mini
   reasoning_effort: null  # Provider default. Set low, medium or high if supported.
   max_turns: null
-  max_tool_calls: null
+  max_tool_calls: null  # Reading and proving. Reporting is never capped.
   max_runtime_seconds: null
   max_tokens: null
   tool_result_max_chars: 32000
   max_parallel_tool_calls: 3
 # Each stage inherits defaults. Override individual fields as needed.
 stages:
-  plan: {}
-  investigate: {}
-  verify: {}
-  ask: {}  # Patch-only review and thread responses
+  review: {}
+  answer: {}  # Replies to review comments
 repository_bytes: null
 tool_output_bytes: 32000
 request_chars: null
@@ -28,9 +26,8 @@ server:
   max_concurrent_runs: 8
   max_outstanding_runs: null
   max_finished_runs: 16
-specialists: 1
 sandbox:
   commands: null
   lifetime_seconds: 120
-  workspace_seconds: 1200  # Hosted workspace spans planning, investigation and verification
-  command_seconds: 8
+  workspace_seconds: 1200  # Hosted workspace covers one batch
+  command_seconds: 20  # Each of the four runs behind one proof

@@ -5,7 +5,7 @@ import tarfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from garmrr.client.sandbox.docker import workspace
+from garmrr.adapters.sandbox.docker import workspace
 from garmrr.settings import Sandbox
 
 
@@ -21,7 +21,7 @@ def snapshot():
 
 class DockerTests(unittest.IsolatedAsyncioTestCase):
     async def test_boot_and_teardown(self):
-        with patch("garmrr.client.sandbox.docker.docker", new_callable=AsyncMock) as cli:
+        with patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock) as cli:
             data = snapshot()
             async with workspace(data, Sandbox()) as run:
                 await run("cat marker")
@@ -32,20 +32,20 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cleanup.args, ("rm", "-f", upload.args[2]))
 
     async def test_cleanup_does_not_mask_startup_error(self):
-        with patch("garmrr.client.sandbox.docker.docker", side_effect=[RuntimeError("startup"), RuntimeError("cleanup")]), self.assertLogs("garmrr.client.sandbox.docker"):
+        with patch("garmrr.adapters.sandbox.docker.docker", side_effect=[RuntimeError("startup"), RuntimeError("cleanup")]), self.assertLogs("garmrr.adapters.sandbox.docker"):
             with self.assertRaisesRegex(RuntimeError, "startup"):
                 async with workspace(snapshot(), Sandbox()):
                     self.fail()
 
     async def test_upload_failure(self):
-        with patch("garmrr.client.sandbox.docker.docker", side_effect=["", RuntimeError("upload"), ""]) as cli:
+        with patch("garmrr.adapters.sandbox.docker.docker", side_effect=["", RuntimeError("upload"), ""]) as cli:
             with self.assertRaisesRegex(RuntimeError, "upload"):
                 async with workspace(snapshot(), Sandbox()):
                     self.fail()
             self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
 
     async def test_cancel(self):
-        with patch("garmrr.client.sandbox.docker.docker", new_callable=AsyncMock) as cli:
+        with patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock) as cli:
             with self.assertRaises(asyncio.CancelledError):
                 async with workspace(snapshot(), Sandbox()):
                     raise asyncio.CancelledError

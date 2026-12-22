@@ -11,13 +11,14 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.service import reviewer as service
-from garmrr.client.github import threads
-from garmrr.jobs import pipeline
-from garmrr.service import webhook
+from garmrr.api import agent as service
+from garmrr.services import threads
+from garmrr.repositories.reviews import Reviews
+from garmrr.services import pull_request
+from garmrr.api import webhook
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
-finding = {"path": "a.py", "line": 5, "body": "Invalid return"}
+finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
 pr = {
     "base": {"sha": "base"},
     "title": "test",
@@ -28,115 +29,6 @@ pr = {
 
 
 class Tests(unittest.TestCase):
-    def test_agent(self):
-        with patch(
-            "garmrr.harness.orchestrator.ask",
-            side_effect=[
-                {"summary": "Change", "findings": [finding]},
-                {"findings": [finding, finding, dict(finding, line=4)]},
-            ],
-        ):
-            result = TestClient(service.app).post("/review", json=dict(pr, files=files))
-            self.assertEqual(
-                result.json()["comments"],
-                [dict(finding, side="RIGHT", body="Invalid return")],
-            )
-
-    def test_distinct_findings_on_same_line(self):
-        second = dict(finding, body="Caller loses its pending update")
-        with patch(
-            "garmrr.harness.orchestrator.ask",
-            side_effect=[
-                {"summary": "Change", "findings": [finding, second]},
-                {"findings": [finding, second, finding]},
-            ],
-        ):
-            result = TestClient(service.app).post("/review", json=dict(pr, files=files)).json()
-        self.assertEqual([c["body"] for c in result["comments"]],
-                         [item["body"] for item in (finding, second)])
-        self.assertEqual(result["suppressed"][0]["reason"], "duplicate")
-
-    def test_refuted(self):
-        with patch(
-            "garmrr.harness.orchestrator.ask",
-            side_effect=[
-                {"summary": "Change", "findings": [finding]},
-                {"findings": []},
-            ],
-        ):
-            self.assertEqual(
-                TestClient(service.app)
-                .post("/review", json=dict(pr, files=files))
-                .json()["comments"],
-                [],
-            )
-
-    def suggest(self, *found):
-        diff = [{"filename": "a.py", "patch": "@@ -4,2 +4,3 @@\n x\n-y\n+z\n+w"}]
-        with patch(
-            "garmrr.harness.orchestrator.ask",
-            side_effect=[{"summary": "Change", "findings": found}, {"findings": found}],
-        ):
-            return (
-                TestClient(service.app)
-                .post("/review", json=dict(pr, files=diff))
-                .json()["comments"]
-            )
-
-    def test_suggestions(self):
-        body = "Invalid return"
-        fence = body + "\n\n```suggestion\n{}\n```"
-        self.assertEqual(
-            self.suggest(dict(finding, suggestion="return 1")),
-            [dict(finding, side="RIGHT", body=fence.format("return 1"))],
-        )
-        ranged = dict(finding, line=6, start_line=5)
-        self.assertEqual(
-            self.suggest(dict(ranged, suggestion="a\nb")),
-            [dict(ranged, start_side="RIGHT", side="RIGHT", body=fence.format("a\nb"))],
-        )
-        self.assertEqual(
-            self.suggest(dict(finding, suggestion="@cache")),
-            [dict(finding, side="RIGHT", body=fence.format("@cache"))],
-        )
-        plain = [dict(finding, side="RIGHT", body=body)]
-        self.assertEqual(self.suggest(dict(finding, suggestion="```\nx")), plain)
-        self.assertEqual(
-            self.suggest(dict(finding, start_line=4, suggestion="x\ny")),
-            [dict(plain[0], start_line=4, start_side="RIGHT")]
-        )
-
-    def test_plain_ranges_and_invalid_fallback(self):
-        ranged = dict(finding, start_line=4, line=6)
-        self.assertEqual(self.suggest(ranged), [dict(ranged, side="RIGHT", start_side="RIGHT")])
-        for start in (1, 6, 7, True):
-            self.assertEqual(self.suggest(dict(ranged, start_line=start, suggestion="bad")),
-                             [dict(finding, line=6, side="RIGHT")])
-
-    def test_verifier_omitting_start_keeps_original_block(self):
-        with patch("garmrr.harness.orchestrator.ask", side_effect=[
-            {"summary": "Change", "findings": [dict(finding, start_line=4)]},
-            {"findings": [finding]},
-        ]):
-            result = TestClient(service.app).post("/review", json=dict(pr, files=files)).json()
-        self.assertEqual(result["comments"], [dict(finding, start_line=4, side="RIGHT", start_side="RIGHT")])
-        self.assertFalse(result["rejected"])
-
-    def test_min_severity(self):
-        high = dict(finding, line=4, severity="high")
-        changed = [dict(files[0], patch="@@ -4,2 +4,2 @@\n+w\n-y\n+z")]
-        with patch(
-            "garmrr.harness.orchestrator.ask",
-            side_effect=[
-                {"summary": "Change", "findings": [finding, high]},
-                {"findings": [finding, high]},
-            ],
-        ):
-            result = TestClient(service.app).post(
-                "/review", json=dict(pr, files=changed, min_severity="high")
-            )
-        self.assertEqual([c["line"] for c in result.json()["comments"]], [4])
-
     def test_publish_separate_inline_threads_on_head(self):
         block = dict(finding, side="RIGHT", start_line=4, start_side="RIGHT")
         other = dict(finding, side="RIGHT", body="Another defect")
@@ -144,7 +36,7 @@ class Tests(unittest.TestCase):
             dict(other, severity="medium"), dict(block, severity="high")])
         review = json.loads(posts[0].content)
         self.assertEqual(review["commit_id"], "abc")
-        self.assertEqual(review["comments"], [block, other])
+        self.assertEqual(review["comments"], [{k: v for k, v in c.items() if k != "severity"} for c in (block, other)])
         self.assertNotIn("Change", review["body"])
 
     def test_request_budget_splits_and_skips_only_oversized_files(self):
@@ -152,8 +44,8 @@ class Tests(unittest.TestCase):
         budget = RunPolicy(request_chars=700)
         changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
                    for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
-        with patch("garmrr.config.policy", return_value=budget), patch.object(
-            pipeline, "policy", return_value=budget
+        with patch("garmrr.domain.policy.policy", return_value=budget), patch.object(
+            pull_request, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
             post, = self.simulate("abc", True)
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
@@ -199,12 +91,12 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.jobs.pipeline.review",
+                "garmrr.services.pull_request.review",
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
             for _ in range(2):
-                asyncio.run(pipeline.process(api, db, "/pulls/1", pr, publish))
+                asyncio.run(pull_request.process(api, Reviews(db), "/pulls/1", pr, publish))
         db.close()
         return posts
 
@@ -247,12 +139,12 @@ class Tests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.jobs.pipeline.review",
+                "garmrr.services.pull_request.review",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
             current = dict(pr, head={"sha": head})
-            asyncio.run(pipeline.process(api, db, "/pulls/1", current, True))
+            asyncio.run(pull_request.process(api, Reviews(db), "/pulls/1", current, True))
         self.compared = compared
         return posts
 
@@ -295,7 +187,7 @@ class Tests(unittest.TestCase):
         posts = self.bot(self.state(), inline=[mine])
         self.assertEqual(posts[0][1]["comments"], [])
         posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
-        self.assertEqual(posts[0][1]["comments"], [finding])
+        self.assertEqual(posts[0][1]["comments"], [{k: finding[k] for k in ("path", "line", "body")}])
 
     def test_help(self):
         db = self.state()
@@ -318,12 +210,12 @@ class Tests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("garmrr.client.github.app.app_token", return_value="jwt"),
-            patch("garmrr.jobs.pipeline.process") as process,
-            patch("garmrr.client.github.threads.answer") as answer,
+            patch("garmrr.adapters.github.auth.app_token", return_value="jwt"),
+            patch("garmrr.services.pull_request.process") as process,
+            patch("garmrr.services.threads.answer") as answer,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
-            asyncio.run(pipeline.handle(None, job, httpx.MockTransport(respond)))
+            asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), job, httpx.MockTransport(respond)))
         return seen, process, answer
 
     def test_handle_review(self):
@@ -367,10 +259,10 @@ class ChatTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("garmrr.client.github.threads.ask", side_effect=[*answers] * 2) as self.ask,
+            patch("garmrr.services.threads.ask", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
-                asyncio.run(threads.answer(api, db, "/r/pulls/1", pr, publish, comments))
+                asyncio.run(threads.answer(api, Reviews(db), "/r/pulls/1", pr, publish, comments))
         self.answered = [r[0] for r in db.execute("select id from answered")]
         db.close()
         return posts
@@ -416,7 +308,8 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(posts), 3)
 
     def test_agent_answer(self):
-        with patch("garmrr.harness.orchestrator.run", return_value="  It was wrong.  ") as run:
+        record = {"output_text": "  It was wrong.  "}
+        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
             result = TestClient(service.app).post(
                 "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
             )
@@ -435,12 +328,12 @@ def encode(content):
 
 
 def load(config):
-    from garmrr.config import settings
+    from garmrr.adapters.github.content import load_config
 
     content = json.dumps(config).encode()
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=encode(content)))
     with httpx.Client(base_url="https://example.org", transport=transport) as api:
-        return settings(api, "/repo", "base")
+        return load_config(api, "/repo", "base")
 
 
 class PolicyTests(unittest.TestCase):
@@ -469,7 +362,7 @@ class PolicyTests(unittest.TestCase):
                 load(bad)
 
     def test_path_rules(self):
-        from garmrr.config import batch_rules
+        from garmrr.domain.policy import batch_rules
 
         config = {
             "rules": ["Base."],
@@ -488,7 +381,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(batch_rules({}, batch("a")), [])
 
     def test_guidance(self):
-        from garmrr.config import guidance
+        from garmrr.adapters.github.content import guidance
 
         requested = []
 
@@ -521,7 +414,7 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_commands(self):
-        from garmrr.config import commands
+        from garmrr.domain.policy import commands
 
         said = lambda *bodies, who="OWNER": [
             dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
@@ -544,7 +437,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
-        from garmrr.config import select
+        from garmrr.domain.policy import select
 
         batch, skipped, excluded = select(
             [
@@ -559,7 +452,7 @@ class PolicyTests(unittest.TestCase):
     def test_config_and_context(self):
         import base64
 
-        from garmrr.config import base_context, settings
+        from garmrr.adapters.github.content import base_context, load_config
 
         def handle(req):
             self.assertEqual(req.url.params["ref"], "base")
@@ -581,14 +474,14 @@ class PolicyTests(unittest.TestCase):
         with httpx.Client(
             base_url="https://example.org", transport=httpx.MockTransport(handle)
         ) as api:
-            self.assertFalse(settings(api, "/repo", "base")["automatic"])
+            self.assertFalse(load_config(api, "/repo", "base")["automatic"])
             self.assertEqual(
                 base_context(api, "/repo", "base", files)["a.py"]["text"],
                 "def old(): pass",
             )
 
     def test_anchor(self):
-        from garmrr.harness.orchestrator import changes
+        from garmrr.domain.findings import changes
 
         _, anchors = changes(
             [
@@ -598,7 +491,8 @@ class PolicyTests(unittest.TestCase):
                 )
             ]
         )
-        self.assertEqual(anchors, {("x", 4): 3, ("x", 20): 20})
+        self.assertEqual(anchors, {
+            ("x", 3, "LEFT"): 3, ("x", 4, "RIGHT"): 3, ("x", 20, "LEFT"): 20, ("x", 20, "RIGHT"): 20})
 
 
 class WebhookTests(unittest.TestCase):
@@ -610,7 +504,7 @@ class WebhookTests(unittest.TestCase):
         headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
         with (
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("garmrr.service.webhook.enqueue") as enqueue,
+            patch("garmrr.api.webhook.enqueue") as enqueue,
         ):
             response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]
@@ -643,7 +537,7 @@ class WebhookTests(unittest.TestCase):
     def test_coalesce(self):
         job = (1, "o/r", 7, "review")
         import tempfile
-        from garmrr.storage.database import connect
+        from garmrr.repositories.database import connect
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,STATE_DB=folder+"/state.db"):
             webhook.enqueue(job)
             webhook.enqueue(job)

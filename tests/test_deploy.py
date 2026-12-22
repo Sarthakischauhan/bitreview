@@ -7,8 +7,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 import jwt
-from garmrr.client.github import app
-from garmrr.service import webhook
+from garmrr.adapters.github import auth as app
+from garmrr.api import webhook
 
 
 class Deploy(unittest.TestCase):
@@ -49,7 +49,7 @@ class Deploy(unittest.TestCase):
 
         data = collect(dict(APP_ID="42", BOT_LOGIN="bot", WEBHOOK_SECRET="x"*32,
                             OPENAI_API_KEY="fixture", PUBLISH="true", UNRELATED="private",
-                            REVIEW_MODEL_VERIFY="anthropic:example", ANTHROPIC_API_KEY="other"),
+                            REVIEW_MODEL_ANSWER="anthropic:example", ANTHROPIC_API_KEY="other"),
                        "-----BEGIN PRIVATE KEY-----")
         self.assertEqual(data["PUBLISH"], "false")
         self.assertNotIn("UNRELATED", data)
@@ -97,7 +97,7 @@ class DeploymentRegression(unittest.TestCase):
             self.assertFalse(any(k.startswith("REVIEW_MODEL") for k in data))
 
     def test_structured_severity_wins(self):
-        from garmrr.review.ranking import rank_comments
-        medium = dict(severity="medium", body="**High** retry count")
+        from garmrr.domain.findings import rank
+        medium = dict(severity="medium", body="**High** retry count", proven=True)
         high = dict(severity="high", body="Lost payment")
-        self.assertEqual(rank_comments([medium, high]), [high, medium])
+        self.assertEqual(rank([medium, high]), [high, medium])

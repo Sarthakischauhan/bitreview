@@ -11,11 +11,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmrr.harness import prompts
-from garmrr.harness import orchestrator as reviewer
-from garmrr.eval import compare, grade, import_git, replay
+from garmrr.agent import prompts
+from garmrr.domain.findings import changes
+from evals import compare, grade, import_git, replay
 
-CASES = Path(__file__).resolve().parent.parent / "eval" / "cases"
+CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 
 
 def added(patch_text):
@@ -32,20 +32,20 @@ def added(patch_text):
     return rows
 
 
-async def scripted(model, system, data, tools, limits, *, skills=None, **runtime):
-    """Stand-in for a model session: flag the first added line, then confirm every candidate."""
-    if "candidates" in data:
-        output = {"findings": data["candidates"]}
-    else:
-        path, rows = data["patches"][0]
-        line = next(int(r.split(" ", 1)[0]) for r in rows if r.split(" ", 1)[-1].startswith("+"))
-        finding = dict(path=path, line=line, severity="high", body="Breaks callers")
-        output = {"summary": "Changes behavior", "findings": [finding]}
+async def scripted(model, system, data, tools, limits, **runtime):
+    """Stand-in for a model session: report the first added line."""
+    path, rows = data["patches"][0]
+    line, code = next((int(r.split(" ", 1)[0]), r.split(" +", 1)[1]) for r in rows
+                      if r.split(" ", 1)[-1].startswith("+") and r.split(" +", 1)[1].strip())
+    report = next(t for t in tools if t.name == "report")
+    await report.execute(sink=None, args=dict(
+        path=path, line=line, severity="high", title="Breaks callers", explanation="It changes.", fix="Undo it.",
+        evidence=[dict(path=path, revision="head", line=line, code=code)]))
     return {
-        "output_text": json.dumps(output),
+        "output_text": "Changes behavior",
         "tool_calls": [{"name": "read_file", "arguments": {"path": "x"}}],
-        "usage": {"prompt_tokens": 1000, "completion_tokens": 200},
-        "elapsed": 1.5,
+        "usage": {"prompt_tokens": 2000, "completion_tokens": 400},
+        "elapsed": 3.0,
     }
 
 
@@ -105,8 +105,8 @@ class Patches(unittest.TestCase):
         self.assertEqual(files["new.py"], {"filename": "new.py", "status": "added", "patch": "@@ -0,0 +1,2 @@\n+a\n+b"})
         self.assertEqual(files["gone.py"]["patch"], "@@ -1 +0,0 @@\n-x")
         self.assertEqual(added(files["a.py"]["patch"]), {2: "two", 19: "18b"})
-        _, anchors = reviewer.changes([files["a.py"]])
-        self.assertEqual(anchors, {("a.py", 2): 1, ("a.py", 19): 16})
+        _, anchors = changes([files["a.py"]])
+        self.assertEqual(anchors, {("a.py", 2, "LEFT"): 1, ("a.py", 2, "RIGHT"): 1, ("a.py", 19, "RIGHT"): 16})
 
 
 class Grading(unittest.TestCase):
@@ -197,7 +197,7 @@ class Runner(unittest.TestCase):
             return {"summary": "s", "comments": [], "coverage": "tools"}
 
         case = json.loads((CASES / "py-return-contract-caller.json").read_text())
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
             report = run("--case", case["id"], "--mode", "tools", "--cassette-mode", "live",
                          "--out", f"{folder}/r.json")
         refs = {k: f"{case['id']}/{k}" for k in ("base", "head")}
@@ -223,11 +223,11 @@ class Runner(unittest.TestCase):
             if pr["title"].startswith("Turn job"):
                 raise RuntimeError("model failed")
             return {"summary": "s", "comments": [
-                {"path": files[0]["filename"], "line": 4, "side": "RIGHT", "body": "**Medium** · m"},
-                {"path": files[0]["filename"], "line": 5, "side": "RIGHT", "body": "**High** · h"},
+                {"path": files[0]["filename"], "line": 4, "side": "RIGHT", "severity": "medium", "body": "m"},
+                {"path": files[0]["filename"], "line": 5, "side": "RIGHT", "severity": "high", "body": "h"},
             ]}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
             report = run("--case", "py-config-default-flip", "--case", "py-ack-before-commit",
                          "--cassette-mode", "live", "--out", f"{folder}/r.json")
             saved = json.loads(Path(folder, "r.json").read_text())
@@ -235,7 +235,7 @@ class Runner(unittest.TestCase):
         ack, flip = report["cases"]
         self.assertEqual(calls[0]["rules"], ["Flag handlers that acknowledge a job before its database transaction commits."])
         self.assertEqual([f["line"] for f in ack["findings"]], [5, 4])
-        self.assertEqual(ack["findings"][0], {"path": "payments/consumer.py", "line": 5, "body": "**High** · h"})
+        self.assertEqual(ack["findings"][0], {"path": "payments/consumer.py", "line": 5, "side": "RIGHT", "body": "h"})
         self.assertEqual((flip["error"], flip["findings"]), ("RuntimeError: model failed", []))
         self.assertEqual(report["metrics"]["overall"]["errors"], 1)
         self.assertEqual(saved["metrics"], report["metrics"])
@@ -249,7 +249,7 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with patch("garmrr.harness.orchestrator.review", review):
+        with patch("garmrr.agent.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
 
@@ -257,9 +257,9 @@ class Runner(unittest.TestCase):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
 
-        with tempfile.TemporaryDirectory() as folder, patch("garmrr.harness.orchestrator.review", review):
+        with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
             first = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/a.json")
-            with patch.object(prompts, "POLICY", prompts.POLICY + " "):
+            with patch.object(prompts, "REVIEW", prompts.REVIEW + " "):
                 second = run("--split", "heldout", "--model", "m:x", "--cassette-mode", "live", "--out", f"{folder}/b.json")
         pins = first["pins"]
         digest = hashlib.sha256()
@@ -285,11 +285,11 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("garmrr.harness.session.live", scripted):
+            with patch("garmrr.adapters.symphony.live", scripted):
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("garmrr.harness.session.live", offline):
+            with patch("garmrr.adapters.symphony.live", offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")
@@ -301,7 +301,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(caller["tokens"], {"input": 2000, "output": 400})
         self.assertEqual(caller["cost"], 0.006)
         self.assertEqual(caller["latency"], 3.0)
-        self.assertEqual(caller["tool_calls"][0], {"name": "read_file", "arguments": {"path": "x"}, "stage": "ask"})
+        self.assertEqual(caller["tool_calls"][0], {"name": "read_file", "arguments": {"path": "x"}, "stage": "review"})
         self.assertEqual(caller["grade"]["found"], ["tuple-return"])
         drop = lambda m: {k: v for k, v in m["overall"].items() if k != "median_latency"}  # noqa: E731
         self.assertEqual(drop(replayed["metrics"]), drop(recorded["metrics"]))

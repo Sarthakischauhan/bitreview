@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.service.reviewer import app
+from garmrr.api.agent import app
 
 AUTH = {"Authorization": "Bearer test-secret"}
 PR = {"title": "Check change", "files": [{"filename": "x.py", "patch": "@@ -0,0 +1 @@\n+x"}]}
@@ -23,7 +23,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             await harness.sink.emit("run_started", {"agent_id": harness.agent_id})
             await harness.sink.emit("run_completed", {"agent_id": harness.agent_id})
             return SimpleNamespace(
-                output_text='{"summary": "No issues", "findings": []}',
+                output_text="Adds x.",
                 usage=SimpleNamespace(model_dump=lambda: {}), tool_calls=[],
             )
 

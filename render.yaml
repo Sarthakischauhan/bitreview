@@ -19,8 +19,6 @@ services:
         value: "true"
       - key: REVIEW_WORKERS
         value: "1"
-      - key: REVIEW_SKILLS
-        value: "true"
       - key: REPO_TOOLS
         value: "true"
       - key: SNAPSHOT_ROOT

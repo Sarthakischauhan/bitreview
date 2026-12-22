@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from garmrr.jobs.queue import claim, enqueue, renew, finish
-from garmrr.storage.database import connect
+from garmrr.repositories.jobs import claim, enqueue, renew, finish
+from garmrr.repositories.database import connect
 
 
 class Jobs(unittest.TestCase):
@@ -51,7 +51,7 @@ class Jobs(unittest.TestCase):
             self.assertEqual(db.execute("select state from jobs").fetchone()[0], "failed")
 
     def test_failed_delivery_recovers_once_for_all_receipts(self):
-        from garmrr.jobs.queue import track_delivery
+        from garmrr.repositories.jobs import track_delivery
 
         for key in ("one", "two"):
             self.assertEqual(track_delivery(self.pr, key), "pending")

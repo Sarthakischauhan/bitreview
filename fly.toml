@@ -11,8 +11,6 @@ primary_region = "sjc"
   REPO_TOOLS = "true"
   SNAPSHOT_ROOT = "/snapshots"
   REVIEW_WORKERS = "1"
-  REVIEW_SKILLS = "true"
-  REVIEW_MODEL = "openai:gpt-5.4-mini"
 
 [[mounts]]
   source = "garmrr_data"

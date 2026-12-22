@@ -52,35 +52,34 @@ def github(request):
     return httpx.Response(404)
 
 
-async def model(name, system, data, tools, limits, *, skills=None, **runtime):
+async def model(name, system, data, tools, limits, **runtime):
     assert data["title"] == "Simplify average"
-    finding = {
-        "path": "stats.py",
-        "line": 2,
-        "severity": "high",
-        "body": "An empty list now raises ZeroDivisionError. Restore the empty-list guard.",
-    }
-    if "candidates" in data:
-        assert data["candidates"] == [finding]
-    return {
-        "output_text": json.dumps({"summary": "Removed the empty-list guard in mean.", "findings": [finding]})
-    }
+    report = next(tool for tool in tools if tool.name == "report")
+    answer = await report.execute(sink=None, args={
+        "path": "stats.py", "line": 2, "severity": "high",
+        "title": "Averaging an empty list now crashes",
+        "explanation": "mean([]) used to return 0. It now raises ZeroDivisionError.",
+        "fix": "Restore the empty-list guard.",
+        "evidence": [{"path": "stats.py", "revision": "head", "line": 2, "code": "return sum(xs)/len(xs)"}],
+    })
+    assert answer == "accepted", answer
+    return {"output_text": "Removed the empty-list guard in mean."}
 
 
 def serve(role):
     import uvicorn
 
     if role == "agent":
-        from garmrr.harness import session
-        from garmrr.service import reviewer as service
+        from garmrr.adapters import symphony
+        from garmrr.api import agent as service
 
-        session.live = model
+        symphony.live = model
         uvicorn.run(service.app, host="127.0.0.1", port=8000)
     else:
-        from garmrr.service import webhook
-        from garmrr.jobs import pipeline
+        from garmrr.api import webhook
+        from garmrr.services import pull_request
 
-        pipeline.installation_client = lambda *args: httpx.Client(
+        pull_request.installation_client = lambda *args: httpx.Client(
             base_url="https://github.invalid", transport=httpx.MockTransport(github)
         )
         uvicorn.run(webhook.app, host="127.0.0.1", port=8080)
@@ -165,14 +164,12 @@ def run(real=False):
                         REPO_TOOLS=settings.get("REPO_TOOLS", "false"),
                     )
                     local["REVIEW_WORKERS"] = settings.get("REVIEW_WORKERS", "2")
-                    module = "garmrr.service.webhook:app"
+                    module = "garmrr.api.webhook:app"
                 else:
                     local.update(
                         {k: v for k, v in settings.items() if k.endswith("_API_KEY") or k == "REVIEW_MODEL"}
                     )
                     allowed = {
-                        "REVIEW_SPECIALISTS",
-                        "REVIEW_SKILLS",
                         "SESSION_DIR",
                         "EXECUTION_BACKEND",
                         "SPRITES_TOKEN",
@@ -184,7 +181,7 @@ def run(real=False):
                     local.update(
                         {k: v for k, v in settings.items() if k in allowed or k.startswith("REVIEW_MODEL_")}
                     )
-                    module = "garmrr.service.reviewer:app"
+                    module = "garmrr.api.agent:app"
                 args = [
                     sys.executable,
                     "-m",

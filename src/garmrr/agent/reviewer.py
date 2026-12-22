@@ -1,0 +1,40 @@
+"""Review one batch of changed files with a single agent loop."""
+
+import json
+
+from garmrr.adapters import symphony
+from garmrr.agent.codebase import open_codebase
+from garmrr.agent.prompts import REVIEW
+from garmrr.agent.tools.prove import Prover
+from garmrr.agent.tools.report import Reporter
+from garmrr.domain.findings import rank, review_input, summarize
+from garmrr.settings import policy
+
+
+async def review(model, pr, files):
+    data, anchors = review_input(pr, files)
+    budget = policy()
+    if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
+        raise ValueError("Patch exceeds budget")
+    limits = budget.limits("review")
+    # The call budget covers exploration only, so a confirmed bug can always be reported.
+    calls = limits.pop("max_tool_calls")
+    async with open_codebase(pr, data["patches"], calls) as codebase:
+        prover = Prover(codebase.shell) if codebase.shell else None
+        reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
+        tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool()]
+        record = await symphony.complete(
+            model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
+                comments=reporter.comments, rejected=reporter.rejected,
+                files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0,
+            ),
+        )
+        warning = codebase.warning
+    # Replayed sessions have no live tools, so findings always come from the record.
+    outcome = record["outcome"]
+    coverage = dict(mode=codebase.mode, tool_calls=len(record.get("tool_calls") or ()),
+                    files_read=outcome["files_read"], proofs=outcome["proofs"])
+    if warning:
+        coverage["warning"] = warning
+    return dict(summary=summarize(record["output_text"]), comments=rank(outcome["comments"]),
+                rejected=outcome["rejected"], coverage=coverage)

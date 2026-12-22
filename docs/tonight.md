@@ -57,20 +57,20 @@ If the secret is unknown, generate a new one with `openssl rand -hex 32`, store 
 
 ## 0:25–0:50 • Choose budgets and test
 
-The shipped [runs.yaml](../src/garmrr/runs.yaml) leaves per-stage turns, tool calls, tokens and runtime unlimited. `null` clears an inherited nullable budget. `plan`, `investigate` and `verify` are separate Symphony sessions. `ask` covers patch-only passes and thread answers. Parallel investigators each receive the configured budget. A per-stage budget is not a monthly spend cap.
+The shipped [runs.yaml](../src/garmrr/runs.yaml) leaves per-stage turns, tool calls, tokens and runtime unlimited. `null` clears an inherited nullable budget. `review` is one Symphony session per batch. `answer` covers thread replies. `max_tool_calls` limits reading and testing, never reporting. A per-stage budget is not a monthly spend cap.
 
-To set optional limits, edit the bundled YAML before building. For example, these sections bound runtime except during verification.
+To set optional limits, edit the bundled YAML before building. For example, these sections bound replies tightly and give reviews more room.
 
 ```yaml
 defaults:
   max_runtime_seconds: 600
 stages:
-  verify:
+  review:
     max_runtime_seconds: null
     max_tool_calls: 100
 ```
 
-For local overrides set `GARMRR_RUN_CONFIG` to a trusted file available to both services. The Fly image uses the bundled file. Local paths are not uploaded. Restart after editing, or rebuild for Fly. `REVIEW_SPECIALISTS` overrides YAML when set. Local demo fixtures use simulated GitHub and model responses.
+For local overrides set `GARMRR_RUN_CONFIG` to a trusted file available to both services. The Fly image uses the bundled file. Local paths are not uploaded. Restart after editing, or rebuild for Fly. Local demo fixtures use simulated GitHub and model responses.
 
 ```sh
 uv run --locked --all-extras python -m unittest -q

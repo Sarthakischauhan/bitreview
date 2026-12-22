@@ -2,10 +2,9 @@
 
 ## Python packages
 
-Install `garmrr[harness]` for direct use from Python. Import `review` and `answer` from `garmrr.harness`. The private HTTP service uses the existing `agent` extra and supplies a request-scoped runner for Symphony stage tracking and cancellation. The CLI and evaluations call the same harness without starting a server.
+Install `garmrr[harness]` for direct use from Python. Import `review` and `answer` from `garmrr.agent`. The private HTTP service uses the `agent` extra and adds Symphony run tracking and cancellation. The CLI and evaluations call the same agent without starting a server.
 
-The job pipeline uses `client.github` to prepare snapshots and publish comments. It calls the reviewer through `client.reviewer`. The harness can read prepared snapshots and request a shell from `client.sandbox`. GitHub authentication stays outside the harness.
-
+`services` holds the use cases. They reach GitHub, Symphony, sandboxes and Cloudflare through `adapters`, and SQLite through `repositories`. The agent never imports the GitHub adapter, so it cannot reach GitHub credentials.
 
 The [package map](../README.md#folder-structure) describes each directory. Garmrr installs Symphony as a dependency. All GitHub integration and review policy live in this repository.
 
@@ -14,7 +13,7 @@ The [package map](../README.md#folder-structure) describes each directory. Garmr
 1. The optional edge Worker verifies the signature and forwards the original body. The backend checks it again and commits the delivery ID and job to SQLite before returning 202.
 2. Two consumers run by default. Pending work coalesces by installation, repository, PR and kind. Only one job per PR runs at a time. A new push during a run can queue a follow-up. A 90-second lease renews every 30 seconds. Expired jobs are reclaimed, with three attempts per job.
 3. The GitHub worker reads policy from the base branch, preferring `.garmrr.json` and falling back to `.bitreview.json`. It accepts legacy `/bitreview` commands and recognizes earlier bot review markers. It prepares pinned snapshots when `REPO_TOOLS=true`.
-4. The agent plans risks and groups them by focus. Set `REVIEW_SPECIALISTS` to a positive integer. Each group receives its own read budget. The verifier challenges the combined candidates, including possible repeats at the same path and line. Patch-only reviews use two passes when there are candidates.
+4. The agent reviews each batch in one loop. It reads any file in base or head, tests ideas with `prove` when a sandbox is configured, and calls `report` for each bug. `report` checks the changed line, the quoted evidence, the proof id and earlier comments. A refusal goes back to the agent, which can correct it. Refusals are stored in the run report.
 5. The worker filters exact repeats, ranks high severity first and publishes every eligible finding across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
 
 ## Commands
@@ -29,8 +28,8 @@ Run `uv sync --locked --all-extras` and activate the environment. See [Setup](..
 | `garmrr review --local --base main` | Send tracked changes relative to main for a patch review without GitHub writes |
 | `garmrr review --repo owner/name --pr 42` | Queue a review with one numeric INSTALLATION_ID for a running worker |
 | `garmrr logs --follow` | Stream completed run summaries |
-| `garmrr replay RUN_ID` | Inspect a stored report, including stages and suppression reasons, without rerunning a model |
-| `garmrr eval --help` | Replay labeled cases with the separate evaluation runner |
+| `garmrr replay RUN_ID` | Inspect a stored report, including sessions and refused findings, without rerunning a model |
+| `garmrr eval --help` | Replay labeled cases from a checkout |
 | `garmrr serve` | Start webhook ingress on port 8080 with embedded workers |
 | `garmrr worker` | Run separate consumers with the same STATE_DB and snapshot directory |
 | `garmrr agent` | Start the private review service on port 8000 |
@@ -39,7 +38,7 @@ Service commands read process environment variables. For separate consumers set 
 
 ## Symphony Core Server
 
-The private agent uses `core_server.create_app` on port 8000. Garmrr submits each live review stage and thread answer to the shared Symphony RunManager. Each stage supplies its own tools, model, prompt, limits and addons. Generic `POST /runs` submissions are disabled. The CLI and offline evaluations can still run directly.
+The private agent uses `core_server.create_app` on port 8000. Garmrr submits each live review and thread answer to the shared Symphony RunManager. Each supplies its own tools, model, prompt and limits. Generic `POST /runs` submissions are disabled. The CLI and offline evaluations can still run directly.
 
 The agent prints a run ID at stage start. Completed review reports also list stage IDs. For diagnostics set `GARMRR_RUN_TOKEN` to a random secret on the agent and use the same value in your terminal. Keep port 8000 private. This token protects run controls only. Review and answer requests still rely on the private network.
 
@@ -53,10 +52,10 @@ With no token, run status, events and cancellation are unavailable. Event stream
 
 ## Symphony and data boundaries
 
-- Install the `worker` extra for GitHub and `agent` for the reviewer. The agent includes skills and checkpoint journals. Add `sandbox` for E2B and `tracing` for Langfuse. The local launcher includes all extras.
-- With `REVIEW_SKILLS=true`, Garmrr registers a Symphony harness addon that loads only packaged API, concurrency and regression skills. The selected instructions precede PR data. Use `REVIEW_MODEL_PLAN`, `REVIEW_MODEL_INVESTIGATE` and `REVIEW_MODEL_VERIFY` to override `REVIEW_MODEL`. Model caching depends on the provider.
+- Install the `worker` extra for GitHub and `agent` for the reviewer. The agent includes checkpoint journals. Add `sandbox` for E2B and `tracing` for Langfuse. The local launcher includes all extras.
+- Use `REVIEW_MODEL_REVIEW` and `REVIEW_MODEL_ANSWER` to override `REVIEW_MODEL`. Model caching depends on the provider.
 - Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files through Garmrr’s store. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
-- Default verification reads snapshots only. Set `EXECUTION_BACKEND=e2b`, `E2B_API_KEY` and `REPO_TOOLS=true` to permit verifier commands. The first command uploads visible base and head files to E2B, capped at 100 MB combined. No GitHub token or model key is provisioned. Repository contents can still contain secrets. Use exclusions and obtain permission to send code to E2B. Public traffic and internet access are disabled. Commands default to eight seconds each, with a 120-second sandbox lifetime and cleanup on exit. Missing dependencies can make a reproduction inconclusive.
+- By default the agent only reads snapshots and `prove` is unavailable. Set `EXECUTION_BACKEND=e2b`, `E2B_API_KEY` and `REPO_TOOLS=true` to let the agent run tests. The first command uploads visible base and head files to E2B, capped at 100 MB combined. No GitHub token or model key is provisioned. Repository contents can still contain secrets. Use exclusions and obtain permission to send code to E2B. Public traffic and internet access are disabled. Each of the four runs behind a proof has 20 seconds by default, with a 120-second sandbox lifetime and cleanup on exit. Missing dependencies can make a reproduction inconclusive.
 - For optional Langfuse Cloud tracing set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` for the project region. Review and stage spans include IDs, model, timings, token counts and tool counts. Prompts, responses, tool arguments and exception messages stay out of those spans. Check project quotas before enabling tracing on every PR.
 
 ## Verification

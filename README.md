@@ -4,32 +4,29 @@
 
 ## Folder structure
 
-| Path | Responsibility |
+| Path | What it holds |
 | --- | --- |
-| `edge/` | Cloudflare Worker and local workerd launcher |
-| `src/garmrr/harness/` | Review and answer entry points, investigation, verification and Symphony sessions |
-| `src/garmrr/harness/prompts/` | Stage instructions and inline review guidance |
-| `src/garmrr/harness/skills/` | Trusted review skills loaded by focus |
-| `src/garmrr/harness/tools/` | Read-only repository tools and the optional verification shell addon |
-| `src/garmrr/service/` | Signed webhook, private core_server reviewer, run tracking and cancellation |
-| `src/garmrr/client/github/` | GitHub App tokens, snapshots, feedback and threads |
-| `src/garmrr/client/sandbox/` | Docker, Fly Sprites, E2B and expiry cleanup |
-| `src/garmrr/client/reviewer.py` | HTTP or in-process ASGI transport to the reviewer |
-| `src/garmrr/jobs/` | SQLite queue, hosted PR leases, retries, incremental reviews and publishing |
-| `src/garmrr/review/` | Shared payloads, diff validation, output sanitizing and ranking |
-| `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
-| `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
-| `tests/` and `deploy/` | Regression checks and process supervision |
+| `src/garmrr/api/` | HTTP entry points: the GitHub webhook and the private agent service |
+| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs |
+| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
+| `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
+| `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
+| `src/garmrr/domain/` | Rules with no I/O: diff anchors, comment building, output safety, repository policy |
+| `evals/` | Labeled cases and the offline runner. Not shipped in the package |
+| `edge/` | Cloudflare Worker, Durable Object and local demo |
+| `tests/` and `deploy/` | Tests and deployment helpers |
+
+Calls go one way: `api` to `services` to `adapters` and `repositories`. Only `domain` is shared by all. `tests/test_boundaries.py` enforces this.
 
 Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
-Choose a provider, model and reasoning effort globally or per stage in [runs.yaml](src/garmrr/runs.yaml). See [local setup and examples](SETUP.md).
+Choose a provider, model and reasoning effort globally or per stage (`review`, `answer`) in [runs.yaml](src/garmrr/runs.yaml). See [local setup and examples](SETUP.md).
 
 ## Hosted trial
 
-[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. A Durable Object coordinates each PR. Fly runs all seven repository tools for each hosted batch and Bash in a second Sprite. The direct webhook path below remains available for local and always-on deployments.
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. A Durable Object coordinates each PR. Fly runs all seven repository tools for each hosted batch and runs tests in a second Sprite. The direct webhook path below remains available for local and always-on deployments.
 
 ## How it works
 
@@ -41,7 +38,7 @@ flowchart TD
     Queue --> W[GitHub worker]
     W --> A[Private Symphony service]
     A --> S[Read-only snapshots]
-    A --> E[Optional E2B verifier]
+    A --> E[Optional sandbox for proofs]
     A --> W
     W --> GH
 ```
@@ -55,7 +52,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 
-After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat an identical inline comment on the same line.
+After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
 
 **Ask questions**. Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
@@ -92,7 +89,7 @@ Before each review Garmr reads feedback on its own inline comments in that PR. A
 
 Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent mounts that volume read-only and never sees GitHub credentials.
 
-The model can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
+The agent runs in one loop and decides what to read, when to test and when to stop. It can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
 
 - Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
 - Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
@@ -114,20 +111,21 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file for both processes or edit the bu
 ## Review limits
 
 - The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Missing patches are skipped. Model context limits still apply.
-- A separate Symphony session challenges candidates using the configured verification model. Findings must point to proposed added lines. The default is read-only. Optional E2B commands run only during verification.
+- One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
+- With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
 - Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation
 
-`eval/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [eval/README.md](eval/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
+`evals/` replays labeled pull requests through the reviewer and scores the findings. A handmade suite of eleven Python and TypeScript cases covers cross-file contract breaks, guarded callers, intentional changes, concurrency and clean changes. See [evals/README.md](evals/README.md) for the case format, grading and importing CR-Bench, SWE-PRBench or Symphony PRs.
 
 ```sh
-python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --cassette-mode record --out eval/results/diff.json
-python -m garmrr.eval.replay --mode diff --cassettes eval/cassettes/diff --out eval/results/diff.json
-python -m garmrr.eval.replay --mode tools --cassettes eval/cassettes/tools --cassette-mode record --out eval/results/tools.json
-python -m garmrr.eval.compare eval/results/diff.json eval/results/tools.json
+python -m evals.replay --mode diff --cassettes evals/cassettes/diff --cassette-mode record --out evals/results/diff.json
+python -m evals.replay --mode diff --cassettes evals/cassettes/diff --out evals/results/diff.json
+python -m evals.replay --mode tools --cassettes evals/cassettes/tools --cassette-mode record --out evals/results/tools.json
+python -m evals.compare evals/results/diff.json evals/results/tools.json
 ```
 
 Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
