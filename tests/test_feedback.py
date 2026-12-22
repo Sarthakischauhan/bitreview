@@ -1,15 +1,12 @@
 import asyncio
-import json
 import os
 import sqlite3
 import unittest
 from unittest.mock import patch
 
 import httpx
-from fastapi.testclient import TestClient
 
-from garmrr.agent import prompts
-from garmrr.api import agent as service
+from garmrr.agent import prompts, review
 from garmrr.adapters.github import auth as app
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
@@ -82,14 +79,12 @@ class LearningTests(unittest.TestCase):
 
     def run_process(self, broken=False):
         posts, sent = [], []
-        real = httpx.AsyncClient
 
-        def agent_call(req):
-            sent.append(json.loads(req.content))
-            return httpx.Response(200, json={"summary": "Change", "comments": []})
+        async def agent_review(model, pr, files, sandbox=None):
+            sent.append(pr)
+            return {"summary": "Change", "comments": []}
 
-        mock = lambda **kw: real(transport=httpx.MockTransport(agent_call), **kw)
-        with github(broken, posts) as api, patch("garmrr.services.pull_request.httpx.AsyncClient", mock):
+        with github(broken, posts) as api, patch("garmrr.agent.review", agent_review):
             asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, True))
         return posts, sent
 
@@ -104,8 +99,8 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
 
     def test_agent_sees_rejected_feedback(self):
-        record = {"output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
+        record = {"model": "m:x", "output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
         with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
-            TestClient(service.app).post("/review", json=dict(pr, files=files, rejected=["Race"]))
+            asyncio.run(review("m:x", dict(pr, rejected=["Race"]), files))
         self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.REVIEW)

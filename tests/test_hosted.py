@@ -35,7 +35,7 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
         import hmac
         import time
         from fastapi.testclient import TestClient
-        from garmrr.api.webhook import app
+        from garmrr.app import create_app
         from tests.test_render import render_env
 
         env = render_env()
@@ -45,9 +45,9 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
                                     pull_request=dict(number=2, head=dict(sha="a"*40))))
         data = json.dumps(message).encode()
         sig = hmac.digest(env["QUEUE_SECRET"].encode(), data, "sha256").hex()
-        with patch.dict(os.environ, env), patch("garmrr.api.webhook.pool") as pool, \
-                patch("garmrr.adapters.sandbox.sprites.reap", new_callable=AsyncMock), \
-                patch.object(hosted, "dispatch", side_effect=["pending","done"]) as start, TestClient(app) as client:
+        with patch.dict(os.environ, env), patch("garmrr.app.pool") as pool, \
+                patch("garmrr.services.sandbox.reap", new_callable=AsyncMock), \
+                patch.object(hosted, "dispatch", side_effect=["pending","done"]) as start, TestClient(create_app()) as client:
             for code in (202, 200):
                 res = client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig})
                 self.assertEqual(res.status_code, code)
@@ -59,9 +59,9 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
 
     def test_hosted_mode_requires_an_installation_list(self):
         from fastapi.testclient import TestClient
-        from garmrr.api.webhook import app
+        from garmrr.app import create_app
         from tests.test_render import render_env
 
         with patch.dict(os.environ, render_env() | {"INSTALLATION_ID": ""}), self.assertRaisesRegex(RuntimeError, "INSTALLATION_ID"):
-            with TestClient(app):
+            with TestClient(create_app()):
                 pass

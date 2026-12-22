@@ -7,7 +7,6 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from importlib.resources import files as resources
 from pathlib import Path
 
-from garmrr.adapters import sandbox
 from garmrr.adapters.sandbox.docker import lazy_shell
 from garmrr.agent.tools.files import RepoTools, resolve
 from garmrr.models.diff import patch_lines
@@ -60,7 +59,7 @@ def local(pr, calls):
     return repo, lambda **args: asyncio.to_thread(checker.read_file, **args)
 
 
-def hosted(remote, calls):
+def hosted(sandbox, calls):
     """Same tool schemas, but every call runs in the Sprite that holds the source."""
     budget = policy()
     left = {"calls": calls, "bytes": budget.repository_bytes}
@@ -74,7 +73,7 @@ def hosted(remote, calls):
                 if left["calls"] is not None:
                     left["calls"] -= 1
                 limit = min((v for v in (left["bytes"], budget.tool_output_bytes) if v is not None), default=None)
-                result = json.loads(await remote.call(name, args=args, output_bytes=limit))
+                result = json.loads(await sandbox.call(name, args=args, output_bytes=limit))
                 text = result["text"]
                 if left["bytes"] is not None:
                     text = text.encode()[:left["bytes"]].decode(errors="ignore")
@@ -84,24 +83,24 @@ def hosted(remote, calls):
         return invoke
 
     async def read(**args):
-        return json.loads(await remote.call("read_file", args=args, output_bytes=budget.tool_output_bytes))["text"]
+        return json.loads(await sandbox.call("read_file", args=args, output_bytes=budget.tool_output_bytes))["text"]
 
-    return Codebase(RepoTools(".").tools(wrap=wrap), reads, read, remote.bash, lambda: remote.lost)
+    return Codebase(RepoTools(".").tools(wrap=wrap), reads, read, sandbox.bash, lambda: sandbox.lost)
 
 
 @asynccontextmanager
-async def open_codebase(pr, patches, calls=None):
+async def open_codebase(pr, patches, calls=None, sandbox=None):
     async with AsyncExitStack() as stack:
-        codebase, remote = None, sandbox.current.get()
+        codebase = None
         try:
-            if remote:
+            if sandbox:
                 code = resources("garmrr.agent.tools").joinpath("files.py").read_bytes()
-                codebase = hosted(await remote.open(code), calls)
+                codebase = hosted(await sandbox.open(code), calls)
             elif found := local(pr, calls):
                 repo, read = found
                 shell = await stack.enter_async_context(lazy_shell(repo))
                 codebase = Codebase(repo.tools(), repo.reads, read, shell)
         except Exception as error:
             print("codebase unavailable", type(error).__name__, flush=True)
-        wanted = remote or pr.get("snapshot")
+        wanted = sandbox or pr.get("snapshot")
         yield codebase or PatchCodebase(patches, NO_CONTEXT if wanted else None)

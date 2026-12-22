@@ -93,25 +93,3 @@ def attach(db, job):
     if pending:
         return pending[0]
     return db.execute("INSERT INTO jobs(installation,repo,number,kind) VALUES (?,?,?,?)", job).lastrowid
-
-
-def track_delivery(job, delivery):
-    # One atomic mapping lets Cloudflare poll without scheduling the same job twice.
-    with connect() as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        row = db.execute(
-            "SELECT state, jobs.id FROM receipts JOIN jobs ON receipts.job=jobs.id WHERE delivery=?", (delivery,)
-        ).fetchone()
-        if row:
-            state, previous = row
-            if state == "failed":
-                # Recover all coalesced receipts together. Cap recovery so a permanent
-                # failure still reaches the dead-letter queue instead of looping.
-                if not db.execute("SELECT 1 FROM recovered_jobs WHERE job=?", (previous,)).fetchone():
-                    replacement = attach(db, job)
-                    db.execute("INSERT OR IGNORE INTO recovered_jobs VALUES (?)", (replacement,))
-                    db.execute("UPDATE receipts SET job=? WHERE job=?", (replacement, previous))
-                    return "pending"
-            return state
-        db.execute("INSERT INTO receipts VALUES (?,?)", (delivery, attach(db, job)))
-        return "pending"

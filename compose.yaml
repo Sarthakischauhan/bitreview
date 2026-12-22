@@ -1,22 +1,29 @@
 services:
-  agent:
-    build:
-      context: .
-      target: agent
+  garmrr:
+    build: .
     restart: unless-stopped
+    ports:
+      - 127.0.0.1:8080:8080
     volumes:
-      - snapshots:/snapshots:ro
+      - data:/data
       - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
-      - sessions:/sessions
+      - ./app.pem:/run/app.pem:ro
     environment:
-      SNAPSHOT_ROOT: /snapshots
+      APP_ID: ${APP_ID:?required}
+      APP_PRIVATE_KEY_PATH: /run/app.pem
+      BOT_LOGIN: ${BOT_LOGIN:?required}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
+      INSTALLATION_ID: ${INSTALLATION_ID:-}
+      PUBLISH: ${PUBLISH:-false}
+      REPO_TOOLS: ${REPO_TOOLS:-false}
+      EXECUTION_BACKEND: ${EXECUTION_BACKEND:-snapshot}
+      SPRITES_TOKEN: ${SPRITES_TOKEN:-}
+      REVIEW_WORKERS: ${REVIEW_WORKERS:-2}
       GARMRR_RUN_CONFIG: /etc/garmrr-runs.yaml
       REVIEW_MODEL: ${REVIEW_MODEL:-}
       REVIEW_MODEL_REVIEW: ${REVIEW_MODEL_REVIEW:-}
       REVIEW_MODEL_ANSWER: ${REVIEW_MODEL_ANSWER:-}
-      EXECUTION_BACKEND: ${EXECUTION_BACKEND:-snapshot}
       SESSION_DIR: ${SESSION_DIR:-}
-      GARMRR_RUN_TOKEN: ${GARMRR_RUN_TOKEN:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
@@ -27,32 +34,5 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       XAI_API_KEY: ${XAI_API_KEY:-}
-  worker:
-    build:
-      context: .
-      target: worker
-    restart: unless-stopped
-    depends_on: [agent]
-    ports:
-      - 127.0.0.1:8080:8080
-    volumes:
-      - state:/state
-      - snapshots:/snapshots
-      - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
-      - ./app.pem:/run/app.pem:ro
-    environment:
-      REVIEW_WORKERS: ${REVIEW_WORKERS:-2}
-      STATE_DB: /state/reviews.sqlite3
-      APP_PRIVATE_KEY_PATH: /run/app.pem
-      APP_ID: ${APP_ID:?required}
-      INSTALLATION_ID: ${INSTALLATION_ID:-}
-      BOT_LOGIN: ${BOT_LOGIN:?required}
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
-      PUBLISH: ${PUBLISH:-false}
-      REPO_TOOLS: ${REPO_TOOLS:-false}
-      SNAPSHOT_ROOT: /snapshots
-      GARMRR_RUN_CONFIG: /etc/garmrr-runs.yaml
 volumes:
-  state:
-  snapshots:
-  sessions:
+  data:

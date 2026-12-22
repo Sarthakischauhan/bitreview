@@ -12,7 +12,7 @@ from garmrr.models.diff import review_input
 from garmrr.settings import policy
 
 
-async def review(model, pr, files):
+async def review(model, pr, files, sandbox=None):
     data, anchors = review_input(pr, files)
     budget = policy()
     if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
@@ -20,7 +20,7 @@ async def review(model, pr, files):
     limits = budget.limits("review")
     # The call budget covers exploration only, so a confirmed bug can always be reported.
     calls = limits.pop("max_tool_calls")
-    async with open_codebase(pr, data["patches"], calls) as codebase:
+    async with open_codebase(pr, data["patches"], calls, sandbox) as codebase:
         prover = Prover(codebase.shell) if codebase.shell else None
         reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
         tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool()]
@@ -37,5 +37,7 @@ async def review(model, pr, files):
                     files_read=outcome["files_read"], proofs=outcome["proofs"])
     if warning:
         coverage["warning"] = warning
+    session = dict(model=record["model"], session=record.get("session_id"), elapsed=record.get("elapsed"),
+                   usage=record.get("usage", {}))
     return dict(summary=summarize(record["output_text"]), comments=rank(outcome["comments"]),
-                rejected=outcome["rejected"], coverage=coverage)
+                rejected=outcome["rejected"], coverage=coverage, session=session)

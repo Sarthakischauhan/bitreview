@@ -1,4 +1,4 @@
-"""One local SQLite database shared by the ingress and worker processes."""
+"""One local SQLite database shared by the webhook and the job threads."""
 
 import os
 import sqlite3
@@ -22,8 +22,6 @@ CREATE TABLE IF NOT EXISTS helped(id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS answered(id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS feedback(
     comment_id INTEGER PRIMARY KEY, repo TEXT, path TEXT, body TEXT, verdict TEXT);
-CREATE TABLE IF NOT EXISTS receipts(delivery TEXT PRIMARY KEY, job INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS recovered_jobs(job INTEGER PRIMARY KEY);
 """
 
 

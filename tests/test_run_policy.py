@@ -20,7 +20,6 @@ class RunPolicyTests(unittest.TestCase):
             self.assertIsNone(cfg.max_runtime_seconds)
             self.assertIsNone(cfg.max_tool_calls)
             self.assertIsNone(cfg.max_tokens)
-        self.assertIsNone(policy().agent_read_timeout)
 
     def test_overrides_and_explicit_null(self):
         with tempfile.TemporaryDirectory() as tmp:

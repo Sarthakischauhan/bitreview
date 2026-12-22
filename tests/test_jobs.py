@@ -49,20 +49,3 @@ class Jobs(unittest.TestCase):
                 db.commit()
             self.assertIsNone(claim(db))
             self.assertEqual(db.execute("select state from jobs").fetchone()[0], "failed")
-
-    def test_failed_delivery_recovers_once_for_all_receipts(self):
-        from garmrr.repositories.jobs import track_delivery
-
-        for key in ("one", "two"):
-            self.assertEqual(track_delivery(self.pr, key), "pending")
-        with connect() as db:
-            def fail():
-                with db:
-                    db.execute("update jobs set state='failed' where state='pending'")
-            fail()
-            self.assertEqual(track_delivery(self.pr, "one"), "pending")
-            self.assertEqual(track_delivery(self.pr, "two"), "pending")
-            self.assertEqual(db.execute("select count(*) from jobs").fetchone()[0], 2)
-            fail()
-            self.assertEqual(track_delivery(self.pr, "one"), "failed")
-            self.assertIsNone(claim(db))

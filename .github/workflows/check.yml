@@ -24,13 +24,9 @@ jobs:
       - run: node --test edge/queue.test.mjs
       - run: ./local.sh
       - run: uv build
-      - run: docker build --target worker -t garmrr-worker .
-      - run: docker run --rm garmrr-worker python -c 'import garmrr.api.webhook'
-      - run: docker build --target agent -t garmrr-agent .
-      - run: docker run --rm garmrr-agent python -c 'import garmrr.api.agent'
       - name: Smoke test the hosted image
         run: |
-          docker build --target all -t garmrr-hosted .
+          docker build -t garmrr-hosted .
           docker run -d --name hosted -e WEBHOOK_SECRET=fixture -p 127.0.0.1:18080:8080 garmrr-hosted
           trap 'docker logs hosted; docker rm -f hosted' EXIT
           curl --fail --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/readyz

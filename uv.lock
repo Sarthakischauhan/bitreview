@@ -393,21 +393,15 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "python-dotenv" },
     { name = "pyyaml" },
+    { name = "symphony-core" },
+    { name = "symphony-harness" },
     { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
-agent = [
-    { name = "symphony-core" },
-    { name = "symphony-harness" },
-    { name = "symphony-server" },
-]
-harness = [
-    { name = "symphony-core" },
-    { name = "symphony-harness" },
-]
 sprites = [
     { name = "sprites-py" },
 ]
@@ -415,28 +409,23 @@ tracing = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
 ]
-worker = [
-    { name = "pyjwt", extra = ["crypto"] },
-]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = "==0.141.1" },
-    { name = "garmrr", extras = ["harness"], marker = "extra == 'agent'" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'tracing'", specifier = ">=1.35,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'tracing'", specifier = ">=1.35,<2" },
     { name = "pydantic", specifier = ">=2.12,<3" },
-    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'worker'", specifier = "==2.13.0" },
+    { name = "pyjwt", extras = ["crypto"], specifier = "==2.13.0" },
     { name = "python-dotenv", specifier = ">=1.1" },
     { name = "pyyaml", specifier = ">=6.0.2,<7" },
     { name = "sprites-py", marker = "extra == 'sprites'", specifier = "==0.9.0" },
-    { name = "symphony-core", marker = "extra == 'harness'", specifier = "==0.0.13" },
-    { name = "symphony-harness", marker = "extra == 'harness'", specifier = "==0.0.18" },
-    { name = "symphony-server", marker = "extra == 'agent'", specifier = "==0.0.3" },
+    { name = "symphony-core", specifier = "==0.0.13" },
+    { name = "symphony-harness", specifier = "==0.0.18" },
     { name = "uvicorn", specifier = "==0.52.1" },
 ]
-provides-extras = ["harness", "agent", "worker", "sprites", "tracing"]
+provides-extras = ["sprites", "tracing"]
 
 [[package]]
 name = "googleapis-common-protos"
@@ -912,22 +901,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/45/4b/d9f7a4b9caf4ab31ed637b01f19c350ce773c6e4629be20d25335474d262/symphony_harness-0.0.18.tar.gz", hash = "sha256:26bcc70f745e44d70e3821ae67940fb6b362faffd40618a5bc49f96802b673d6", size = 37168, upload-time = "2026-12-20T11:03:59.031Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/12/2a/9ae8fd2f8869f175bbd9a2b1d97fd4ee4ef2a4ca04c938cdc111fb75e08b/symphony_harness-0.0.18-py3-none-any.whl", hash = "sha256:bb3c1e55836a6a7686beeb5550074cb4fcb64f8de2299ea8e3ac0ed620f71c5f", size = 46029, upload-time = "2026-12-20T11:03:57.974Z" },
-]
-
-[[package]]
-name = "symphony-server"
-version = "0.0.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "dotenv" },
-    { name = "fastapi" },
-    { name = "symphony-core" },
-    { name = "symphony-harness" },
-    { name = "uvicorn" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c0/06/5e1ca0c2089e738ad36b224ce7c170178ced22aa7b9bf1b3609b469912c6/symphony_server-0.0.3.tar.gz", hash = "sha256:41315c43db4356ebdac084b0c64e06793a3274509af56f4afee45bd9587959cb", size = 12715, upload-time = "2026-12-18T10:35:43.473Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/34/0e7a66db4ca53ff6f5503f9dc02b41771307b910f2c8d55dd30445f6d657/symphony_server-0.0.3-py3-none-any.whl", hash = "sha256:6221781e39d85fe7c739a97166207a1ca2d4711ab80f5fbdfb21d038f16f826a", size = 18428, upload-time = "2026-12-18T10:35:42.325Z" },
 ]
 
 [[package]]

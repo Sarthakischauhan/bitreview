@@ -21,7 +21,6 @@ from urllib.parse import unquote
 from evals import ROOT, grade
 from evals.cassettes import cassettes
 from garmrr import agent
-from garmrr.adapters import symphony
 from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
@@ -142,7 +141,6 @@ async def review_case(case, args, root):
         "files": [], "skipped": [], "excluded": [], "findings": [], "summary": [], "error": None,
     }
     log = []
-    token = symphony.trace.set(log)
     started = time.monotonic()
     try:
         repo = Contents(base)
@@ -168,7 +166,9 @@ async def review_case(case, args, root):
         for batch in batches:
             pr["rules"] = batch_rules(config, batch)
             pr["base_context"] = base_context(repo, "", "base", batch)
-            report = await agent.review(args.model, dict(pr), batch)
+            with cassettes(args.cassettes, args.cassette_mode) as tape:
+                report = await agent.review(args.model, dict(pr), batch)
+            log += tape.records
             result["summary"].append(report["summary"])
             comments += report["comments"]
             for name in ("coverage", "rejected"):
@@ -179,8 +179,6 @@ async def review_case(case, args, root):
     except Exception as error:
         result["error"] = f"{type(error).__name__}: {error}"[:500]
         result["findings"] = []
-    finally:
-        symphony.trace.reset(token)
     elapsed = time.monotonic() - started
     used = [tokens(r.get("usage")) for r in log]
     result["sessions"] = [
@@ -273,8 +271,7 @@ def main(argv=None):
     if args.cassette_mode != "live" and not args.cassettes:
         raise SystemExit("--cassettes is required to record or replay")
     cases, digest = load(args.cases, args.case, args.split)
-    with cassettes(args.cassettes, args.cassette_mode):
-        results = asyncio.run(replay(cases, args))
+    results = asyncio.run(replay(cases, args))
     report = grade.regrade({"pins": pins(args, cases, digest), "cases": results}, grade.adjudications(args.adjudications))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

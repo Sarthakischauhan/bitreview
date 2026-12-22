@@ -66,23 +66,19 @@ async def model(name, system, data, tools, limits, **runtime):
     return {"output_text": "Removed the empty-list guard in mean."}
 
 
-def serve(role):
+def serve():
+    """The real app with GitHub and the model replaced by the stand-ins above."""
     import uvicorn
 
-    if role == "agent":
-        from garmrr.adapters import symphony
-        from garmrr.api import agent as service
+    from garmrr.adapters import symphony
+    from garmrr.app import create_app
+    from garmrr.services import pull_request
 
-        symphony.live = model
-        uvicorn.run(service.app, host="127.0.0.1", port=8000)
-    else:
-        from garmrr.api import webhook
-        from garmrr.services import pull_request
-
-        pull_request.installation_client = lambda *args: httpx.Client(
-            base_url="https://github.invalid", transport=httpx.MockTransport(github)
-        )
-        uvicorn.run(webhook.app, host="127.0.0.1", port=8080)
+    symphony.live = model
+    pull_request.installation_client = lambda *args: httpx.Client(
+        base_url="https://github.invalid", transport=httpx.MockTransport(github)
+    )
+    uvicorn.run(create_app(), host="127.0.0.1", port=8080)
 
 
 def wait_for(client, url, expected, process):
@@ -135,66 +131,22 @@ def run(real=False):
             (Path(folder) / name).write_bytes((HERE / name).read_bytes())
         (Path(folder) / "secret.txt").write_text(secret)
         children = []
-        for role, url in [
-            ("agent", "http://127.0.0.1:8000/openapi.json"),
-            ("backend", "http://127.0.0.1:8080/healthz"),
-        ]:
-            local = dict(env, SNAPSHOT_ROOT=folder + "/snapshots")
+        local = dict(env, WEBHOOK_SECRET=secret)
+        if real:
+            # Everything in .env applies, with paths resolved against the checkout.
+            local.update(settings, APP_PRIVATE_KEY_PATH=str(root / "app.pem"), STATE_DB=str(root / "reviews.sqlite3"),
+                         SNAPSHOT_ROOT=folder + "/snapshots")
             if settings.get("GARMRR_RUN_CONFIG"):
                 local["GARMRR_RUN_CONFIG"] = str((root / settings["GARMRR_RUN_CONFIG"]).resolve())
-            if role == "backend":
-                local.update(
-                    AGENT_URL="http://127.0.0.1:8000",
-                    WEBHOOK_SECRET=secret,
-                    STATE_DB=folder + "/demo.sqlite3",
-                    CAPTURE=str(capture),
-                    BOT_LOGIN="demo[bot]",
-                    PUBLISH="true",
-                )
-            args = [sys.executable, __file__, role]
-            if real:
-                if role == "backend":
-                    local.update(
-                        APP_PRIVATE_KEY_PATH=str(root / "app.pem"),
-                        STATE_DB=str(root / "reviews.sqlite3"),
-                        PUBLISH=settings.get("PUBLISH", "false"),
-                        BOT_LOGIN=settings["BOT_LOGIN"],
-                        APP_ID=settings["APP_ID"],
-                        INSTALLATION_ID=settings.get("INSTALLATION_ID", ""),
-                        REPO_TOOLS=settings.get("REPO_TOOLS", "false"),
-                    )
-                    local["REVIEW_WORKERS"] = settings.get("REVIEW_WORKERS", "2")
-                    module = "garmrr.api.webhook:app"
-                else:
-                    local.update(
-                        {k: v for k, v in settings.items() if k.endswith("_API_KEY") or k == "REVIEW_MODEL"}
-                    )
-                    allowed = {
-                        "SESSION_DIR",
-                        "EXECUTION_BACKEND",
-                        "GARMRR_RUN_TOKEN",
-                        "LANGFUSE_PUBLIC_KEY",
-                        "LANGFUSE_SECRET_KEY",
-                        "LANGFUSE_BASE_URL",
-                    }
-                    local.update(
-                        {k: v for k, v in settings.items() if k in allowed or k.startswith("REVIEW_MODEL_")}
-                    )
-                    module = "garmrr.api.agent:app"
-                args = [
-                    sys.executable,
-                    "-m",
-                    "uvicorn",
-                    module,
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    "8000" if role == "agent" else "8080",
-                ]
-            p = subprocess.Popen(args, env=local)
-            children.append(p)
-            stack.callback(stop, p)
-            wait_for(client, url, 200, p)
+            args = [sys.executable, "-m", "garmrr.cli", "serve"]
+        else:
+            local.update(STATE_DB=folder + "/demo.sqlite3", CAPTURE=str(capture), BOT_LOGIN="demo[bot]", PUBLISH="true",
+                         SNAPSHOT_ROOT=folder + "/snapshots")
+            args = [sys.executable, __file__, "serve"]
+        p = subprocess.Popen(args, env=local)
+        children.append(p)
+        stack.callback(stop, p)
+        wait_for(client, "http://127.0.0.1:8080/readyz", 200, p)
         p = subprocess.Popen(
             [HERE / "node_modules/.bin/workerd", "serve", "local.capnp"],
             cwd=folder,
@@ -247,8 +199,8 @@ def run(real=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["agent"], ["backend"]):
-        serve(sys.argv[1])
+    if sys.argv[1:] == ["serve"]:
+        serve()
     elif sys.argv[1:] in ([], ["--real"]):
         try:
             run(real=bool(sys.argv[1:]))

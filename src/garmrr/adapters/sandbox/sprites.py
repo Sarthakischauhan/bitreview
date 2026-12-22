@@ -134,14 +134,5 @@ async def reap():
         await sweep(client)
 
 
-async def watch():
-    while True:
-        try:
-            await reap()
-        except Exception as exc:
-            log.warning("Sprite cleanup unavailable: %s", type(exc).__name__)
-        await asyncio.sleep(60)
-
-
 if __name__ == "__main__":
     asyncio.run(reap())

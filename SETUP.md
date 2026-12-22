@@ -4,7 +4,7 @@ For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/
 
 ## Start locally
 
-Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd, the backend and the agent, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
+Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd and garmrr, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
 
 For an existing app such as Garmrr, keep your current secrets. On a fresh checkout run:
 
@@ -25,7 +25,7 @@ cloudflared tunnel --url http://127.0.0.1:8787
 
 Point the app webhook at the tunnel URL followed by `/webhook`. Install the app on the target repositories and open a non-draft PR. Check `.venv/bin/garmrr logs --follow`. To post, set `PUBLISH=true`, restart the launcher and comment `/garmrr review`. Dry runs still use model credits. Stop with Ctrl+C.
 
-The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080. Keep port 8000 private.
+The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080.
 
 ## 1. Register the GitHub App
 
@@ -98,7 +98,7 @@ docker compose up -d --build
 cloudflared tunnel --url http://localhost:8080
 ```
 
-The tunnel prints an `https://….trycloudflare.com` address; your webhook URL is that address plus `/webhook`. Quick tunnels change on restart, so update the app each time or use a named tunnel. Logs: `docker compose logs -f worker agent`.
+The tunnel prints an `https://….trycloudflare.com` address; your webhook URL is that address plus `/webhook`. Quick tunnels change on restart, so update the app each time or use a named tunnel. Logs: `docker compose logs -f`.
 
 ## 4. Connect the webhook
 

@@ -17,15 +17,10 @@ stages:
 repository_bytes: null
 tool_output_bytes: 32000
 request_chars: null
-agent_read_timeout: null
 worker:
   patch_chars: 42000  # Batch target. Larger individual patches get their own batch.
   batches: null
   context_files: 5
-server:
-  max_concurrent_runs: 8
-  max_outstanding_runs: null
-  max_finished_runs: 16
 sandbox:
   commands: null
   lifetime_seconds: 120

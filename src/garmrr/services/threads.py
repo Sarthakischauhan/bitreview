@@ -1,18 +1,17 @@
 import os
 import re
 
-from garmrr.adapters.agent_client import connect_agent
+from garmrr import agent
 from garmrr.adapters.coordinator import guard
 from garmrr.models.text import redact
 from garmrr.services.commands import DISMISS, TRUSTED
+from garmrr.settings import Settings
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
 
 
 async def ask(payload):
-    async with connect_agent() as client:
-        response = await client.post("/answer", json=payload)
-        return response.raise_for_status().json()
+    return await agent.answer(Settings.load().model, payload)
 
 
 def pending(comments, bot):

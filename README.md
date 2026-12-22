@@ -6,17 +6,18 @@
 
 | Path | What it holds |
 | --- | --- |
-| `src/garmrr/api/` | HTTP entry points: the GitHub webhook and the private agent service |
-| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs |
+| `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
+| `src/garmrr/api/` | `jobs.py` receives Cloudflare Queue deliveries. `webhook.py` receives GitHub directly when there is no Worker. `events.py` checks signatures and picks the job |
+| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs, own the sandbox |
 | `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
-| `src/garmrr/models/` | The data everything passes around: diffs, comments, messages and safe text. No I/O |
+| `src/garmrr/models/` | The data everything passes around: diffs, comments and safe text. No I/O |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
 | `edge/` | Cloudflare Worker, Durable Object and local demo |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
-Calls go one way: `api` to `services` to `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
+Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
 Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
 
@@ -26,22 +27,23 @@ Choose a provider, model and reasoning effort globally or per stage (`review`, `
 
 ## Hosted trial
 
-[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process runs the signed job receiver and Symphony. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests. The direct webhook path below remains available for local and always-on deployments.
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process receives signed jobs and runs the agent. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests. The direct webhook path below remains available for local and always-on deployments.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    GH[GitHub] --> Edge[Cloudflare Worker]
-    Edge --> API[Webhook receiver]
-    API --> Queue[(SQLite)]
-    Queue --> W[GitHub worker]
-    W --> A[Private Symphony service]
-    A --> S[Read-only snapshots]
-    A --> E[Optional sandbox for proofs]
-    A --> W
-    W --> GH
+    GH[GitHub] --> W[Cloudflare Worker]
+    W --> Q[Cloudflare Queue]
+    Q --> J["garmrr process: /jobs"]
+    J <-->|lease, done receipts| DO[Durable Object]
+    J --> A[Review agent]
+    A <-->|read, test| S[One Fly Sprite per PR]
+    A --> P[Posted review]
+    P --> GH
 ```
+
+Without Cloudflare, GitHub calls `/webhook` on the same process and SQLite holds the queue.
 
 ## Use it
 
@@ -87,7 +89,7 @@ Before each review Garmr reads feedback on its own inline comments in that PR. A
 
 ## Repository tools
 
-Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent mounts that volume read-only and never sees GitHub credentials.
+Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent only reads them and is never given GitHub credentials. With Sprites, the Sprite clones the code itself and nothing is downloaded here.
 
 The agent runs in one loop and decides what to read, when to test and when to stop. It can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
 
@@ -100,13 +102,13 @@ The agent runs in one loop and decides what to read, when to test and when to st
 
 Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run `docker compose up` behind a tunnel. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
-**Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. The worker holds the GitHub key. Only the agent receives the model key. Keep the unauthenticated agent endpoint on the private Compose network.
+**Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. External contributors can trigger model charges by opening and updating PRs. Monitor spending. One process holds the GitHub key and the model key. The agent only gets read, test and report tools, and code from a pull request runs only inside the sandbox.
 
 ## Run configuration
 
 [Three-hour deployment checklist](docs/tonight.md) · [Operator YAML](src/garmrr/runs.yaml)
 
-Set `GARMRR_RUN_CONFIG` to a trusted YAML file for both processes or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output, stage runtime and agent response time uncapped. Provider costs can accumulate until a run ends or you cancel it.
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped. Provider costs can accumulate until a run ends.
 
 ## Review limits
 
@@ -135,7 +137,7 @@ Recording needs the model key. Replay reads only the recorded responses, so CI n
 In a Python 3.12 virtual environment, from the repository root:
 
 ```sh
-pip install -e '.[agent,worker]'
+pip install -e '.[sprites,tracing]'
 python -m unittest discover -s tests -t .
 ```
 

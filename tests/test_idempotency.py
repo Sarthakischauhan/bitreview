@@ -62,7 +62,7 @@ class RestartTests(unittest.TestCase):
 
     def event(self, **env):
         """Handle one webhook on a host with an empty database."""
-        async def review(pr, files):
+        async def review(pr, files, sandbox=None):
             self.reviewed.append([f["filename"] for f in files])
             return {"summary": "Change", "comments": [
                 dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")]}
@@ -118,7 +118,7 @@ class RestartTests(unittest.TestCase):
 
         self.github.files = [{"filename": f"{n}.py", "patch": PATCH + "z" * 30000} for n in range(3)]
         with patch.object(pull_request, "Sandbox", sandbox):
-            self.event(GARMRR_IN_PROCESS="true", EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
+            self.event(EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
         self.assertEqual(len(self.reviewed), 3)
         (repository, base, head, _, paths, _), = made
         self.assertEqual((repository, base, head, len(paths)), ("o/r", "c" * 40, "a" * 40, 3))

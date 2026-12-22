@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -22,7 +21,7 @@ def doctor():
     cfg = Settings.load()
     providers = {cfg.stage_model(stage, cfg.model).partition(":")[0].upper()
                  for stage in STAGES}
-    secret = "QUEUE_SECRET" if os.getenv("GARMRR_QUEUE_ONLY") == "true" else "WEBHOOK_SECRET"
+    secret = "QUEUE_SECRET" if os.getenv("COORDINATOR_URL") else "WEBHOOK_SECRET"
     required = ["APP_ID", "BOT_LOGIN", secret]
     required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
     if cfg.backend == "sprites":
@@ -92,7 +91,7 @@ async def local_review(base):
 def main():
     parser = argparse.ArgumentParser(prog="garmrr")
     cmds = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "doctor", "worker", "agent", "serve", "eval"):
+    for name in ("init", "doctor", "serve", "eval"):
         cmds.add_parser(name, add_help=name != "eval")
     cmds.add_parser("dev").add_argument("--real", action="store_true")
     cmds.add_parser("logs").add_argument("--follow", action="store_true")
@@ -179,27 +178,9 @@ def main():
             ):
                 parser.error("Set one INSTALLATION_ID and supply --repo owner/name --pr NUMBER")
             enqueue((int(installation), args.repo, args.pr, "review"))
-            print("Queued for worker")
-    elif cmd == "worker":
-        import threading
-
-        from garmrr.services.worker import pool
-
-        stop = threading.Event()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, lambda *_: stop.set())
-        with pool() as threads:
-            while not stop.wait(1):
-                if not all(t.is_alive() for t in threads):
-                    raise SystemExit("Consumer stopped unexpectedly")
+            print("Queued for the running garmrr serve")
     else:
         import uvicorn
 
-        backend = cmd == "serve"
-        name = "webhook" if backend else "agent"
-        uvicorn.run(
-            f"garmrr.api.{name}:app",
-            host=os.getenv("HOST", "127.0.0.1"),
-            port=int(os.getenv("PORT", "8080" if backend else "8000")),
-            access_log=False,
-        )
+        uvicorn.run("garmrr.app:create_app", factory=True, host=os.getenv("HOST", "127.0.0.1"),
+                    port=int(os.getenv("PORT", "8080")), access_log=False)

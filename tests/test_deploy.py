@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import jwt
 from garmrr.adapters.github import auth as app
 from garmrr.api import webhook
+from garmrr.app import create_app
 
 
 class Deploy(unittest.TestCase):
@@ -27,22 +28,35 @@ class Deploy(unittest.TestCase):
                 self.assertEqual(str(api.base_url), "http://github.local")
 
     def test_health(self):
-        response = TestClient(webhook.app).get("/healthz")
+        response = TestClient(create_app()).get("/healthz")
         self.assertEqual(response.json(), {"ok": True})
 
-    def test_readiness_checks_worker_and_agent(self):
+    def test_readiness_needs_live_workers(self):
         from tempfile import TemporaryDirectory
-        import httpx
+        from types import SimpleNamespace
 
-        with TemporaryDirectory() as tmp, patch.dict(
-            os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture", EMBEDDED_WORKER="true"
-        ), TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get:
-            get.return_value = httpx.Response(200, json={"ok": True})
-            self.assertEqual(client.get("/readyz").status_code, 200)
-            get.side_effect = httpx.ConnectError("offline")
-            self.assertEqual(client.get("/readyz").status_code, 503)
-            webhook.app.state.threads = []
-            self.assertEqual(client.get("/readyz").status_code, 503)
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture"):
+            app = create_app()
+            with TestClient(app) as client:
+                self.assertEqual(client.get("/readyz").status_code, 200)
+                self.assertEqual(client.post("/jobs", json={}).status_code, 404)
+                app.state.threads = [SimpleNamespace(is_alive=lambda: False)]
+                self.assertEqual(client.get("/readyz").status_code, 503)
+
+    def test_startup_refuses_incomplete_settings(self):
+        hosted = dict(COORDINATOR_URL="https://w.invalid", QUEUE_SECRET="q" * 32, INSTALLATION_ID="1")
+        for env, reason in (
+            ({}, "WEBHOOK_SECRET"),
+            (dict(WEBHOOK_SECRET="x", EXECUTION_BACKEND="sprites"), "SPRITES_TOKEN"),
+            (dict(hosted, COORDINATOR_URL="http://w.invalid"), "HTTPS"),
+            (dict(hosted, QUEUE_SECRET="short"), "QUEUE_SECRET"),
+            (dict(hosted, INSTALLATION_ID=" "), "INSTALLATION_ID"),
+            (dict(hosted, REPO_TOOLS="true"), "Sprites backend"),
+            (dict(hosted, REVIEW_WORKERS="0"), "REVIEW_WORKERS"),
+        ):
+            with self.subTest(reason=reason), patch.dict(os.environ, env, clear=True), \
+                    self.assertRaisesRegex(RuntimeError, reason), TestClient(create_app()):
+                pass
 
     def test_only_required_values_staged_in_dry_run(self):
         from deploy.stage_secrets import collect
@@ -58,14 +72,10 @@ class Deploy(unittest.TestCase):
     def test_ingress_contract(self):
         from deploy.check_ingress import check
         from tempfile import TemporaryDirectory
-        import httpx
 
         with TemporaryDirectory() as tmp, patch.dict(
-            os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture", EMBEDDED_WORKER="true"
-        ), TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get, patch.object(
-            webhook, "enqueue"
-        ) as enqueue:
-            get.return_value = httpx.Response(200, json={"ok": True})
+            os.environ, STATE_DB=tmp + "/jobs.db", WEBHOOK_SECRET="fixture"
+        ), TestClient(create_app()) as client, patch.object(webhook, "enqueue") as enqueue:
             check(client, "fixture")
             with self.assertRaisesRegex(SystemExit, "expected 202, got 401"):
                 check(client, "different")
@@ -73,15 +83,6 @@ class Deploy(unittest.TestCase):
 
 
 class DeploymentRegression(unittest.TestCase):
-    def test_external_readiness_still_checks_reviewer(self):
-        import httpx
-        with patch.dict(os.environ, WEBHOOK_SECRET="test", EMBEDDED_WORKER="false"), \
-                TestClient(webhook.app) as client, patch("httpx.AsyncClient.get") as get:
-            get.return_value = httpx.Response(200, json={"ok": True})
-            self.assertEqual(client.get("/readyz").status_code, 200)
-            get.side_effect = httpx.ConnectError("offline")
-            self.assertEqual(client.get("/readyz").status_code, 503)
-
     def test_staging_uses_selected_yaml_without_pinning_defaults(self):
         import tempfile
         from pathlib import Path

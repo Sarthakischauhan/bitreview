@@ -7,19 +7,20 @@ clone is restored before the next read. Checkpoints live outside the guest, so c
 import asyncio
 import base64
 import json
+import logging
 import re
 import time
 from contextlib import AsyncExitStack, nullcontext
 from importlib.resources import files
 
-from garmrr.adapters import sandbox
 from garmrr.adapters.sandbox.shell import bounded
-from garmrr.adapters.sandbox.sprites import create_sprite
+from garmrr.adapters.sandbox.sprites import create_sprite, reap
 from garmrr.settings import policy
 
 HOME = "/home/sprite/garmrr"
 CLONE_SECONDS = 300
 RESTORE_SECONDS = 90
+log = logging.getLogger(__name__)
 
 
 class Sandbox:
@@ -44,11 +45,9 @@ class Sandbox:
         return self.failed or bool(self.sprite and self.sprite.lost)
 
     async def __aenter__(self):
-        self.active = sandbox.current.set(self)
         return self
 
     async def __aexit__(self, *exc):
-        sandbox.current.reset(self.active)
         await self.stack.aclose()
 
     async def open(self, tools_source):
@@ -115,3 +114,13 @@ class Sandbox:
             raise
         self.dirty = False
         print("restored sprite elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
+
+
+async def cleanup():
+    """Delete Sprites that outlived a crashed process. Runs for as long as garmrr does."""
+    while True:
+        try:
+            await reap()
+        except Exception as exc:
+            log.warning("Sprite cleanup unavailable: %s", type(exc).__name__)
+        await asyncio.sleep(60)

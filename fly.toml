@@ -1,10 +1,9 @@
-# One always-on machine runs both services (deploy/start.sh). Rename the app before the first deploy.
+# One always-on machine. Rename the app before the first deploy.
 app = "garmrr-sarthak"
 primary_region = "sjc"
 
 [build]
   dockerfile = "Dockerfile"
-  build-target = "all"
 
 [env]
   PUBLISH = "false"

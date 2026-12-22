@@ -12,8 +12,8 @@ LAYERS = {
     "repositories": {"repositories"},
     "adapters": {"adapters", "models", "settings"},
     "agent": {"agent", "adapters", "models", "settings"},
-    "services": {"services", "adapters", "repositories", "models", "settings"},
-    "api": {"api", "agent", "services", "adapters", "repositories", "models", "settings"},
+    "services": {"services", "agent", "adapters", "repositories", "models", "settings"},
+    "api": {"api", "services", "adapters", "repositories", "models", "settings"},
 }
 
 
@@ -100,19 +100,11 @@ class Boundaries(unittest.TestCase):
     def test_only_the_sandbox_service_drives_sprites(self):
         users = {name for name, imports in self.modules.items() for t, a, _ in imports
                  if targets(t, a) == "garmrr.adapters.sandbox.sprites"}
-        self.assertEqual(users, {"garmrr.services.sandbox", "garmrr.api.webhook"})  # The webhook starts the cleanup loop.
+        self.assertEqual(users, {"garmrr.services.sandbox"})
 
     def test_eval_code_stays_out_of_the_package(self):
         for path in (SRC / "garmrr").rglob("*.py"):
             self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
-
-    def test_agent_imports_without_server(self):
-        import subprocess
-        import sys
-        subprocess.run([sys.executable, "-c",
-                        "import sys; sys.modules['core_server'] = None; "
-                        "from garmrr.agent import review, answer; "
-                        "assert callable(review) and callable(answer)"], check=True)
 
     def test_guest_modules_stand_alone(self):
         # These are copied into the sandbox, which has no garmrr package.

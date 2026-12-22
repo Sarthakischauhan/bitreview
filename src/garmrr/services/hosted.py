@@ -13,7 +13,8 @@ log = logging.getLogger(__name__)
 
 
 def enabled():
-    return os.getenv("GARMRR_COORDINATED") == "true"
+    """Setting COORDINATOR_URL means a Cloudflare Worker and Durable Object sit in front."""
+    return bool(os.getenv("COORDINATOR_URL"))
 
 
 async def execute(job, lease, handle):
@@ -46,8 +47,8 @@ async def execute(job, lease, handle):
             run.cancel()
             await asyncio.gather(run, return_exceptions=True)
         await lease.confirm("finish")
-    except Exception:
-        log.warning("Hosted review interrupted for %s", lease.fields["delivery"])
+    except Exception as exc:
+        log.warning("Hosted review interrupted for %s by %s", lease.fields["delivery"], type(exc).__name__)
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
         try:

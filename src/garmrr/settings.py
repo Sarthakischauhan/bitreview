@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 
 
 def provider_key_name(provider, values):
-    """Use Symphony's credential names without loading agent extras on workers."""
+    """Use Symphony's credential names."""
     from core_ai import find_provider
 
     spec = find_provider(provider)
@@ -71,12 +71,6 @@ class Worker(StrictConfig):
     context_files: PositiveInt | None = 5
 
 
-class Server(StrictConfig):
-    max_concurrent_runs: PositiveInt | None = 8
-    max_outstanding_runs: PositiveInt | None = None
-    max_finished_runs: PositiveInt = 16
-
-
 class Sandbox(StrictConfig):
     commands: PositiveInt | None = None
     lifetime_seconds: PositiveInt = 120
@@ -88,12 +82,10 @@ class RunPolicy(StrictConfig):
     defaults: Stage = Stage()
     stages: dict[Literal["review", "answer"], Stage] = {}
     worker: Worker = Worker()
-    server: Server = Server()
     sandbox: Sandbox = Sandbox()
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     request_chars: PositiveInt | None = None
-    agent_read_timeout: PositiveFloat | None = None
 
     def model_post_init(self, context):
         for name, cfg in [("defaults", self.defaults), *self.stages.items()]:
@@ -122,7 +114,3 @@ def read_policy(path):
 def policy():
     source = os.getenv("GARMRR_RUN_CONFIG")
     return read_policy(Path(source) if source else Path(__file__).with_name("runs.yaml"))
-
-
-def embedded():
-    return os.getenv("GARMRR_IN_PROCESS") == "true"

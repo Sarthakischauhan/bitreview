@@ -38,7 +38,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         done = await asyncio.to_thread(subprocess.run, bounded(command, 10), cwd=self.root / "r/head", capture_output=True)
         return done.stdout.decode()
 
-    async def run_agent(self, script, shell=True, snapshot=True, pr=None):
+    async def run_agent(self, script, shell=True, snapshot=True, pr=None, sandbox=None):
         """script(tools) plays the model, calling the same tools it would."""
         async def live(model, system, data, tools, limits, **runtime):
             self.data, self.limits = data, limits
@@ -60,7 +60,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
         with patch("garmrr.adapters.symphony.live", live), patch("garmrr.agent.codebase.lazy_shell", opened):
-            return await review("m:x", payload, FILES)
+            return await review("m:x", payload, FILES, sandbox)
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
@@ -186,8 +186,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.names, ["report"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
-            async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40):
-                result = await self.run_agent(script, snapshot=False)
+            async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:
+                result = await self.run_agent(script, snapshot=False, sandbox=box)
         self.assertEqual(result["coverage"]["warning"], NO_CONTEXT)
 
     async def test_call_budget_never_blocks_reporting(self):

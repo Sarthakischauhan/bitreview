@@ -1,4 +1,4 @@
-"""Run one agent session on Symphony, and let a host observe or replace it."""
+"""Run one agent session on Symphony, using the configured model and budgets."""
 
 import asyncio
 import json
@@ -6,22 +6,15 @@ import time
 import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
-from functools import partial
 
 from garmrr.adapters.tracing import span
 from garmrr.settings import Settings, policy
 
-# Hooks for hosts. trace collects records, stage_runner tracks live runs, interceptor may skip them.
-trace = ContextVar("trace", default=None)
-stage_runner = ContextVar("stage_runner", default=None)
+# Lets evals record or replay a session instead of running it.
 interceptor = ContextVar("interceptor", default=None)
 
 
-class StageCancelled(Exception):
-    """An operator stopped this session."""
-
-
-async def live(model, system, data, tools, limits, *, reasoning_effort=None, session_id=None, run_id=None, sink=None):
+async def live(model, system, data, tools, limits, *, reasoning_effort=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig, PersistenceAddon
 
@@ -37,9 +30,7 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None, ses
             system_prompt=system,
             config=HarnessConfig(**limits),
             tools=list(tools),
-            session_id=session_id or uuid.uuid4().hex,
-            agent_id=run_id,
-            sink=sink,
+            session_id=uuid.uuid4().hex,
             addons=[PersistenceAddon(CheckpointJournal(directory))] if directory else [],
         )
         # Give Symphony time to return its own budget result before enforcing cancellation.
@@ -66,11 +57,9 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
     effort = policy().effort(stage)
 
     async def run():
-        with span("garmrr." + stage, **{"gen_ai.request.model": model}) as observation:
+        with span("garmrr.session", stage=stage, **{"gen_ai.request.model": model}) as observation:
             options = {} if effort is None else {"reasoning_effort": effort}
-            invoke = partial(live, model, system, data, tools, dict(limits), **options)
-            runner = stage_runner.get()
-            record = await (runner(stage, invoke) if runner else invoke())
+            record = await live(model, system, data, tools, dict(limits), **options)
             if outcome:
                 record["outcome"] = outcome()
             if observation is not None:
@@ -85,6 +74,4 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
         record = await intercept(request, run)
     else:
         record = await run()
-    if (log := trace.get()) is not None:
-        log.append(dict(record, stage=stage, model=model, reasoning_effort=effort))
-    return record
+    return dict(record, model=model)

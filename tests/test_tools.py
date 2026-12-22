@@ -341,32 +341,13 @@ class WorkerTests(unittest.TestCase):
         self.assertNotIn("snapshot", sent)
         self.assertEqual(sent["exclude"], ["gen/*"])
 
-    def test_payload(self):
-        captured = {}
-
-        class Client:
-            def __init__(self, **kw):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *a):
-                return False
-
-            async def post(self, url, json):
-                captured.update(json)
-                return httpx.Response(200, json={"summary":"Test","comments":[]}, request=httpx.Request("POST", url))
-
-        pr = {"title": "t", "rules": [], "guidance": {}, "min_severity": "medium", "base_context": {},
-              "snapshot": {"head": "o__r/abc"}, "exclude": ["gen/*"]}
-        with patch("garmrr.services.pull_request.httpx.AsyncClient", Client):
-            asyncio.run(pull_request.review(pr, []))
-        self.assertEqual((captured["snapshot"], captured["exclude"]), ({"head": "o__r/abc"}, ["gen/*"]))
-        del pr["snapshot"], pr["exclude"]
-        with patch("garmrr.services.pull_request.httpx.AsyncClient", Client):
-            asyncio.run(pull_request.review(pr, []))
-        self.assertEqual((captured["snapshot"], captured["exclude"]), (None, []))
+    def test_review_is_traced_and_passes_the_sandbox(self):
+        sandbox, pr = object(), {"title": "t", "review_id": "r1"}
+        with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
+                patch("garmrr.services.pull_request.span") as span:
+            asyncio.run(pull_request.review(pr, [], sandbox))
+        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox))
+        self.assertEqual((span.call_args.args, span.call_args.kwargs), (("garmrr.review",), {"review_id": "r1"}))
 
 
 if __name__ == "__main__":

@@ -8,45 +8,26 @@ from functools import partial
 
 import httpx
 
+from garmrr import agent
 from garmrr.adapters import coordinator
-from garmrr.adapters.agent_client import connect_agent
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
 from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
+from garmrr.adapters.tracing import span
 from garmrr.models.comment import rank
 from garmrr.models.diff import review_input
-from garmrr.models.messages import ReviewResult
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import threads
 from garmrr.services.batching import batch_rules, select
 from garmrr.services.commands import commands, helped, review_markers
 from garmrr.services.feedback import learn
 from garmrr.services.sandbox import Sandbox
-from garmrr.settings import Settings, embedded, policy
+from garmrr.settings import Settings, policy
 
 
-async def review(pr, files):
-    async with connect_agent() as client:
-        response = await client.post(
-            "/review",
-            json={
-                "title": pr["title"],
-                "review_id": pr.get("review_id", ""),
-                "body": pr.get("body"),
-                "files": files,
-                "rules": pr["rules"],
-                "guidance": pr["guidance"],
-                "min_severity": pr["min_severity"],
-                "base_context": pr["base_context"],
-                "prior": pr.get("prior", [])[-50:],
-                "rejected": pr.get("rejected", []),
-                "snapshot": pr.get("snapshot"),
-                "exclude": pr.get("exclude", []),
-            },
-        )
-        if response.status_code == 409:
-            return None
-        return ReviewResult.model_validate(response.raise_for_status().json()).model_dump(exclude_none=True)
+async def review(pr, files, sandbox=None):
+    with span("garmrr.review", review_id=pr.get("review_id", "")):
+        return await agent.review(Settings.load().model, pr, files, sandbox)
 
 
 async def process(api, store, path, pr, publish, token=nullcontext):
@@ -100,8 +81,9 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
         pr["rejected"] = learn(api, store, root, path, pages, pr.setdefault("prior", []))
+        pr["prior"] = pr["prior"][-50:]
     tools = os.getenv("REPO_TOOLS") == "true" and bool(batches)
-    remote = tools and embedded() and Settings.load().backend == "sprites"
+    remote = tools and Settings.load().backend == "sprites"
     if tools and not remote and (
         snap := prepare(
             api,
@@ -119,9 +101,9 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     limits = policy()
     limit = limits.request_chars
     # One Sprite serves every batch and is deleted before anything is posted.
-    sandbox = Sandbox(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
+    machine = Sandbox(root.removeprefix("/repos/"), pr["base"]["sha"], sha, pr["exclude"],
                        [f["filename"] for b in batches for f in b], token) if remote else nullcontext()
-    async with sandbox:
+    async with machine as sandbox:
         while pending:
             if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
                 skipped += sum(map(len, pending))
@@ -141,15 +123,12 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
                     pending.extendleft((batch[mid:], batch[:mid]))
                 continue
             reviewed_files += len(batch)
-            report = await review(pr, batch)
-            if report is None:
-                record["status"] = "cancelled"
-                return
-            for stage in report.get("stages", []):
-                usage = stage.get("usage") or {}
-                print("usage", stage.get("model"), stage["stage"], "input", usage.get("prompt_tokens"),
-                      "output", usage.get("completion_tokens"), flush=True)
-            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "stages")})
+            report = await review(pr, batch, sandbox)
+            session = report.get("session") or {}
+            usage = session.get("usage") or {}
+            print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
+                  "output", usage.get("completion_tokens"), flush=True)
+            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "session")})
             summaries.append("- " + report["summary"])
             warnings.add((report.get("coverage") or {}).get("warning"))
             comments.extend(report["comments"])

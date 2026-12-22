@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, patch
 from sprites import NetworkPolicy
 from sprites.exceptions import ExecError
 
-from garmrr.adapters import sandbox as adapter
 from garmrr.adapters.sandbox import sprites
 from garmrr.services import sandbox
 from garmrr.agent import codebase, review
@@ -218,12 +217,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                     await tools[0].func(path="a.py")
                 return dict(output_text="s")
 
-            token = adapter.current.set(space)
-            try:
-                with patch("garmrr.adapters.symphony.live", live):
-                    return (await review("m", dict(title="t"), []))["coverage"].get("warning")
-            finally:
-                adapter.current.reset(token)
+            with patch("garmrr.adapters.symphony.live", live):
+                return (await review("m", dict(title="t"), [], space))["coverage"].get("warning")
 
         from sprites import NetworkError
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)

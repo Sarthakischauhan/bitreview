@@ -11,11 +11,13 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from garmrr.api import agent as service
+from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.api import webhook
+from garmrr.api.events import route
+from garmrr.app import create_app
+from garmrr.repositories.jobs import enqueue
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
@@ -310,10 +312,8 @@ class ChatTests(unittest.TestCase):
     def test_agent_answer(self):
         record = {"output_text": "  It was wrong.  "}
         with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
-            result = TestClient(service.app).post(
-                "/answer", json=dict(question="Why?", thread=[{}] * 9, title="t")
-            )
-        self.assertEqual(result.json(), {"answer": "It was wrong."})
+            result = asyncio.run(answer_question("m:x", dict(question="Why?", thread=[{}] * 9, title="t")))
+        self.assertEqual(result, {"answer": "It was wrong."})
         self.assertEqual(len(run.call_args.args[2]["thread"]), 8)
         self.assertNotIn("findings", run.call_args.args[1])
 
@@ -506,7 +506,7 @@ class WebhookTests(unittest.TestCase):
             patch.dict(os.environ, WEBHOOK_SECRET=secret),
             patch("garmrr.api.webhook.enqueue") as enqueue,
         ):
-            response = TestClient(webhook.app).post("/webhook", content=body, headers=headers)
+            response = TestClient(create_app()).post("/webhook", content=body, headers=headers)
         return response.status_code, [c.args[0] for c in enqueue.call_args_list]
 
     def test_signature(self):
@@ -516,7 +516,6 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual(self.post("ping", {"zen": "hi"}), (202, []))
 
     def test_route(self):
-        route = webhook.route
         pr_event = lambda action: dict(self.base, action=action, pull_request={"number": 7})
         self.assertEqual(route("pull_request", pr_event("synchronize"))[3], "review")
         self.assertIsNone(route("pull_request", pr_event("closed")))
@@ -539,8 +538,8 @@ class WebhookTests(unittest.TestCase):
         import tempfile
         from garmrr.repositories.database import connect
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,STATE_DB=folder+"/state.db"):
-            webhook.enqueue(job)
-            webhook.enqueue(job)
+            enqueue(job)
+            enqueue(job)
             with connect() as db:
                 self.assertEqual(db.execute("select count(*) from jobs").fetchone()[0],1)
 
