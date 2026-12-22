@@ -3,6 +3,8 @@ import re
 
 from garmrr.client.reviewer import reviewer_client
 
+from garmrr.jobs.hosted import guard
+from garmrr.review.findings import SECRET
 from garmrr.contract import DISMISS, TRUSTED
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
@@ -68,9 +70,10 @@ async def answer(api, db, path, pr, publish, comments):
             text = result.get("answer")
             if not isinstance(text, str) or not text.strip():
                 text = FALLBACK
-            if re.search(r"@|://|www\.|[<>]", text, re.I):
+            if SECRET.search(text) or re.search(r"@|://|www\.|[<>]", text, re.I):
                 text = FALLBACK
             if publish:
+                await guard()
                 api.post(
                     f"{path}/comments/{root['id']}/replies", json={"body": text.strip()}
                 ).raise_for_status()

@@ -9,6 +9,10 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /readyz
     envVars:
+      - key: GARMRR_COORDINATED
+        value: "true"
+      - key: COORDINATOR_URL
+        sync: false
       - key: GARMRR_QUEUE_ONLY
         value: "true"
       - key: GARMRR_IN_PROCESS

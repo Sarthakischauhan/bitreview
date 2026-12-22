@@ -5,6 +5,12 @@ import re
 UNSAFE = re.compile(r"@|://|www\.|[<>]|\]\(", re.I)
 
 
+SECRET = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)[a-zA-Z0-9_-]{14,}"
+    r"|(?:password|api[_-]?key|access[_-]?token)\s*[:=]\s*['\"]?[^\s'\"]{8,}", re.I
+)
+
+
 def changes(files):
     patches = []
     anchors = {}  # Added endpoint -> first visible RIGHT line in its hunk
@@ -27,7 +33,7 @@ def changes(files):
 
 
 def summarize(summary):
-    if not isinstance(summary, str) or not summary.strip() or UNSAFE.search(summary):
+    if not isinstance(summary, str) or not summary.strip() or UNSAFE.search(summary) or SECRET.search(summary):
         summary = "Summary unavailable."
     return " ".join(summary.split())[:400]
 
@@ -49,7 +55,7 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
             continue
         body = item["body"]
         if key in allowed and type(key[1]) is int and isinstance(body, str) and 0 < len(body.strip()) <= 1200:
-            if UNSAFE.search(body):
+            if UNSAFE.search(body) or SECRET.search(body):
                 skip("unsafe_body")
                 continue
             identity = (key, body.strip())
@@ -71,7 +77,7 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
                         fix = None
                 else:
                     fix = None
-            if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix:
+            if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix and not SECRET.search(fix):
                 body += f"\n\n```suggestion\n{fix}\n```"
             if legacy_render:
                 comment["legacy_body"] = legacy_render(item) + body[len(item["body"].strip()):]

@@ -17,7 +17,7 @@ from tests.test_integration import investigator
 
 def render_env():
     service, = yaml.safe_load(Path("render.yaml").read_text())["services"]
-    return {item["key"]: item.get("value", "fixture" * 6) for item in service["envVars"]}
+    return {"COORDINATOR_URL": "https://worker.invalid"} | {item["key"]: item.get("value", "fixture" * 6) for item in service["envVars"] if item["key"] != "COORDINATOR_URL"}
 
 
 class Render(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +68,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
         from garmrr.storage.database import connect
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, {**render_env(), "STATE_DB": tmp + "/jobs.db", "EMBEDDED_WORKER": "false"}
+            os.environ, {**render_env(), "STATE_DB": tmp + "/jobs.db", "EMBEDDED_WORKER": "false", "GARMRR_COORDINATED":"false"}
         ), TestClient(webhook.app) as client:
             def send(offset=0):
                 data = json.dumps(dict(

@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, Response
 
 from garmrr.client.reviewer import reviewer_client
 from garmrr.contract import COMMANDS, TRUSTED
+from garmrr.jobs import hosted
 from garmrr.jobs.queue import enqueue, track_delivery
 from garmrr.jobs.worker import pool
 from garmrr.settings import Settings, embedded, policy
@@ -68,7 +69,16 @@ async def lifespan(application):
         if key and not os.getenv(key):
             raise RuntimeError(f"{key} required for sandbox verification")
     policy()  # Fail startup on invalid operator YAML before accepting jobs.
-    with pool() if os.getenv("EMBEDDED_WORKER", "true") == "true" else nullcontext() as threads:
+    if hosted.enabled():
+        if not embedded() or os.getenv("GARMRR_QUEUE_ONLY") != "true" or not os.getenv("COORDINATOR_URL", "").startswith("https://"):
+            raise RuntimeError("Coordinated mode requires embedded queue ingress and an HTTPS coordinator")
+        if os.getenv("REPO_TOOLS") == "true" and Settings.load().backend != "sprites":
+            raise RuntimeError("Hosted repository tools require the Sprites backend")
+        if not 1 <= int(os.getenv("REVIEW_WORKERS", "1")) <= 16:
+            raise RuntimeError("Invalid review concurrency")
+    application.state.active_jobs = set()
+    local_pool = not hosted.enabled() and os.getenv("EMBEDDED_WORKER", "true") == "true"
+    with pool() if local_pool else nullcontext() as threads:
         application.state.threads = threads
         cleanup = None
         if embedded() and Settings.load().backend == "sprites":
@@ -94,7 +104,7 @@ async def health():
 @app.get("/readyz")
 async def ready(request: Request):
     threads = getattr(request.app.state, "threads", None)
-    if os.getenv("EMBEDDED_WORKER", "true") == "true" and (not threads or not all(t.is_alive() for t in threads)):
+    if not hosted.enabled() and os.getenv("EMBEDDED_WORKER", "true") == "true" and (not threads or not all(t.is_alive() for t in threads)):
         return Response(status_code=503)
     try:
         async with reviewer_client() as client:
@@ -150,7 +160,12 @@ async def delivery_status(request: Request):
         job = route(message["event"], message["payload"])
     except (TypeError, KeyError, ValueError, AttributeError):
         return Response(status_code=400)
-    state = await asyncio.to_thread(track_delivery, job, delivery) if job else "done"
+    if job and hosted.enabled():
+        from garmrr.jobs.pipeline import handle
+
+        state = await hosted.dispatch(request.app.state.active_jobs, job, message, handle)
+    else:
+        state = await asyncio.to_thread(track_delivery, job, delivery) if job else "done"
     if state == "done":
         return Response(status_code=200, headers={"X-Garmrr-Done": delivery})
     if state == "failed":

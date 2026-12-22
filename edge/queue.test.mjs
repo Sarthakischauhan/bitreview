@@ -47,3 +47,26 @@ test("pending hands off to a delayed poll before ack, failed sends retain delive
   await worker.queue({messages:[msg]}, env);
   assert.equal(events.at(-1), "retry");
 });
+
+test("one PR owner, expiry, fencing, idempotent completion and bounded failures", async t => {
+  const {ReviewOwner} = await import("./hosted.mjs");
+  const rows = new Map();
+  const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
+    put:(key,val)=>rows.set(key,val), delete:key=>rows.delete(key), getAlarm:()=>1};
+  const object = new ReviewOwner({storage});
+  const send = async (action, owner, generation, delivery="d") =>
+    (await object.fetch({json:async()=>({action,owner,generation,delivery})})).json();
+  assert.equal((await send("claim","a")).state,"claimed");
+  assert.equal((await send("claim","b")).state,"pending");
+  rows.get("lease").until = 0;
+  assert.equal((await send("claim","b")).generation,2);
+  assert.equal((await send("renew","a",1)).state,"lost");
+  assert.equal((await send("finish","a",1)).state,"lost");
+  assert.equal((await send("finish","b",2)).state,"done");
+  assert.equal((await send("claim","c")).state,"done");
+  for (let i=0;i<3;i++) {
+    const lease = await send("claim","f",null,"other");
+    await send("release","f",lease.generation,"other");
+  }
+  assert.equal((await send("claim","f",null,"other")).state,"failed");
+});

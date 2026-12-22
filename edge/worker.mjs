@@ -67,12 +67,12 @@ export default {
       const payload = {
         action: data.action, repository: {full_name: data.repository.full_name},
         installation: {id: data.installation.id},
-        pull_request: data.pull_request && {number: data.pull_request.number},
+        pull_request: data.pull_request && {number: data.pull_request.number, head: {sha: data.pull_request.head?.sha}},
         issue: data.issue && {number: data.issue.number, ...(data.issue.pull_request ? {pull_request: {}} : {})},
         comment: c && {user: {type: c.user?.type}, author_association: c.author_association,
           in_reply_to_id: c.in_reply_to_id, body: (c.body || "").trim().slice(0, 24)}
       };
-      await env.REVIEWS.send({delivery, event, payload});
+      await env.REVIEWS.send({delivery, event, payload}, {delaySeconds: event === "pull_request" ? 10 : 0});
       return reply(202);
     }
     try {
