@@ -68,7 +68,7 @@ class Render(unittest.IsolatedAsyncioTestCase):
                 async with create_sprite(60):
                     self.fail("policy must fail closed")
             client.destroy_sprite.assert_awaited_once()
-            box.get_network_policy.return_value = NetworkPolicy([PolicyRule(domain="garmrr.invalid", action="allow")])
+            box.get_network_policy.return_value = NetworkPolicy([PolicyRule(domain="*", action="deny")])
             box.run = AsyncMock(return_value=SimpleNamespace(stdout=b"test passed"))
             async with create_sprite(60) as sprite:
                 self.assertEqual(await sprite.run("pytest"), "test passed")

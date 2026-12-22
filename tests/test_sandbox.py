@@ -35,6 +35,8 @@ class Machine:
         return str(value).replace(sandbox.HOME, str(self.disk))
 
     async def run(self, *args, timeout, cwd=None, **kwargs):
+        if len(args) > 128 or any(len(str(a).encode()) > 8192 for a in args):
+            raise ExecError("Fly rejects long arguments", 1, b"", b"")
         self.log.append(("run", *args))
         args = [sys.executable if a == "python3" else self.local(a) for a in args]
         done = await asyncio.to_thread(subprocess.run, args, cwd=cwd and self.local(cwd), capture_output=True, timeout=timeout)
@@ -155,12 +157,22 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         log = self.sprites[0].log
         order = [log.index(e) for e in (
             ("network", "github.com"), ("write", "git-auth", "github.com"), ("revoked",),
-            ("network", "garmrr.invalid"), ("checkpoint", False))]
+            ("network", "*"), ("checkpoint", False))]
         self.assertEqual(order, sorted(order))
         self.assertGreater(next(i for i, e in enumerate(log) if e[:2] == ("run", "bash")), order[-1])
         # Exec arguments travel in the URL, so the token must only ever be sent as a file.
         self.assertNotIn("ghs_secret", str(log))
         self.assertEqual(self.tokens, ["minted", "revoked"])
+
+    async def test_input_longer_than_a_fly_argument(self):
+        many = [f"src/module_{i}/file.py" for i in range(1000)]
+        async with self.review(paths=["a.py", *many]) as space:
+            await space.open(CODE)
+            query = "x" * 9000
+            self.assertIn("text", await space.call("search_code", args={"pattern": query}, output_bytes=2000))
+            out = await space.bash("cat a.py\ntrue " + "x" * 30000 + "\n(exit 3) || exit 125")
+            self.assertIn("head", out)
+            self.assertTrue(out.endswith("exit=125\n"), out)
 
     async def test_one_sprite_and_no_trusted_reads_after_pr_code(self):
         async with self.review() as space:

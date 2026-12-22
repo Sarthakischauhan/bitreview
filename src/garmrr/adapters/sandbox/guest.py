@@ -62,7 +62,8 @@ def history(git, repo, head, exclude, paths):
 
 
 def main():
-    payload = json.loads(base64.b64decode(sys.argv[1]))
+    encoded = (HOME / "request").read_text() if sys.argv[1] == "@request" else sys.argv[1]
+    payload = json.loads(base64.b64decode(encoded))
     if payload["op"] == "clone":
         clone(**payload["args"])
         return

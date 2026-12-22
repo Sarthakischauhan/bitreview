@@ -1,7 +1,9 @@
 import asyncio
+import io
 import os
 import sqlite3
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 import httpx
@@ -76,6 +78,19 @@ class LearningTests(unittest.TestCase):
             ],
         )
         self.assertEqual(rejected, ["Race", "Null deref"])
+
+    def test_dry_run_prints_what_it_would_post(self):
+        finding = dict(path="a.py", line=1, side="RIGHT", severity="high", proven=False, body="Null deref")
+
+        async def agent_review(model, pr, files, sandbox=None):
+            return {"summary": "Change", "comments": [finding]}
+
+        posts, out = [], io.StringIO()
+        with github(False, posts) as api, patch("garmrr.agent.review", agent_review), redirect_stdout(out):
+            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, False))
+        self.assertEqual(posts, [])
+        self.assertIn('"line": 1, "severity": "high", "proven": false, "body": "Null deref"', out.getvalue())
+        self.assertIn("Null deref", self.db.execute("SELECT report FROM runs").fetchone()[0])
 
     def run_process(self, broken=False):
         posts, sent = [], []

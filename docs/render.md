@@ -29,7 +29,7 @@ fly auth login
 fly tokens create sprites --org YOUR_ORG --name garmrr --name-prefix garmrr-
 ```
 
-Put the token in `.env` as `SPRITES_TOKEN`, then test the sandbox before deploying anything else. This clones a public repository, checks the network block, overwrites the code as root and confirms the checkpoint restores it. It uses no GitHub App or model key.
+Put the token in `.env` as `SPRITES_TOKEN`, then test the sandbox before deploying anything else. This clones a public repository, checks the network block, reports whether Fly's connector gateway is reachable, runs a long script, overwrites the code as root and confirms the checkpoint restores it. It uses no GitHub App or model key.
 
 ```sh
 uv run garmrr sandbox-check
@@ -92,7 +92,7 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 ## 4. Cut over and verify
 
 1. Stop the old local receiver. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
-2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and a finished dry run in the Render logs. Dry runs use model credits. No GitHub comment should appear.
+2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and a finished dry run in the Render logs. Dry runs use model credits. Each finding appears in the logs as a `dry run finding` line. No GitHub comment should appear.
 3. Use a change that a short test can catch, so the agent has a reason to call `prove`. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite can reach only github.com while cloning and nothing afterwards. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
 4. Wait until the queue drains. Set PUBLISH=true in Render, apply and wait for readiness. Keep the Blueprint in sync before a future resync. Comment `/garmrr full` on the test PR. Check that one review appears against the current commit, then redeliver the event to check deduplication. Check another event after 15 minutes of inactivity to test waking.
 5. To stop, deactivate the GitHub webhook, pause queue consumption and set PUBLISH=false. Drain or discard pending jobs deliberately before reactivating. Review Fly resources and revoke unused credentials.

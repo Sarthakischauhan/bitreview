@@ -20,6 +20,7 @@ from garmrr.settings import policy
 HOME = "/home/sprite/garmrr"
 CLONE_SECONDS = 300
 RESTORE_SECONDS = 90
+ARGUMENT = 7000  # Fly rejects a command argument over 8 KB. Longer input goes in a file.
 log = logging.getLogger(__name__)
 
 
@@ -82,6 +83,9 @@ class Sandbox:
 
     async def guest(self, op, timeout=30, **params):
         encoded = base64.b64encode(json.dumps(dict(op=op, **params)).encode()).decode()
+        if len(encoded) > ARGUMENT:
+            await self.sprite.write(HOME + "/request", encoded.encode())
+            encoded = "@request"
         return await self.sprite.run("python3", "-I", HOME + "/guest.py", encoded, timeout=timeout)
 
     async def call(self, op, **params):
@@ -95,6 +99,9 @@ class Sandbox:
         async with self.lock:
             self.dirty = True
             seconds = policy().sandbox.command_seconds
+            if len(command.encode()) > ARGUMENT:
+                await self.sprite.write(HOME + "/command", command.encode())
+                command = f". {HOME}/command"
             return await self.sprite.run(*bounded(command, seconds), timeout=seconds + 4, cwd=HOME + "/review/head")
 
     async def undo(self):

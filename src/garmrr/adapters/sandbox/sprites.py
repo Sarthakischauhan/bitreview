@@ -43,10 +43,11 @@ class Sprite:
         await (self.box.filesystem("/") / path).write_bytes(data)
 
     async def allow_network(self, *hosts):
-        """Allow only these hosts. Empty rules would allow everything, so block with a name that never resolves."""
+        """Allow only these hosts, or nothing. Empty rules would allow everything."""
         from sprites import NetworkPolicy, PolicyRule
 
-        rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts or ("garmrr.invalid",)])
+        rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts]
+                              or [PolicyRule(domain="*", action="deny")])
         await self.box.update_network_policy(rules)
         if (await self.box.get_network_policy()).rules != rules.rules:
             raise RuntimeError("Sprite network policy was not confirmed")

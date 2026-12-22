@@ -146,7 +146,12 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     if tools and not remote and not pr.get("snapshot"):
         coverage += " · repository tools unavailable, patch-only review"
     coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
-    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped")
+    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments)
+    if not publish:
+        # Hosted dry runs have no other place to read what would have been posted.
+        for c in comments:
+            print("dry run finding", json.dumps({k: c.get(k) for k in ("path", "line", "severity", "proven", "body")},
+                                                ensure_ascii=False), flush=True)
     if publish and (batches or skipped):
         await coordinator.guard()
         api.post(

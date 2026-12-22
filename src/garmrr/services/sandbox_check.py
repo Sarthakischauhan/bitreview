@@ -31,6 +31,12 @@ async def check(repository, tools_source):
         step("read a file", "README.md@head:1:" in before)
         out = await sandbox.bash("timeout 8 git ls-remote https://github.com/" + repository)
         step("network is blocked after the clone", "exit=0" not in out)
+        out = await sandbox.bash("python3 -c 'import socket; socket.create_connection((\"api.sprites.dev\", 443), 8)'")
+        reachable = "exit=0" in out
+        step("Fly connector gateway is " + ("REACHABLE, so never grant a connector to garmrr Sprites" if reachable
+                                            else "blocked too"))
+        out = await sandbox.bash("true " + "x" * 20000 + "\necho long script ran")
+        step("run a script longer than Fly's argument limit", "long script ran" in out)
         await sandbox.bash("echo forged > README.md; sudo sh -c 'echo forged > " + HOME + "/repository.py'")
         step("overwrite the source and tools as root")
         step("restore the checkpoint and read the original file", await read() == before)
