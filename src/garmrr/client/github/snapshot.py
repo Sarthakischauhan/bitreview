@@ -4,15 +4,13 @@ import json
 import os
 import re
 import shutil
-import tarfile
 import tempfile
 import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-MAX_FILE = 1_000_000
-MAX_FILES = 20_000
-MAX_BYTES = 300_000_000
+from garmrr.client.sandbox.extract import MAX_BYTES, MAX_FILES, extract
+
 KEEP = 30
 
 
@@ -59,7 +57,7 @@ def fetch(api, repo_root, sha, target, exclude):
                         raise ValueError("tarball too large")
                     raw.write(chunk)
             raw.seek(0)
-            extract(raw, tree, exclude)
+            extract(raw, tree, exclude, MAX_FILES)
         tree.chmod(0o755)
         try:
             tree.rename(target)
@@ -70,37 +68,18 @@ def fetch(api, repo_root, sha, target, exclude):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def extract(raw, tree, exclude):
-    count = total = 0
-    top = None
-    with tarfile.open(fileobj=raw, mode="r:*") as archive:
-        for member in archive:
-            name = member.name
-            parts = name.split("/")
-            if len(parts) < 2 or name.startswith("/") or "\\" in name:
-                continue
-            top = parts[0] if top is None else top
-            if parts[0] != top:
-                continue
-            parts = [p for p in parts[1:] if p not in ("", ".")]
-            rel = "/".join(parts)
-            if not member.isfile() or not parts or ".." in parts or member.size > MAX_FILE:
-                continue
-            if any(fnmatchcase(rel, p) for p in exclude):
-                continue
-            count += 1
-            total += member.size
-            if count > MAX_FILES or total > MAX_BYTES:
-                raise ValueError("snapshot too large")
-            dest = tree / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with archive.extractfile(member) as source, open(dest, "wb") as out:
-                shutil.copyfileobj(source, out)
-
-
 def history(api, repo_root, sha, changed_paths, exclude, target):
     if target.is_file():
         return
+    entries = history_entries(api, repo_root, sha, changed_paths, exclude)
+    if entries is None:
+        return
+    temp = target.with_name(f".tmp-{os.getpid()}-{target.name}")
+    temp.write_text(json.dumps(entries))
+    temp.replace(target)
+
+
+def history_entries(api, repo_root, sha, changed_paths, exclude):
     entries = []
     try:
         paths = [p for p in changed_paths if not any(fnmatchcase(p, e) for e in exclude)]
@@ -117,9 +96,7 @@ def history(api, repo_root, sha, changed_paths, exclude, target):
     except Exception as error:
         print("history unavailable", type(error).__name__, flush=True)
         return
-    temp = target.with_name(f".tmp-{os.getpid()}-{target.name}")
-    temp.write_text(json.dumps(entries))
-    temp.replace(target)
+    return entries
 
 
 def prune(folder, keep):
@@ -135,3 +112,28 @@ def prune(folder, keep):
     for entry in snapshots[: max(0, len(snapshots) - (KEEP - len(keep)))]:
         shutil.rmtree(entry, ignore_errors=True)
         (folder / f"{entry.name}.history.json").unlink(missing_ok=True)
+
+
+class PinnedStreams:
+    """Keep GitHub authorization on the host and never persist the archives there."""
+
+    def __init__(self, api, root, pr, paths):
+        self.api, self.root = api, root
+        self.refs = {key: pr[key]["sha"] for key in ("base", "head")}
+        self.paths, self.exclude = paths, pr["exclude"]
+
+    def archive(self, revision):
+        sha = self.refs[revision]
+        if not re.fullmatch("[0-9a-f]{40,64}", sha):
+            raise ValueError("Invalid revision")
+        with self.api.stream("GET", f"{self.root}/tarball/{sha}", follow_redirects=True) as response:
+            response.raise_for_status()
+            total = 0
+            for chunk in response.iter_bytes(chunk_size=4 * 1024 * 1024):
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    raise ValueError("Snapshot exceeds budget")
+                yield chunk
+
+    def history(self):
+        return history_entries(self.api, self.root, self.refs["head"], self.paths, self.exclude)

@@ -6,6 +6,7 @@ from collections import deque
 
 import httpx
 
+from garmrr.jobs import hosted
 from garmrr.client.reviewer import reviewer_client
 
 from garmrr.config import (
@@ -20,7 +21,8 @@ from garmrr.config import (
 from garmrr.client.github import threads
 from garmrr.client.github.app import allowed, installation_client, pages
 from garmrr.client.github.feedback import learn
-from garmrr.client.github.snapshot import prepare
+from garmrr.client.github.snapshot import PinnedStreams, prepare
+from garmrr.client.sandbox.workspace import source
 from garmrr.review.findings import review_input
 from garmrr.review.models import ReviewResult
 from garmrr.settings import policy
@@ -60,6 +62,7 @@ async def process(api, db, path, pr, publish):
     thread = root + "/issues/" + number + "/comments"
     request, full, paused, helps = commands(pages(api, thread))
     if publish:
+        await hosted.guard()
         answer(api, db, thread, helps)
     key = f"{publish}:{path}:{sha}:{request}"
     if db.execute("select 1 from done where id=?", (key,)).fetchone():
@@ -102,7 +105,8 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
         pr["rejected"] = learn(api, db, root, path, pages, pr.setdefault("prior", []))
     tools = os.getenv("REPO_TOOLS") == "true" and bool(batches)
-    if tools and (
+    remote = tools and hosted.enabled()
+    if tools and not remote and (
         snap := prepare(
             api,
             root,
@@ -137,7 +141,15 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
                 pending.extendleft((batch[mid:], batch[:mid]))
             continue
         reviewed_files += len(batch)
-        report = await review(pr, batch)
+        if remote:
+            streams = PinnedStreams(api, root, pr, [f["filename"] for f in batch])
+            token = source.set(streams)
+            try:
+                report = await review(pr, batch)
+            finally:
+                source.reset(token)
+        else:
+            report = await review(pr, batch)
         if report is None:
             record["status"] = "cancelled"
             return
@@ -172,11 +184,12 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
     coverage = f"{reviewed_files} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
     if since:
         coverage += f" · incremental since {since[:7]}"
-    if tools and not pr.get("snapshot"):
+    if tools and not remote and not pr.get("snapshot"):
         coverage += " · repository tools unavailable, patch-only review"
     coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
     record.update(eligible=len(comments), status="dry_run" if not publish else "skipped")
     if publish and (batches or skipped):
+        await hosted.guard()
         api.post(
             path + "/reviews",
             json=dict(
@@ -257,6 +270,14 @@ async def handle(db, job, transport=None):
     path = f"/repos/{repo}/pulls/{number}"
     with installation_client(installation, transport) as api:
         pr = api.get(path).raise_for_status().json()
+        lease = hosted.active.get()
+        if lease and lease.sha and lease.sha != pr["head"]["sha"]:
+            return
+        if lease and lease.sha and kind == "review":
+            def current():
+                latest = api.get(path).raise_for_status().json()
+                return latest["state"] == "open" and latest["head"]["sha"] == pr["head"]["sha"]
+            lease.current = current
         if kind == "review":
             await process(api, db, path, pr, publish)
         else:

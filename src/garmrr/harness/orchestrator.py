@@ -92,6 +92,18 @@ async def review(model, pr, files):
     data, anchors = review_input(pr, files)
     if policy().request_chars is not None and len(json.dumps(data)) > policy().request_chars:
         raise ValueError("Patch exceeds budget")
+    from garmrr.client.sandbox.workspace import open_workspace, source
+
+    if streams := source.get():
+        from importlib.resources import files as resources
+        from garmrr.harness.tools.proxy import Proxy
+
+        code = resources("garmrr.harness.tools").joinpath("repository.py").read_bytes()
+        budget = policy()
+        async with open_workspace(streams, code, pr.get("exclude", []), budget.sandbox) as workspace:
+            return await investigation.investigate(
+                model, pr, data, anchors, lambda calls: Proxy(workspace, calls, budget)
+            )
     if make := repository(pr):
         try:
             return await investigation.investigate(model, pr, data, anchors, make)

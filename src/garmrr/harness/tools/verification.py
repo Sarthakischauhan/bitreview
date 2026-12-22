@@ -30,6 +30,20 @@ def archive(repository):
 async def verification_tools(repository):
     tools = repository.tools()
     backend = Settings.load().backend
+    if hasattr(repository, "workspace"):
+        remaining = policy().sandbox.commands
+
+        async def bash(command: str):
+            """Test in the isolated head tree and compare ../base."""
+            nonlocal remaining
+            if remaining == 0:
+                return "Command budget exceeded"
+            if remaining is not None:
+                remaining -= 1
+            return await repository.workspace.bash(command)
+
+        yield VerificationTools(tools, bash)
+        return
     if backend == "snapshot":
         yield tools
         return

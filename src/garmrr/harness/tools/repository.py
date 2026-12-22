@@ -9,7 +9,6 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from core_harness import Tool
 
 SNAPSHOT_ROOT = None
 MAX_FILE = 1_000_000
@@ -437,7 +436,9 @@ class RepoTools:
 
         return self.run("find_related_tests", dict(path=path), go)
 
-    def tools(self):
+    def tools(self, wrap=None):
+        from core_harness import Tool
+
         line = lambda text: {"type": "integer", "minimum": 1, "description": text}  # noqa: E731
         path = string("Repository-relative file path, for example src/app.py.")
         symbol = string("An identifier such as parse_config or UserService. No dots or parentheses.")
@@ -467,7 +468,7 @@ class RepoTools:
              "Up to 15 paths with the first matching line.", {"path": path}, ["path"]),
         ]
         return [
-            Tool(fn, name=fn.__name__, description=text,
+            Tool(wrap(fn.__name__) if wrap else fn, name=fn.__name__, description=text,
                  parameters={"type": "object", "properties": props, "required": required})
             for fn, text, props, required in specs
         ]

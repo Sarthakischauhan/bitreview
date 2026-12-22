@@ -32,4 +32,5 @@ specialists: 1
 sandbox:
   commands: null
   lifetime_seconds: 120
+  workspace_seconds: 1200  # Hosted workspace spans planning, investigation and verification
   command_seconds: 8

@@ -81,6 +81,7 @@ class Server(StrictConfig):
 class Sandbox(StrictConfig):
     commands: PositiveInt | None = None
     lifetime_seconds: PositiveInt = 120
+    workspace_seconds: PositiveInt = 1200
     command_seconds: PositiveInt = 8
 
 

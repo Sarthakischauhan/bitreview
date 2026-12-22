@@ -29,7 +29,7 @@ async def e2b_shell(data, budget):
 
 
 @asynccontextmanager
-async def sprite_shell(data, budget):
+async def sprite_instance(budget):
     import os
     import time
     import uuid
@@ -56,24 +56,7 @@ async def sprite_shell(data, budget):
             current = await box.get_network_policy()
             if current.rules != rules.rules:
                 raise RuntimeError("Sprite network policy was not confirmed")
-            fs = box.filesystem("/")
-            # Sprites 2 file API writes are limited to 16 MiB per request.
-            for i in range(0, len(data), 8_388_608):
-                part = fs / f"/tmp/garmrr-part-{i:010d}"
-                await part.write_bytes(data[i:i + 8_388_608])
-            setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + SETUP
-            await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
-
-            async def run(cmd):
-                if time.monotonic() - started >= budget.lifetime_seconds:
-                    raise TimeoutError("Sprite lifetime exceeded")
-                result = await box.run(
-                    "bash", "-c", cmd, capture_output=True, cwd="/tmp/review/head",
-                    timeout=budget.command_seconds + 4, check=True,
-                )
-                return (result.stdout or b"")[:8000].decode("utf-8", "replace")
-
-            yield run
+            yield box, started + budget.lifetime_seconds
         finally:
             if timer is not None and not timer.done():
                 timer.cancel()
@@ -82,3 +65,26 @@ async def sprite_shell(data, budget):
             if timer is None or timer.cancelled() or timer.exception() is not None:
                 await asyncio.shield(client.destroy_sprite(name))
             print("deleted sprite", name, "elapsed_seconds", round(time.monotonic() - started, 2), flush=True)
+
+
+@asynccontextmanager
+async def sprite_shell(data, budget):
+    import time
+
+    async with sprite_instance(budget) as (box, deadline):
+        fs = box.filesystem("/")
+        # Sprites 2 file API writes are limited to 16 MiB per request.
+        for i in range(0, len(data), 8_388_608):
+            part = fs / f"/tmp/garmrr-part-{i:010d}"
+            await part.write_bytes(data[i:i + 8_388_608])
+        setup = "cat /tmp/garmrr-part-* >/tmp/revisions.tar.gz && " + SETUP
+        await box.run("bash", "-c", setup, capture_output=True, timeout=30, check=True)
+        async def run(cmd):
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Sprite lifetime exceeded")
+            result = await box.run(
+                "bash", "-c", cmd, capture_output=True, cwd="/tmp/review/head",
+                timeout=budget.command_seconds + 4, check=True,
+            )
+            return (result.stdout or b"")[:8000].decode("utf-8", "replace")
+        yield run

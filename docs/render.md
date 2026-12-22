@@ -1,20 +1,20 @@
 # Garmrr on Render Free
 
-**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. The verifier can request Bash on a fresh Fly.io Sprite. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
+**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. The Python worker starts Symphony in its own process using in-memory ASGI. A SQLite-backed Durable Object coordinates each PR. All seven repository tools and the verifier shell use the same Fly Sprite per review batch. No public Symphony port, local tunnel, Fly Machine deployment, E2B account or paid database is needed.
 
 ## Cost estimate
 
 | Resource | Trial assumption | Estimated cost |
 | --- | --- | --- |
 | Render web service | Free plan, one instance, within workspace allowances | $0 fixed |
-| Cloudflare Worker and Queues | Free plan, within daily quotas | $0 fixed |
+| Cloudflare Worker, Queues and Durable Objects | Free plan, within daily quotas | $0 fixed |
 | Fly.io Sprites | 100 sessions, 60 seconds each, averaging 1 CPU, 1 GB RAM and 1 GB hot storage | $0.10 before credits |
 | GPT-5.4 mini | 100 reviews averaging 50k input and 3k output tokens across all stages | $5.10 |
 | Example total | 100 reviews with one sandbox each | **$5.20** |
 
 Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on all batches and stages combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
 
-Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. A review that never calls Bash creates no Sprite.
+Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every tool-enabled batch now starts a Sprite, even without Bash. Recalculate using the full workspace lifetime and number of batches.
 
 [Render Free](https://render.com/docs/free) · [Queue pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [Fly Sprites rates](https://fly.io/sprites/) · [Model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
@@ -29,7 +29,20 @@ fly auth login
 fly tokens create sprites --org YOUR_ORG --name garmrr --name-prefix garmrr-
 ```
 
-## 2. Deploy Render
+## 2. Create the Cloudflare resources, then deploy Render
+
+From the checkout root, run these once with Node 22 or newer. Skip queue creation for queues that already exist. Keep the old webhook active until the signed smoke test succeeds.
+
+```sh
+npx wrangler@4 login
+npx wrangler@4 queues create garmrr-reviews
+npx wrangler@4 queues create garmrr-failed
+npx wrangler@4 deploy --config edge/render.jsonc
+npx wrangler@4 secret put QUEUE_SECRET --config edge/render.jsonc
+```
+
+The deployment registers the ReviewOwner SQLite migration. Copy the HTTPS workers.dev origin. The Worker cannot accept webhook traffic until the remaining secrets are set.
+
 
 In [Render](https://dashboard.render.com/) create a Blueprint from Sarthakischauhan/garmrr. Select branch `deploy/render` before merge or main after merge. Use the root `render.yaml`. Confirm the preview shows one Free Docker web service with no disk and no paid resources. Leave automatic deploys off during the trial.
 
@@ -37,6 +50,7 @@ Supply these secret environment variables through the dashboard. Nothing secret 
 
 | Render variable | Source |
 | --- | --- |
+| COORDINATOR_URL | Worker HTTPS origin only, without /lease |
 | APP_ID | Numeric GitHub App ID |
 | APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
 | QUEUE_SECRET | New random value from step 1 |
@@ -53,19 +67,14 @@ for route in jobs review answer runs webhook; do
 done
 ```
 
-Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public app exposes no generic model endpoint. The app key and model key share one process. Commands are sent only to the Sprite. Do not put credentials in tracked source files. The eligible base and head trees go to Fly when Bash starts.
+Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public app exposes no generic model endpoint. The app key and model key share one process. Commands are sent only to the Sprite. Do not put credentials in tracked source files. Render streams pinned GitHub archives in chunks. Fly receives the complete archives, including excluded files, before filtering during extraction. Do not use path exclusions to enforce confidentiality. No GitHub token or authenticated download URL is supplied to the guest.
 
-## 3. Deploy Cloudflare
+## 3. Finish Worker configuration
 
-From the checkout root use Node 22 or newer and a Cloudflare Workers Free account. Use the Render origin alone for BACKEND_URL. No /jobs suffix. Use separate secrets for each hop.
+Use the Render origin for BACKEND_URL without /jobs.
 
 ```sh
-npx wrangler@4 login
-npx wrangler@4 queues create garmrr-reviews
-npx wrangler@4 queues create garmrr-failed
-npx wrangler@4 deploy --config edge/render.jsonc
 npx wrangler@4 secret put BACKEND_URL --config edge/render.jsonc
-npx wrangler@4 secret put QUEUE_SECRET --config edge/render.jsonc
 npx wrangler@4 secret put WEBHOOK_SECRET --config edge/render.jsonc
 ```
 
@@ -81,6 +90,14 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 
 ## Failure behavior and limits
 
-The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. After three failed local attempts, a delivery can recover once with a fresh job. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Monitor both queues, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
+The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. Three explicit execution failures stop new claims for that delivery. Subsequent polls consume the queue retry budget. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Monitor both queues, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
 
-Render Free sleeps after idle time and can restart unexpectedly. SQLite, feedback, local deduplication and snapshots can disappear. Retried jobs can repeat model work. GitHub review markers reduce repeated posting but delivery is not exactly once. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. Embedded Render also sweeps expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.client.sandbox.expiry` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Embedded mode disables run controls because each job owns its event loop. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+Render Free sleeps after idle time and can restart unexpectedly. Local SQLite review history, feedback and incremental cursors can disappear. Retried jobs can repeat model work. GitHub review markers reduce repeated posting but delivery is not exactly once. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. Embedded Render also sweeps expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.client.sandbox.expiry` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Embedded mode disables run controls because each job owns its event loop. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+
+## Coordination and isolation
+
+With GARMRR_COORDINATED=true, Cloudflare Queues is the only pending job queue. Render calls the Worker’s signed /lease endpoint to acquire a 90-second lease per installation, repository and PR. The current generation renews every 20 seconds and before publication. Automatic PR jobs skip obsolete heads and cancel on a changed head. Completion receipts last seven days. A lease check and a GitHub POST cannot form one transaction, so keep marker reconciliation enabled.
+
+The embedded harness dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher filters common secret formats but cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
+
+For the legacy local launcher, keep GARMRR_COORDINATED unset. The original snapshot and optional verifier backends remain available.
