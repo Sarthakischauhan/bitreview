@@ -15,8 +15,8 @@
 | `src/garmrr/client/github/` | GitHub App tokens, snapshots, feedback and threads |
 | `src/garmrr/client/sandbox/` | Docker, Fly Sprites, E2B and expiry cleanup |
 | `src/garmrr/client/reviewer.py` | HTTP or in-process ASGI transport to the reviewer |
-| `src/garmrr/jobs/` | SQLite leases, retries, incremental reviews and publishing |
-| `src/garmrr/review/` | Shared payloads, diff validation and ranking |
+| `src/garmrr/jobs/` | SQLite queue, hosted PR leases, retries, incremental reviews and publishing |
+| `src/garmrr/review/` | Shared payloads, diff validation, output sanitizing and ranking |
 | `src/garmrr/storage/` and `observability/` | Run history and opt-in Langfuse traces |
 | `src/garmrr/eval/` and `eval/` | Offline runner and labeled cases |
 | `tests/` and `deploy/` | Regression checks and process supervision |

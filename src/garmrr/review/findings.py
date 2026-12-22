@@ -1,10 +1,8 @@
-"""Findings shared by every review path: diff anchors, sanitizing and publishable comments."""
+"""Findings shared by every review path: diff anchors and publishable comments."""
 
 import re
 
-from garmrr.review.secrets import redact
-
-UNSAFE = re.compile(r"@|://|www\.|[<>]|\]\(", re.I)
+from garmrr.review.sanitize import inert, redact, sanitize
 
 
 def changes(files):
@@ -29,10 +27,10 @@ def changes(files):
 
 
 def summarize(summary):
-    summary = redact(summary) if isinstance(summary, str) else ""
-    if not summary.strip() or UNSAFE.search(summary):
-        summary = "Summary unavailable."
-    return " ".join(summary.split())[:400]
+    if not isinstance(summary, str) or not summary.strip():
+        return "Summary unavailable."
+    # Mask before cutting so half a credential cannot survive. Escape after so markup stays paired.
+    return inert(" ".join(redact(summary).split())[:400])
 
 
 def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=None):
@@ -50,17 +48,14 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
         if pr.get("min_severity") == "high" and item.get("severity") != "high":
             skip("min_severity")
             continue
-        body = redact(item["body"]) if isinstance(item["body"], str) else None
-        if key in allowed and type(key[1]) is int and body is not None and 0 < len(body.strip()) <= 1200:
-            if UNSAFE.search(body):
-                skip("unsafe_body")
-                continue
-            identity = (key, body.strip())
+        body = item["body"]
+        if key in allowed and type(key[1]) is int and isinstance(body, str) and 0 < len(body.strip()) <= 1200:
+            body = sanitize(body.strip())
+            identity = (key, body)
             if identity in seen:
                 skip("duplicate")
                 continue
             seen.add(identity)
-            body = text = body.strip()
             comment = dict(path=key[0], line=key[1], side="RIGHT")
             if item.get("severity") in ("high", "medium"):
                 comment["severity"] = item["severity"]
@@ -74,11 +69,12 @@ def publishable(items, pr, anchors, proposed, suppressed=None, *, legacy_render=
                         fix = None
                 else:
                     fix = None
+            block = ""
             if isinstance(fix, str) and len(fix) <= 2000 and "```" not in fix and redact(fix) == fix:
-                body += f"\n\n```suggestion\n{fix}\n```"
+                block = f"\n\n```suggestion\n{fix}\n```"
             if legacy_render:
-                comment["legacy_body"] = redact(legacy_render(item)) + body[len(text):]
-            comments.append(dict(comment, body=body))
+                comment["legacy_body"] = sanitize(legacy_render(item)) + block
+            comments.append(dict(comment, body=body + block))
         else:
             skip("invalid_anchor" if key not in allowed else "invalid_body")
     return comments

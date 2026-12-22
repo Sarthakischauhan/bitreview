@@ -11,11 +11,8 @@ export class ReviewOwner {
     const result = await this.storage.transaction(async tx => {
       const key = "done:" + delivery;
       if (await tx.get(key)) return {state:"done"};
-      const failed = "failed:" + delivery;
-      const failure = async id => {
-        const count = ((await tx.get("failed:" + id))?.count ?? 0) + 1;
-        await tx.put("failed:" + id, {count, at:now});
-      };
+      const failures = async id => (await tx.get("failed:" + id))?.count ?? 0;
+      const charge = async id => tx.put("failed:" + id, {count: await failures(id) + 1, at:now});
       const current = await tx.get("lease");
       const live = current && current.until > now;
       if (action === "claim") {
@@ -23,10 +20,10 @@ export class ReviewOwner {
         // finish and release zero the lease. Any other expiry means the run died
         // without reporting, so charge that delivery an attempt exactly once.
         if (current?.until) {
-          await failure(current.delivery);
+          await charge(current.delivery);
           await tx.put("lease", {...current, until:0});
         }
-        if (((await tx.get(failed))?.count ?? 0) >= 3) return {state:"failed"};
+        if (await failures(delivery) >= 3) return {state:"failed"};
         const next = {owner, delivery, generation:(current?.generation ?? 0)+1, until:now+90000};
         await tx.put("lease", next);
         return {state:"claimed", generation:next.generation};
@@ -40,9 +37,9 @@ export class ReviewOwner {
       }
       if (action === "finish") {
         await tx.put(key, now);
-        await tx.delete(failed);
+        await tx.delete("failed:" + delivery);
       } else {
-        await failure(delivery);
+        await charge(delivery);
       }
       await tx.put("lease", {...current, until:0});
       return {state:action === "finish" ? "done" : "released"};

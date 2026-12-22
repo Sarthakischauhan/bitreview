@@ -7,7 +7,7 @@ from garmrr.harness.prompts import ANSWER, POLICY
 from garmrr.settings import policy
 from garmrr.harness.runtime import StageCancelled
 from garmrr.harness import investigation
-from garmrr.review.findings import UNSAFE, changes, locations, publishable, review_input, summarize  # noqa: F401
+from garmrr.review.findings import changes, locations, publishable, review_input, summarize  # noqa: F401
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
 SANDBOX_LOST = "sandbox unavailable for part of this review, findings may be missing"

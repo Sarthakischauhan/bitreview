@@ -6,7 +6,7 @@ from collections import deque
 
 import httpx
 
-from garmrr.jobs import hosted
+from garmrr.jobs import hosted, lease
 from garmrr.client.reviewer import reviewer_client
 
 from garmrr.config import (
@@ -62,7 +62,7 @@ async def process(api, db, path, pr, publish):
     thread = root + "/issues/" + number + "/comments"
     request, full, paused, helps = commands(pages(api, thread))
     if publish:
-        await hosted.guard()
+        await lease.guard()
         answer(api, db, thread, helps)
     key = f"{publish}:{path}:{sha}:{request}"
     if db.execute("select 1 from done where id=?", (key,)).fetchone():
@@ -189,7 +189,7 @@ async def run_review(api, db, path, pr, publish, root, sha, config, force_full, 
     coverage += "".join(f" · {w}" for w in sorted(warnings - {None}))
     record.update(eligible=len(comments), status="dry_run" if not publish else "skipped")
     if publish and (batches or skipped):
-        await hosted.guard()
+        await lease.guard()
         api.post(
             path + "/reviews",
             json=dict(
@@ -270,14 +270,14 @@ async def handle(db, job, transport=None):
     path = f"/repos/{repo}/pulls/{number}"
     with installation_client(installation, transport) as api:
         pr = api.get(path).raise_for_status().json()
-        lease = hosted.active.get()
-        if lease and lease.sha and lease.sha != pr["head"]["sha"]:
+        held = lease.active.get()
+        if held and held.sha and held.sha != pr["head"]["sha"]:
             return
-        if lease and lease.sha and kind == "review":
+        if held and held.sha and kind == "review":
             def current():
                 latest = api.get(path).raise_for_status().json()
                 return latest["state"] == "open" and latest["head"]["sha"] == pr["head"]["sha"]
-            lease.current = current
+            held.current = current
         if kind == "review":
             await process(api, db, path, pr, publish)
         else:
