@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from collections import deque
 from contextlib import nullcontext
 from functools import partial
@@ -19,15 +20,15 @@ from garmrr.models.diff import review_input
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import threads
 from garmrr.services.batching import batch_rules, select
-from garmrr.services.commands import commands, helped, review_markers
+from garmrr.services.commands import TRUSTED, commands, helped, review_markers
 from garmrr.services.feedback import learn
 from garmrr.services.sandbox import Sandbox
 from garmrr.settings import Settings, policy
 
 
-async def review(pr, files, sandbox=None):
+async def review(pr, files, sandbox=None, seconds=None):
     with span("garmrr.review", review_id=pr.get("review_id", "")):
-        return await agent.review(Settings.load().model, pr, files, sandbox)
+        return await agent.review(Settings.load().model, pr, files, sandbox, seconds)
 
 
 async def process(api, store, path, pr, publish, token=nullcontext):
@@ -53,6 +54,10 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     fresh = request and not served
     if (paused or not config.get("automatic", True)) and not fresh:
         return
+    # Anyone can open a pull request on a public repository, but only the team decides to spend on it.
+    if pr.get("author_association") not in TRUSTED and not fresh:
+        print(path, "not reviewed: the author is outside the team. A collaborator can comment /garmrr", flush=True)
+        return
     marker = f"<!-- garmrr:{sha}:{request} -->"
     if (sha, request) in markers:
         store.mark_done(key)
@@ -66,6 +71,7 @@ async def process(api, store, path, pr, publish, token=nullcontext):
 
 async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record,
                      last_published=None, token=nullcontext):
+    started = time.monotonic()
     pr = dict(pr, review_id=record["id"])
     files = list(pages(api, path + "/files"))
     state = f"{publish}:{path}"
@@ -108,6 +114,13 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
             if limits.worker.batches and len(record["batches"]) >= limits.worker.batches:
                 skipped += sum(map(len, pending))
                 break
+            seconds = limits.worker.review_seconds
+            if seconds is not None:
+                seconds -= time.monotonic() - started
+                if seconds <= 0:
+                    skipped += sum(map(len, pending))
+                    warnings.add("time limit reached, showing what was found so far")
+                    break
             batch = pending.popleft()
             if reviewed_files and api.get(path).raise_for_status().json()["head"]["sha"] != sha:
                 record["status"] = "stale"
@@ -123,12 +136,14 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
                     pending.extendleft((batch[mid:], batch[:mid]))
                 continue
             reviewed_files += len(batch)
-            report = await review(pr, batch, sandbox)
+            report = await review(pr, batch, sandbox, seconds)
+            if report.get("stopped"):
+                warnings.add(f"stopped at {report['stopped']}, showing what was found so far")
             session = report.get("session") or {}
             usage = session.get("usage") or {}
             print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
                   "output", usage.get("completion_tokens"), flush=True)
-            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "session")})
+            record["batches"].append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
             summaries.append("- " + report["summary"])
             warnings.add((report.get("coverage") or {}).get("warning"))
             comments.extend(report["comments"])

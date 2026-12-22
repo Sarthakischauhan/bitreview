@@ -55,7 +55,7 @@ If the secret is unknown, generate a new one with `openssl rand -hex 32`, store 
 
 ## 0:25–0:50 • Choose budgets and test
 
-The shipped [runs.yaml](../src/garmrr/runs.yaml) leaves per-stage turns, tool calls, tokens and runtime unlimited. `null` clears an inherited nullable budget. `review` is one Symphony session per batch. `answer` covers thread replies. `max_tool_calls` limits reading and testing, never reporting. A per-stage budget is not a monthly spend cap.
+The shipped [runs.yaml](../src/garmrr/runs.yaml) leaves per-stage turns, tool calls, tokens and runtime unlimited. `worker.review_seconds` stops the whole PR after 30 minutes and posts what was found. `null` clears an inherited nullable budget. `review` is one Symphony session per batch. `answer` covers thread replies. `max_tool_calls` limits reading and testing, never reporting. A per-stage budget is not a monthly spend cap.
 
 To set optional limits, edit the bundled YAML before building. For example, these sections bound replies tightly and give reviews more room.
 

@@ -47,7 +47,7 @@ Without Cloudflare, GitHub calls `/webhook` on the same process and SQLite holds
 
 ## Use it
 
-Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/garmrr` command or a reply to a Garmr comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
+Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/garmrr` command or a reply to a Garmr comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. A PR from anyone who is not an OWNER, MEMBER or COLLABORATOR, including bots, is only reviewed after a collaborator comments `/garmrr`, once per command. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
 
 - `/garmrr` or `/garmrr review` reviews now. On an already reviewed commit it reviews the whole PR again.
 - `/garmrr full` reviews the whole PR diff now.
@@ -108,7 +108,7 @@ Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then depl
 
 [Three-hour deployment checklist](docs/tonight.md) · [Operator YAML](src/garmrr/runs.yaml)
 
-Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped. Provider costs can accumulate until a run ends.
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
 
 ## Review limits
 

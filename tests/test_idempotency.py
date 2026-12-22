@@ -53,7 +53,7 @@ class GitHub:
         return httpx.Response(200, json=[]) if path.endswith("/reactions") else httpx.Response(404)
 
     def pr(self):
-        return dict(title="t", draft=False, state="open", head={"sha": self.head}, base={"sha": "c" * 40})
+        return dict(title="t", draft=False, author_association="OWNER", state="open", head={"sha": self.head}, base={"sha": "c" * 40})
 
 
 class RestartTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class RestartTests(unittest.TestCase):
 
     def event(self, **env):
         """Handle one webhook on a host with an empty database."""
-        async def review(pr, files, sandbox=None):
+        async def review(pr, files, sandbox=None, seconds=None):
             self.reviewed.append([f["filename"] for f in files])
             return {"summary": "Change", "comments": [
                 dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")]}

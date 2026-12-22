@@ -69,6 +69,7 @@ class Worker(StrictConfig):
     patch_chars: PositiveInt | None = 42000
     batches: PositiveInt | None = None
     context_files: PositiveInt | None = 5
+    review_seconds: PositiveFloat | None = 1800
 
 
 class Sandbox(StrictConfig):

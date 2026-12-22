@@ -300,7 +300,7 @@ class WorkerTests(unittest.TestCase):
     def run_worker(self, flag):
         files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
         config = {"exclude": ["gen/*"]}
-        pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "state": "open", "head": {"sha": "abc"}}
+        pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "author_association": "OWNER", "state": "open", "head": {"sha": "abc"}}
 
         def handle(req):
             path = req.url.path
@@ -345,8 +345,8 @@ class WorkerTests(unittest.TestCase):
         sandbox, pr = object(), {"title": "t", "review_id": "r1"}
         with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
                 patch("garmrr.services.pull_request.span") as span:
-            asyncio.run(pull_request.review(pr, [], sandbox))
-        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox))
+            asyncio.run(pull_request.review(pr, [], sandbox, None))
+        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox, None))
         self.assertEqual((span.call_args.args, span.call_args.kwargs), (("garmrr.review",), {"review_id": "r1"}))
 
 

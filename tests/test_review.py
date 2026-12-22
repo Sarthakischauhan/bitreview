@@ -18,6 +18,7 @@ from garmrr.services import pull_request
 from garmrr.api.events import route
 from garmrr.app import create_app
 from garmrr.repositories.jobs import enqueue
+from garmrr.settings import policy
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
@@ -25,6 +26,7 @@ pr = {
     "base": {"sha": "base"},
     "title": "test",
     "draft": False,
+    "author_association": "OWNER",
     "state": "open",
     "head": {"sha": "abc"},
 }
@@ -166,6 +168,32 @@ class Tests(unittest.TestCase):
         said.append(dict(id=2, body="/garmrr", author_association="MEMBER"))
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_outsiders_need_a_collaborator(self):
+        db = self.state()
+        with patch.dict(pr, author_association="CONTRIBUTOR"):
+            self.assertEqual(self.bot(db), [])
+            said = [dict(id=1, body="/garmrr", author_association="NONE")]
+            self.assertEqual(self.bot(db, issue=said), [])
+            self.assertEqual(self.review.call_count, 0)
+            said.append(dict(id=2, body="/garmrr", author_association="OWNER"))
+            self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
+            self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_time_limit_posts_what_was_found(self):
+        limited = policy().model_copy(deep=True)
+        limited.worker.patch_chars, limited.worker.review_seconds = 1, 60
+        two = files + [dict(files[0], filename="b.py")]
+        with patch("garmrr.services.pull_request.policy", return_value=limited), \
+                patch("garmrr.services.batching.policy", return_value=limited), \
+                patch("garmrr.services.pull_request.time") as time:
+            time.monotonic.side_effect = [0, 10, 70]
+            (_, body), = self.bot(self.state(), changed=two)
+        self.assertEqual(self.review.call_count, 1)
+        self.assertEqual(self.review.call_args.args[3], 50)
+        self.assertEqual(len(body["comments"]), 1)
+        self.assertIn("1 skipped", body["body"])
+        self.assertIn("time limit reached", body["body"])
 
     def test_incremental(self):
         two = files + [dict(files[0], filename="b.py")]

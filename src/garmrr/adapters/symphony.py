@@ -16,7 +16,7 @@ interceptor = ContextVar("interceptor", default=None)
 
 async def live(model, system, data, tools, limits, *, reasoning_effort=None):
     from core_ai import build_default_registry
-    from core_harness import CoreHarness, HarnessConfig, PersistenceAddon
+    from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded, PersistenceAddon
 
     from garmrr.adapters.symphony_journal import CheckpointJournal
 
@@ -35,10 +35,16 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
         )
         # Give Symphony time to return its own budget result before enforcing cancellation.
         runtime = limits.get("max_runtime_seconds")
-        result = await asyncio.wait_for(
-            agent.run(json.dumps(data, ensure_ascii=False)),
-            runtime + 10 if runtime is not None else None,
-        )
+        try:
+            result = await asyncio.wait_for(
+                agent.run(json.dumps(data, ensure_ascii=False)),
+                runtime + 10 if runtime is not None else None,
+            )
+        except TimeoutError:
+            elapsed = time.monotonic() - started
+            if runtime is None or elapsed < runtime:
+                raise
+            raise HarnessLimitExceeded("max_runtime_seconds", elapsed, runtime) from None
     return {
         "output_text": result.output_text,
         "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in result.tool_calls],
@@ -49,7 +55,12 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
 
 
 async def complete(model, system, data, tools=(), limits=None, stage="review", outcome=None):
-    """Run one session and return its record. outcome() adds what its tools collected."""
+    """Run one session and return its record. outcome() adds what its tools collected.
+
+    With outcome, a session that hits a limit still returns what it collected, and stopped names the limit.
+    """
+    from core_harness import HarnessLimitExceeded
+
     settings = Settings.load()
     if limits is None:
         limits = policy().limits(stage)
@@ -59,7 +70,12 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
     async def run():
         with span("garmrr.session", stage=stage, **{"gen_ai.request.model": model}) as observation:
             options = {} if effort is None else {"reasoning_effort": effort}
-            record = await live(model, system, data, tools, dict(limits), **options)
+            try:
+                record = await live(model, system, data, tools, dict(limits), **options)
+            except HarnessLimitExceeded as exc:
+                if not outcome:
+                    raise
+                record = {"output_text": "", "tool_calls": [], "usage": {}, "stopped": exc.limit}
             if outcome:
                 record["outcome"] = outcome()
             if observation is not None:
