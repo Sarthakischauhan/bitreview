@@ -519,9 +519,11 @@ function svg(rows,{x0=0,y0=0,w=32,h=32,bg="",m=C}={}){
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true">${bg?`<rect width="${w}" height="${h}" fill="${bg}"/>`:""}${out}</svg>`;
 }
 const blink=DOG.map((r,y)=>y===12?r.replace("KK","WW"):r);
-const set=(m)=>({full:svg(DOG,{x0:1,y0:2,w:30,h:30,m}),blink:svg(blink,{x0:1,y0:2,w:30,h:30,m}),peek:svg(DOG,{x0:3,y0:2,w:28,h:20,m}),sleep:svg(sleep,{x0:1,y0:2,w:30,h:30,m})});
-const DARKC=C,LIGHTC={...C,W:"#111111",S:"#5a5a5a",K:"#ffffff"};
-const SETS={dark:set(DARKC),light:set(LIGHTC)};
+/* the dog is always black; a thin light outline keeps it visible on the dark theme */
+const outline=rows=>rows.map((r,y)=>[...r].map((c,x)=>c!=="."?c:[[0,1],[0,-1],[1,0],[-1,0]].some(([dx,dy])=>{const q=(rows[y+dy]||"")[x+dx];return q&&q!=="."})?"O":".").join(""));
+const set=(m)=>({full:svg(outline(DOG),{x0:1,y0:2,w:30,h:30,m}),blink:svg(outline(blink),{x0:1,y0:2,w:30,h:30,m}),peek:svg(outline(DOG),{x0:3,y0:2,w:28,h:20,m}),sleep:svg(outline(sleep),{x0:1,y0:2,w:30,h:30,m})});
+const BLACKC={...C,W:"#111111",S:"#5a5a5a",K:"#ffffff",O:"#e8e8e8"};
+const BLACK=set(BLACKC);const SETS={dark:BLACK,light:BLACK};
 const V={tile:svg(DOG,{bg:"#6D3FD9"}),...SETS.dark};
 let MODE="dark";
 const paintDogs=()=>document.querySelectorAll("[data-dog]").forEach(e=>e.innerHTML=e.dataset.dog==="tile"?V.tile:SETS[MODE][e.dataset.blink?"blink":e.dataset.dog]);
