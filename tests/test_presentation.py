@@ -10,14 +10,14 @@ BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, te
 
 
 class PresentationTests(unittest.TestCase):
-    def test_tags_do_not_change_what_a_finding_is(self):
+    def test_severity_line_does_not_change_what_a_finding_is(self):
         posted = presentation.inline(BUG)
         self.assertEqual(set(posted), {"path", "line", "side", "body"})
-        self.assertEqual(posted["body"].split("\n\n")[1], "🔴 High · 🎾 Reproduced · 🦴 Fix tested")
+        self.assertEqual(posted["body"].split("\n\n")[1], "🔴 High")
         self.assertEqual(heading(posted["body"]), heading(BODY))
         self.assertEqual(presentation.plain(posted["body"]), BODY)
         self.assertEqual(presentation.plain(None), "")
-        self.assertEqual(presentation.plain("Says 🔴 High · here"), "Says 🔴 High · here")
+        self.assertEqual(presentation.plain("Says 🔴 High here"), "Says 🔴 High here")
 
     def test_overview(self):
         def show(findings=(), reviewed=2, partial=False, diagrams=()):
@@ -26,7 +26,7 @@ class PresentationTests(unittest.TestCase):
         text = show([BUG], diagrams=["flowchart LR"])
         self.assertTrue(text.startswith("<!-- m -->\n## 🐾 Garmr dug up 1 bug\n\nAdds x."))
         self.assertIn("```mermaid\nflowchart LR\n```", text)
-        self.assertIn("| 🔴&nbsp;High<br>🎾&nbsp;Reproduced<br>🦴&nbsp;Fix&nbsp;tested |", text)
+        self.assertIn("| 🔴&nbsp;High |", text)
         self.assertIn(r"| Fails when `a\|b` is empty | `a\|b.py:3` |", text)
         self.assertIn("found no bugs\n", show())
         self.assertIn("in the part it got to sniff", show(partial=True))
