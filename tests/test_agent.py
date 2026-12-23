@@ -77,8 +77,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         comment, = (await self.run_agent(script))["comments"]
         self.assertTrue(comment["tested"])
-        self.assertTrue(comment["body"].endswith(
-            f"```suggestion\n{fixed}\n```\n\nTested: the test above passes with this suggestion applied."))
+        self.assertTrue(comment["body"].endswith(f"```suggestion\n{fixed}\n```"))
         self.assertEqual((self.root / "r/head/cart.py").read_text(), HEAD["cart.py"])
 
     async def test_fix_replaces_exactly_the_given_lines(self):

@@ -31,8 +31,6 @@ class Reporter:
         if name in self.known:
             raise ValueError("already reported")
         result["tested"] = await self.check_fix(finding, proof)
-        if result["tested"]:
-            result["body"] += "\n\nTested: the test above passes with this suggestion applied."
         self.known.add(name)
         return result
 
