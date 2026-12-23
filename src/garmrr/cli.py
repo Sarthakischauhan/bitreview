@@ -114,7 +114,9 @@ def main():
             f.write(
                 "BOT_LOGIN=garmrr[bot]\nAPP_ID=\nWEBHOOK_SECRET="
                 + secrets.token_hex(32)
-                + "\nOPENAI_API_KEY=\nAI_GATEWAY_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
+                + "\nQUEUE_SECRET="
+                + secrets.token_hex(32)
+                + "\nINSTALLATION_ID=\nSPRITES_TOKEN=\nOPENAI_API_KEY=\nAI_GATEWAY_API_KEY=\nPUBLISH=false\nREPO_TOOLS=true\n"
             )
         print("Created .env. Configure the same webhook secret in GitHub.")
         return

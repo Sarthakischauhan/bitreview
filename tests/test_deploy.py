@@ -1,7 +1,9 @@
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
@@ -10,6 +12,8 @@ import jwt
 from garmrr.adapters.github import auth as app
 from garmrr.api import webhook
 from garmrr.app import create_app
+
+ROOT = Path(__file__).parents[1]
 
 
 class Deploy(unittest.TestCase):
@@ -49,6 +53,7 @@ class Deploy(unittest.TestCase):
             ({}, "WEBHOOK_SECRET"),
             (dict(WEBHOOK_SECRET="x", EXECUTION_BACKEND="sprites"), "SPRITES_TOKEN"),
             (dict(hosted, COORDINATOR_URL="http://w.invalid"), "HTTPS"),
+            (dict(hosted, COORDINATOR_URL="http://127.0.0.1:8787"), "HTTPS"),
             (dict(hosted, QUEUE_SECRET="short"), "QUEUE_SECRET"),
             (dict(hosted, INSTALLATION_ID=" "), "INSTALLATION_ID"),
             (dict(hosted, REPO_TOOLS="true"), "Sprites backend"),
@@ -57,6 +62,19 @@ class Deploy(unittest.TestCase):
             with self.subTest(reason=reason), patch.dict(os.environ, env, clear=True), \
                     self.assertRaisesRegex(RuntimeError, reason), TestClient(create_app()):
                 pass
+
+    def test_containers_may_talk_plain_http(self):
+        env = dict(COORDINATOR_URL="http://edge:8787", QUEUE_SECRET="q" * 32, INSTALLATION_ID="1")
+        with patch.dict(os.environ, env, clear=True), TestClient(create_app()) as client:
+            self.assertEqual(client.get("/readyz").status_code, 200)
+
+    def test_compose_gives_each_service_only_its_own_secrets(self):
+        services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
+        self.assertEqual(set(services), {"edge", "garmrr", "tunnel"})
+        self.assertEqual(set(services["edge"]["environment"]), {"BACKEND_URL", "WEBHOOK_SECRET", "QUEUE_SECRET"})
+        self.assertNotIn("WEBHOOK_SECRET", services["garmrr"]["environment"])
+        self.assertNotIn("environment", services["tunnel"])
+        self.assertNotIn("ports", services["garmrr"])
 
     def test_only_required_values_staged_in_dry_run(self):
         from deploy.stage_secrets import collect

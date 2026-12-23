@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request, Response
 
+from garmrr.adapters import coordinator
 from garmrr.api import jobs, webhook
 from garmrr.services import hosted, sandbox
 from garmrr.services.worker import pool
@@ -22,7 +23,7 @@ def check_settings():
         if not os.getenv("WEBHOOK_SECRET"):
             raise RuntimeError("Set WEBHOOK_SECRET, or COORDINATOR_URL when hosted behind Cloudflare")
         return
-    if not os.environ["COORDINATOR_URL"].startswith("https://"):
+    if not coordinator.trusted(os.environ["COORDINATOR_URL"]):
         raise RuntimeError("COORDINATOR_URL must use HTTPS")
     if len(os.getenv("QUEUE_SECRET", "")) < 32:
         raise RuntimeError("Set a random QUEUE_SECRET of at least 32 characters")
