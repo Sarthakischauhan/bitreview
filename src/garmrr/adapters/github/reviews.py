@@ -9,7 +9,7 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 50, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved resolvedBy { login }
+      nodes { isResolved resolvedBy { login } path line
         finding: comments(first: 1) { nodes {
           author { login __typename } body
           reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
@@ -41,9 +41,22 @@ def can_write(api, root, login):
     return response.is_success and response.json().get("permission") in ("admin", "write")
 
 
-def post(api, path, review, old):
-    """Post a review with its comments.
+STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
 
+
+def save_overview(api, path, existing, body):
+    """Edit the one overview comment of a pull request, or write it the first time."""
+    root, number = path.rsplit("/pulls/", 1)
+    if existing:
+        api.patch(f"{root}/issues/comments/{existing}", json={"body": body}).raise_for_status()
+    else:
+        api.post(f"{root}/issues/{number}/comments", json={"body": body}).raise_for_status()
+
+
+def post(api, path, review, old):
+    """Post new findings and the approval or block. The overview has a comment of its own.
+
+    A review without either would only repeat the overview, so it is left out.
     Comments on a whole file have their own endpoint. They go first, so a retry after a crash sees them.
     An approval or block replaces old reviews, a comment does not, so then they are withdrawn before it.
 
@@ -54,6 +67,10 @@ def post(api, path, review, old):
     review = dict(review, comments=[c for c in review["comments"] if c.get("subject_type") != "file"])
     if review["event"] == "COMMENT":
         withdraw(api, path, old, "Replaced by a newer review.")
+    if not review["comments"] and (
+        review["event"] == "COMMENT" or STATES[review["event"]] in {r["state"] for r in old}
+    ):
+        return review["event"]
     response = api.post(path + "/reviews", json=review)
     if response.status_code == 422 and review["event"] != "COMMENT":
         print(path, "GitHub refused", review["event"], "so posting a comment instead", flush=True)

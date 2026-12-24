@@ -5,7 +5,7 @@ import json
 from garmrr.adapters import symphony
 from garmrr.agent.codebase import open_codebase
 from garmrr.agent.prompts import REVIEW
-from garmrr.agent.tools.draw import Sketch
+from garmrr.agent.tools.explain import Explainer
 from garmrr.agent.tools.label import Labeler
 from garmrr.agent.tools.prove import Prover
 from garmrr.agent.tools.report import Reporter
@@ -28,14 +28,14 @@ async def review(model, pr, files, sandbox=None, seconds=None):
     async with open_codebase(pr, data["patches"], calls, sandbox) as codebase:
         prover = Prover(codebase.shell) if codebase.shell else None
         reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
-        sketch = Sketch()
+        explainer = Explainer({f["filename"] for f in files}, (pr.get("so_far") or {}).get("explanation") or "")
         labeler = Labeler(pr.get("available_labels") or ())
-        tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), sketch.tool(),
+        tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), explainer.tool(),
                  *([labeler.tool()] if labeler.names else [])]
         record = await symphony.complete(
             model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
                 comments=reporter.comments, rejected=reporter.rejected,
-                files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, diagram=sketch.diagram,
+                files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, explanation=explainer.text,
                 labels=labeler.picked,
             ),
         )
@@ -50,5 +50,5 @@ async def review(model, pr, files, sandbox=None, seconds=None):
                    usage=record.get("usage", {}))
     stopped = record.get("stopped")
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
-    return dict(summary=summarize(summary), diagram=outcome.get("diagram"), labels=outcome.get("labels") or [], stopped=stopped, comments=rank(outcome["comments"]),
+    return dict(summary=summarize(summary), explanation=outcome.get("explanation"), labels=outcome.get("labels") or [], stopped=stopped, comments=rank(outcome["comments"]),
                 rejected=outcome["rejected"], coverage=coverage, session=session)

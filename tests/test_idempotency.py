@@ -34,13 +34,16 @@ class GitHub:
         body = json.loads(request.content) if post else None
         if path == PULL + "/reviews":
             if post:
-                self.reviews.append(dict(user=BOT, body=body["body"]))
+                self.reviews.append(dict(user=BOT))
                 self.inline += [dict(c, id=len(self.inline) + n, user=BOT) for n, c in enumerate(body["comments"])]
             return httpx.Response(200, json=self.reviews)
         if path == "/repos/o/r/issues/1/comments":
             if post:
                 self.comments.append(dict(id=len(self.comments) + 1, user=BOT, author_association="NONE", body=body["body"]))
             return httpx.Response(200, json=self.comments)
+        if path.startswith("/repos/o/r/issues/comments/"):
+            next(c for c in self.comments if c["id"] == int(path.rsplit("/", 1)[-1]))["body"] = json.loads(request.content)["body"]
+            return httpx.Response(200, json={})
         if "/compare/" in path:
             self.compared.append(path.rsplit("/", 1)[-1])
             return httpx.Response(200, json={"status": "ahead", "files": [{"filename": "b.py"}]})
@@ -78,6 +81,11 @@ class RestartTests(unittest.TestCase):
         self.event()
         self.assertEqual((len(self.reviewed), len(self.github.reviews)), (1, 1))
 
+    def test_a_review_from_before_the_overview_had_its_own_comment_counts(self):
+        self.github.reviews.append(dict(user=BOT, body=f"<!-- garmrr:{self.github.head}:0 -->"))
+        self.event()
+        self.assertEqual(self.reviewed, [])
+
     def test_new_push_continues_from_the_last_posted_review(self):
         self.event()
         first, self.github.head = self.github.head, "b" * 40
@@ -102,10 +110,11 @@ class RestartTests(unittest.TestCase):
         self.event()
         self.github.say("/garmrr help")
         self.event()
-        self.assertEqual(sum(c["user"] == BOT for c in self.github.comments), 2)
+        self.assertEqual(sum("garmrr-help" in c["body"] for c in self.github.comments), 2)
 
     def test_markers_from_other_people_are_ignored(self):
         self.github.reviews.append(dict(user=OWNER, body=f"<!-- garmrr:{self.github.head}:0 -->"))
+        self.github.say(f"<!-- garmrr:{self.github.head}:0 -->")
         self.event()
         self.assertEqual(len(self.reviewed), 1)
 

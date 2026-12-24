@@ -28,6 +28,12 @@ pr = {
     "head": {"sha": "abc"},
 }
 
+POSTED = ["/pulls/1/reviews", "/issues/1/comments"]
+
+
+def overview(posts):
+    return json.loads(posts[-1].content)["body"]
+
 
 class Tests(unittest.TestCase):
     def test_publish_separate_inline_threads_on_head(self):
@@ -39,8 +45,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(review["commit_id"], "abc")
         self.assertEqual(review["comments"], [
             presentation.inline(dict(block, severity="high")), presentation.inline(dict(other, severity="medium"))])
-        self.assertIn("dug up 2 bugs\n\n⛔ **Fix before merging.**", review["body"])
-        self.assertIn("\n\nChange\n", review["body"])
+        self.assertIn("dug up 2 open bugs\n\n⛔ **Fix before merging.**", overview(posts))
+        self.assertIn("\nChange\n", overview(posts))
+        self.assertNotIn("body", review)
 
     def test_request_budget_splits_and_skips_only_oversized_files(self):
         from garmrr.settings import RunPolicy
@@ -50,17 +57,17 @@ class Tests(unittest.TestCase):
         with patch("garmrr.services.batch_review.policy", return_value=budget), patch.object(
             batch_review, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
-            post, = self.simulate("abc", True)
+            posts = self.simulate("abc", True)
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
-        self.assertIn("2 skipped", json.loads(post.content)["body"])
+        self.assertIn("2 skipped", overview(posts))
 
     def test_batches_share_one_overview(self):
         limited = policy().model_copy(deep=True)
         limited.worker.patch_chars = 1
         many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py", "d.py")]
-        reports = [dict(summary="Adds a.", diagram="first", labels=["bug"], comments=[]),
-                   dict(summary="Adds a and b.", diagram="second", labels=[], comments=[]),
-                   dict(summary="Adds a, b and c.", diagram=None, labels=[], comments=[]),
+        reports = [dict(summary="Adds a.", explanation="first", labels=["bug"], comments=[]),
+                   dict(summary="Adds a and b.", explanation="second", labels=[], comments=[]),
+                   dict(summary="Adds a, b and c.", explanation=None, labels=[], comments=[]),
                    dict(summary="Stopped at max_tokens before finishing.", stopped="max_tokens", comments=[])]
         seen = []
 
@@ -69,13 +76,11 @@ class Tests(unittest.TestCase):
             return reports[len(seen) - 1]
 
         with patch("garmrr.services.batch_review.policy", return_value=limited), patch(__name__ + ".files", many):
-            post, = self.simulate("abc", True, review=review)
-        body = json.loads(post.content)["body"]
-        self.assertEqual(seen, [None, dict(summary="Adds a.", diagram="first", labels=["bug"]),
-                                dict(summary="Adds a and b.", diagram="second", labels=["bug"]),
-                                dict(summary="Adds a, b and c.", diagram="second", labels=["bug"])])
-        self.assertEqual(body.count("```mermaid"), 1)
-        self.assertIn("\n\nAdds a, b and c.\n\n```mermaid\nsecond\n", body)
+            body = overview(self.simulate("abc", True, review=review))
+        self.assertEqual(seen, [None, dict(summary="Adds a.", explanation="first", labels=["bug"]),
+                                dict(summary="Adds a and b.", explanation="second", labels=["bug"]),
+                                dict(summary="Adds a, b and c.", explanation="second", labels=["bug"])])
+        self.assertIn("\nAdds a, b and c.\n\nsecond\n", body)
         self.assertNotIn("Adds a.", body)
         self.assertIn("stopped at max_tokens", body)
 
@@ -130,7 +135,7 @@ class Tests(unittest.TestCase):
         return posts
 
     def test_duplicate(self):
-        self.assertEqual(len(self.simulate("abc", True)), 1)
+        self.assertEqual([p.url.path for p in self.simulate("abc", True)], POSTED)
 
     def test_stale(self):
         self.assertEqual(len(self.simulate("def", True)), 0)
@@ -193,7 +198,7 @@ class Tests(unittest.TestCase):
         said = [dict(id=1, body="/garmrr pause", author_association="OWNER")]
         self.assertEqual(self.bot(db, issue=said), [])
         said.append(dict(id=2, body="/garmrr", author_association="MEMBER"))
-        self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
+        self.assertEqual([p for p, _ in self.bot(db, issue=said)], POSTED)
         self.assertEqual(self.bot(db, head="def", issue=said), [])
 
     def test_a_command_inside_a_thread_starts_a_review(self):
@@ -201,7 +206,7 @@ class Tests(unittest.TestCase):
         self.bot(db)
         reply = dict(id=9, path="a.py", body="/garmrr I pushed the fix", in_reply_to_id=1, author_association="OWNER")
         self.assertEqual(len(self.bot(db)), 0)
-        self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], ["/pulls/1/reviews"])
+        self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], POSTED)
         self.assertEqual(self.bot(db, inline=[reply]), [])
 
     def test_outsiders_need_a_collaborator(self):
@@ -212,7 +217,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.bot(db, issue=said), [])
             self.assertEqual(self.review.call_count, 0)
             said.append(dict(id=2, body="/garmrr", author_association="OWNER"))
-            self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
+            self.assertEqual([p for p, _ in self.bot(db, issue=said)], POSTED)
             self.assertEqual(self.bot(db, head="def", issue=said), [])
 
     def test_time_limit_posts_what_was_found(self):
@@ -224,12 +229,12 @@ class Tests(unittest.TestCase):
                 patch("garmrr.services.pull_request.time") as start, \
                 patch("garmrr.services.batch_review.time") as now:
             start.monotonic.return_value, now.monotonic.side_effect = 0, [10, 70]
-            (_, body), = self.bot(self.state(), changed=two)
+            (_, review), (_, shown) = self.bot(self.state(), changed=two)
         self.assertEqual(self.review.call_count, 1)
         self.assertEqual(self.review.call_args.args[3], 50)
-        self.assertEqual(len(body["comments"]), 1)
-        self.assertIn("1 skipped", body["body"])
-        self.assertIn("time limit reached", body["body"])
+        self.assertEqual(len(review["comments"]), 1)
+        self.assertIn("1 skipped", shown["body"])
+        self.assertIn("time limit reached", shown["body"])
 
     def test_incremental(self):
         two = files + [dict(files[0], filename="b.py")]
@@ -239,19 +244,19 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.compared, ["/compare/0123456789...def"])
         sent = self.review.call_args.args[1]
         self.assertEqual([f["filename"] for f in sent], ["b.py"])
-        self.assertIn("incremental since 0123456", posts[0][1]["body"])
+        self.assertIn("incremental since 0123456", posts[-1][1]["body"])
         self.assertEqual(db.execute("select sha from reviewed").fetchone(), ("def",))
         forced = dict(ahead, status="diverged")
         for diff, said in [(forced, []), (ahead, ["/garmrr full"])]:
             issue = [dict(id=1, body=b, author_association="OWNER") for b in said]
             posts = self.bot(self.state("0"), "def", issue, compare=diff, changed=two)
             self.assertEqual(len(self.review.call_args.args[1]), 2)
-            self.assertNotIn("incremental", posts[0][1]["body"])
+            self.assertNotIn("incremental", posts[-1][1]["body"])
 
     def test_repeated_inline(self):
         mine = dict(finding, id=7, user={"login": "app[bot]"})
         posts = self.bot(self.state(), inline=[mine])
-        self.assertEqual(posts[0][1]["comments"], [])
+        self.assertEqual([p for p, _ in posts], POSTED[1:])  # Nothing new to say on the diff.
         posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
         self.assertEqual(posts[0][1]["comments"], [presentation.inline(finding)])
 
@@ -262,7 +267,7 @@ class Tests(unittest.TestCase):
             dict(id=2, body="/garmrr help", author_association="NONE"),
         ]
         posts = self.bot(db, issue=said) + self.bot(db, issue=said)
-        replies = [body for path, body in posts if "issues" in path]
+        replies = [body for path, body in posts if "garmrr-help" in body.get("body", "")]
         self.assertEqual(len(replies), 1)
         self.assertIn("/garmrr pause", replies[0]["body"])
 

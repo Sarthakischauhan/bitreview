@@ -11,10 +11,10 @@ from garmrr.services import sandbox
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
+from garmrr.agent.prompts import REVIEW
 from garmrr.agent.tools.files import snapshot_from_files
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models import presentation
-from garmrr.models.diagram import SKETCH
 from garmrr.models.diff import patch_lines, changes
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -115,17 +115,25 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(presentation.inline(found)), {"path", "subject_type", "body"})
         self.assertIn("| `cart.py` |", presentation.table([found]))
 
-    async def test_draws_one_diagram(self):
-        steps = [dict(zip(("from", "to", "label", "changed"), s)) for s in (
-            ("report.py", "total()", "passes []", False), ("total()", "report.py", 'raises "error"; <b>', True))]
+    async def test_explains_the_change(self):
+        rows = [dict(before="An empty cart | totals 0", after="It <b>crashes</b>")]
 
         async def script(call):
-            self.assertIn("mark the steps", await call("draw", kind="flow", steps=steps[:1] * 2))
-            self.assertEqual(await call("draw", kind="flow", steps=steps), "accepted")
-            self.assertIn("one diagram", await call("draw", kind="flow", steps=steps))
+            for bad, why in ((dict(changes=[]), "1 to 4 changes"), (dict(changes=[dict(before="x")]), "after must be"),
+                             (dict(changes=rows * 5), "1 to 4"), (dict(changes=rows, check_first=[dict(path="no.py", why="?")]), "path must be"),
+                             (dict(changes=rows, check_first=[dict(path="cart.py", why="x" * 201)]), "why must be")):
+                self.assertIn(why, await call("explain", **bad))
+            self.assertEqual(await call("explain", changes=rows), "accepted")
+            self.assertEqual(await call("explain", changes=rows, check_first=[
+                dict(path="cart.py", why="Is a crash fine?"), dict(path="old.py", why="Still used?")]), "accepted")
 
-        self.assertEqual((await self.run_agent(script))["diagram"], "\n    ".join([
-            SKETCH + "flowchart LR", 'n0["report.py"]', 'n1["total()"]', 'n0 -->|"passes"| n1', 'n1 ==>|"raises error b"| n0']))
+        self.assertEqual((await self.run_agent(script, pr=dict(so_far=dict(explanation="- `old.py`: Hm"))))["explanation"],
+                         "| Before | After |\n| --- | --- |\n| An empty cart \\| totals 0 | It &lt;b&gt;crashes&lt;/b&gt; |\n\n"
+                         "**Check first**\n\n- `cart.py`: Is a crash fine?\n- `old.py`: Still used?")
+
+    def test_the_skill_reaches_the_agent_without_its_header(self):
+        self.assertIn("one sentence, under 30 words", REVIEW)
+        self.assertNotIn("name: report-changes", REVIEW)
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
@@ -142,7 +150,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-3:], ["prove", "report", "draw"])
+        self.assertEqual(self.names[-3:], ["prove", "report", "explain"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
@@ -251,7 +259,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "draw"])
+            self.assertEqual(self.names, ["report", "explain"])
             self.assertIn("does not contain", await call("report", **FINDING))
             seen = [dict(path="cart.py", revision="base", line=2, code="if not items:")]
             self.assertEqual(await call("report", **dict(FINDING, evidence=seen)), "accepted")
@@ -262,7 +270,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_sandbox_falls_back_to_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "draw"])
+            self.assertEqual(self.names, ["report", "explain"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
             async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:

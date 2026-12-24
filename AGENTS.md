@@ -17,7 +17,7 @@ Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. 
 - `adapters/`: one module per outside system. No decisions, no eval code.
 - `repositories/`: all SQL.
 - `models/`: data, rules, parsing and wording. No I/O.
-- `agent/`: the prompt and its tools. It never sees GitHub or its credentials.
+- `agent/`: the prompt, its skills and its tools. It never sees GitHub or its credentials.
 - `edge/`: the Worker and Durable Object. `evals/`: offline scoring, never imported by the package.
 
 `tests/test_boundaries.py` enforces this. If it fails, move the code instead of loosening the test.

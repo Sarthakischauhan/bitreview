@@ -20,7 +20,7 @@ class Results:
     reports: list
     comments: list = field(default_factory=list)
     summary: str | None = None
-    diagram: str | None = None
+    explanation: str | None = None
     labels: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
@@ -72,12 +72,13 @@ async def review(pr, files, sandbox=None, seconds=None):
         return report
 
 
-async def review_batches(api, root, path, pr, batches, config, sandbox, started, reports):
+async def review_batches(api, root, path, pr, batches, config, sandbox, started, reports, about=(None, None)):
     """started is when this pull request began, so setup counts towards its time limit.
 
     reports fills up as batches finish, so a review that fails halfway still leaves a trace.
+    about is the summary and explanation readers see now, when this review only covers newer commits.
     """
-    results, pending = Results(reports=reports), deque(batches)
+    results, pending = Results(reports, summary=about[0], explanation=about[1]), deque(batches)
     limits = policy()
     while pending:
         seconds = limits.worker.review_seconds
@@ -93,7 +94,7 @@ async def review_batches(api, root, path, pr, batches, config, sandbox, started,
         if results.reviewed and api.get(path).raise_for_status().json()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        so_far = dict(summary=results.summary, diagram=results.diagram, labels=results.labels) if results.reviewed else None
+        so_far = dict(summary=results.summary, explanation=results.explanation, labels=results.labels) if results.reviewed or results.summary else None
         pr = dict(pr, so_far=so_far, rules=batch_rules(config, batch), base_context=base_context(api, root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
             if len(batch) == 1:
@@ -117,7 +118,7 @@ def add(results, batch, report):
     # Each batch saw these and updated them for the whole pull request, so the newest replaces the rest.
     if not report.get("stopped"):
         results.summary = report["summary"]
-    results.diagram = report.get("diagram") or results.diagram
+    results.explanation = report.get("explanation") or results.explanation
     results.labels = report.get("labels") or results.labels
     results.comments.extend(report["comments"])
     if warning := (report.get("coverage") or {}).get("warning"):

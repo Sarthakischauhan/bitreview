@@ -42,6 +42,12 @@ class GitHub:
     def states(self):
         return [r["state"] for r in self.reviews]
 
+    @property
+    def overview(self):
+        """There is never more than one."""
+        shown, = [c["body"] for c in self.said if c["user"] == BOT]
+        return shown
+
     def __call__(self, request):
         path, body = request.url.path, json.loads(request.content or "null")
         ok = lambda data=None: httpx.Response(200, json=data)  # noqa: E731
@@ -55,7 +61,7 @@ class GitHub:
         if path == PULL + "/reviews" and request.method == "POST":
             if body["event"] == "APPROVE" and "approve" in self.broken:
                 return httpx.Response(422)
-            self.reviews.append(dict(id=len(self.reviews), user=BOT, body=body["body"], commit_id=body["commit_id"],
+            self.reviews.append(dict(id=len(self.reviews), user=BOT, body=body.get("body"), commit_id=body["commit_id"],
                                      state=STATES[body["event"]]))
             for c in body["comments"]:
                 self.threads.append(dict(isResolved=False, resolvedBy=None, path=c["path"], line=c["line"], comments={"nodes": [
@@ -64,6 +70,12 @@ class GitHub:
             return ok({})
         if path.endswith("/dismissals"):
             self.reviews[int(path.split("/")[-2])]["state"] = "DISMISSED"
+            return ok({})
+        if path == "/repos/o/r/issues/1/comments" and request.method == "POST":
+            self.said.append(dict(id=len(self.said) + 1, user=BOT, author_association="NONE", body=body["body"]))
+            return ok({})
+        if path.startswith("/repos/o/r/issues/comments/"):
+            next(c for c in self.said if c["id"] == int(path.split("/")[-1]))["body"] = body["body"]
             return ok({})
         if path == "/repos/o/r/issues/1/labels":
             self.labels += body["labels"]
@@ -121,13 +133,13 @@ class VerdictTests(unittest.TestCase):
     def test_clean_pull_request_is_approved(self):
         github = GitHub()
         self.assertEqual(self.review(github), ["APPROVED"])
-        self.assertIn("Looks safe to merge", github.reviews[0]["body"])
+        self.assertIn("Looks safe to merge", github.overview)
 
     def test_nothing_is_approved_or_blocked_by_default(self):
         github = GitHub({})
-        self.assertEqual(self.review(github, labels=["bug"]), ["COMMENTED"])
+        self.assertEqual(self.review(github, labels=["bug"]), [])
         self.assertEqual((github.labels, self.sent["available_labels"]), ([], []))
-        self.assertIn("Looks safe to merge", github.reviews[0]["body"])
+        self.assertIn("Looks safe to merge", github.overview)
         self.setUp()
         self.assertEqual(self.review(GitHub({"approve": True}), bug()), ["COMMENTED"])
 
@@ -147,17 +159,19 @@ class VerdictTests(unittest.TestCase):
                 vars(github).update(change)
                 if github.author != "OWNER":
                     self.again(github)
-                self.assertEqual(self.review(github, **options), ["COMMENTED"])
+                self.assertEqual(self.review(github, **options), [])
+                self.assertIn("found no bugs", github.overview)
 
     def test_a_rename_without_changes_is_reviewed(self):
         moved = dict(filename="new.py", previous_filename="old.py", status="renamed", changes=0, sha="s1")
-        for name, files, state in (("with other files", [*GitHub().files, moved], "APPROVED"), ("alone", [moved], "APPROVED"),
-                                   ("edited binary", [*GitHub().files, dict(moved, sha="s2")], "COMMENTED")):
+        for name, files, state in (("with other files", [*GitHub().files, moved], ["APPROVED"]), ("alone", [moved], ["APPROVED"]),
+                                   ("edited binary", [*GitHub().files, dict(moved, sha="s2")], [])):
             with self.subTest(name):
                 self.setUp()
                 github = GitHub()
                 github.files = files
-                self.assertEqual(self.review(github), [state])
+                self.assertEqual(self.review(github), state)
+                self.assertIn("found no bugs", github.overview)
         github = GitHub()
         self.setUp()
         github.files = [*GitHub().files, moved]
@@ -166,7 +180,8 @@ class VerdictTests(unittest.TestCase):
         github = GitHub()
         github.files, github.broken = [*GitHub().files, {k: v for k, v in moved.items() if k != "patch"}], {"git/trees"}
         self.setUp()
-        self.assertEqual(self.review(github), ["COMMENTED"])
+        self.assertEqual(self.review(github), [])
+        self.assertIn("Can't say", github.overview)
 
     def test_a_rename_that_breaks_something_blocks(self):
         moved = dict(filename="new.py", previous_filename="old.py", status="renamed", changes=0, sha="s1")
@@ -203,7 +218,7 @@ class VerdictTests(unittest.TestCase):
             self.setUp()  # Even on a host that lost its database.
             self.push(github, letter)
             self.assertEqual(self.review(github)[-2:], ["DISMISSED", "APPROVED"])
-            self.assertIn("incremental since", github.reviews[-1]["body"])
+            self.assertIn("incremental since", github.overview)
 
     def test_approval_is_withdrawn_from_a_draft(self):
         github = GitHub()
@@ -232,7 +247,8 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.review(github, bug()), ["CHANGES_REQUESTED"])
         self.push(github, "b")
         self.assertEqual(self.review(github)[-1], "CHANGES_REQUESTED")
-        self.assertIn("found no new bugs", github.reviews[-1]["body"])
+        self.assertEqual(len(github.reviews), 1)  # The block still stands, so it is not repeated.
+        self.assertIn("1 open bug\n", github.overview)
         github.threads[0].update(isResolved=True, resolvedBy={"login": "author"})
         self.push(github, "d")
         self.assertEqual(self.review(github)[-1], "APPROVED")
@@ -242,8 +258,10 @@ class VerdictTests(unittest.TestCase):
         self.review(github, bug(), bug("medium", "Slow"))
         github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
         self.push(github, "b")
-        self.assertEqual(self.review(github), ["DISMISSED", "COMMENTED"])
-        self.assertIn("Your call", github.reviews[-1]["body"])
+        self.assertEqual(self.review(github), ["DISMISSED"])
+        self.assertIn("Your call", github.overview)
+        self.assertIn("| Slow | `a.py:1` |", github.overview)
+        self.assertNotIn("Breaks", github.overview)
 
     def test_only_people_who_can_write_settle_findings(self):
         def after(change, author="OWNER"):
@@ -284,7 +302,8 @@ class VerdictTests(unittest.TestCase):
         github = GitHub()
         self.review(github, stopped="max_tokens")
         self.push(github, "b")
-        self.assertEqual(self.review(github), ["COMMENTED", "COMMENTED"])
+        self.assertEqual(self.review(github), [])
+        self.assertIn("Can't say", github.overview)
         self.again(github, "/garmrr full")
         self.assertEqual(self.review(github)[-1], "APPROVED")
 
@@ -293,15 +312,46 @@ class VerdictTests(unittest.TestCase):
         self.review(github, bug("medium"))
         github.broken = {"graphql"}
         self.push(github, "b")
-        self.assertEqual(self.review(github)[-1], "COMMENTED")
-        self.assertIn("Can't say", github.reviews[-1]["body"])
+        self.assertEqual(self.review(github), ["COMMENTED"])
+        self.assertIn("Can't say", github.overview)
+        self.assertIn("found no new bugs", github.overview)
         self.push(github, "d")
         self.assertEqual(self.review(github, bug(name="Other"))[-1], "CHANGES_REQUESTED")
 
     def test_refused_approval_still_posts_the_review(self):
         github = GitHub()
         github.broken = {"approve"}
-        self.assertEqual(self.review(github), ["COMMENTED"])
+        self.assertEqual(self.review(github), [])
+        self.assertIn("Looks safe to merge", github.overview)
+
+    def test_later_reviews_update_the_same_overview(self):
+        github = GitHub({})
+        self.review(github, bug("medium"), explanation="| Before | After |")
+        first = github.said[0]["id"]
+        self.push(github, "b")
+        self.setUp()  # GitHub alone is enough to go on from.
+        self.review(github, bug(name="Second"))
+        self.assertEqual(self.sent["so_far"], dict(summary="Change", explanation="| Before | After |", labels=[]))
+        self.assertEqual([c["id"] for c in github.said], [first])
+        for text in ("2 open bugs", "| Breaks |", "| Second |", "Change\n\n| Before | After |", "as of bbbbbbb"):
+            self.assertIn(text, github.overview)
+        self.assertLess(github.overview.index("Second"), github.overview.index("Breaks"))  # High first.
+        self.again(github, "/garmrr full")
+        self.review(github)
+        self.assertIsNone(self.sent["so_far"])  # A full review describes everything again.
+        self.assertNotIn("| Before | After |", github.overview)
+
+    def test_a_crash_before_the_overview_repeats_nothing(self):
+        github = GitHub()
+        github.broken = {"issues/1/comments"}
+        with self.assertRaises(httpx.HTTPStatusError):
+            self.review(github, bug())
+        github.broken = set()
+        with patch.object(pull_request, "save_overview", side_effect=httpx.ConnectError("down")), self.assertRaises(httpx.ConnectError):
+            self.review(github, bug())
+        self.review(github, bug())
+        self.assertEqual((github.states(), len(github.threads)), (["CHANGES_REQUESTED"], 1))
+        self.assertIn("1 open bug\n", github.overview)
 
     def test_labels_come_from_the_repository(self):
         github = GitHub(dict(ALL, labels=["docs"]))
@@ -336,8 +386,8 @@ class VerdictTests(unittest.TestCase):
 
     def test_severity_is_read_back_from_a_posted_comment(self):
         for level in ("high", "medium"):
-            self.assertEqual(presentation.severity(presentation.inline(bug(level))["body"]), level)
-        self.assertIsNone(presentation.severity("**Old comment**\n\nText"))
+            self.assertEqual(presentation.posted("a.py", 1, presentation.inline(bug(level))["body"])["severity"], level)
+        self.assertIsNone(presentation.posted("a.py", 1, "**Old comment**\n\nText")["severity"])
         self.assertEqual(verdict.decide([None, "medium"], True), "unsure")
         self.assertEqual(verdict.decide([None, "high"], True), "block")
         self.assertEqual(verdict.decide([], True), "safe")
