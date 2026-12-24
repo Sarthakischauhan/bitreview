@@ -28,6 +28,19 @@ HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding w
 `/garmrr` alone fetches too, and `/garmr` works as a shorter alias."""
 
 
+def failure(kind, reason):
+    """What to tell the pull request when no attempts are left."""
+    what, again = {
+        "review": ("finish this review", "comment `/garmrr`"),
+        "chat": ("answer a reply", "send the reply again"),
+    }[kind]
+    if reason == "quota":
+        why = f"The model account is out of quota. Add credit or raise its spend limit, then {again}."
+    else:
+        why = f"It failed three times, and the garmrr logs say why. To try again, {again}."
+    return f"## 🐾 Garmr couldn't {what}\n\n{why}"
+
+
 def tags(finding):
     names = [finding.get("severity"), finding.get("proven") and "reproduced", finding.get("tested") and "fix-tested"]
     return " · ".join(TAGS[n] for n in names if n in TAGS)

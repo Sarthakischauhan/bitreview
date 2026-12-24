@@ -6,13 +6,14 @@ export class ReviewOwner {
   constructor(ctx) { this.storage = ctx.storage; }
 
   async fetch(request) {
-    const {action, delivery, owner, generation} = await request.json();
+    const {action, delivery, owner, generation, reason} = await request.json();
     const now = Date.now();
     const result = await this.storage.transaction(async tx => {
       const key = "done:" + delivery;
       if (await tx.get(key)) return {state:"done"};
       const failures = async id => (await tx.get("failed:" + id))?.count ?? 0;
-      const charge = async id => tx.put("failed:" + id, {count: await failures(id) + 1, at:now});
+      const charge = async (id, why) => tx.put("failed:" + id,
+        {count: why === "quota" ? 3 : await failures(id) + 1, at:now, ...(why && {reason:why})});
       const current = await tx.get("lease");
       const live = current && current.until > now;
       if (action === "claim") {
@@ -23,7 +24,7 @@ export class ReviewOwner {
           await charge(current.delivery);
           await tx.put("lease", {...current, until:0});
         }
-        if (await failures(delivery) >= 3) return {state:"failed"};
+        if (await failures(delivery) >= 3) return {state:"failed", reason:(await tx.get("failed:" + delivery)).reason};
         const next = {owner, delivery, generation:(current?.generation ?? 0)+1, until:now+90000};
         await tx.put("lease", next);
         return {state:"claimed", generation:next.generation};
@@ -39,7 +40,8 @@ export class ReviewOwner {
         await tx.put(key, now);
         await tx.delete("failed:" + delivery);
       } else {
-        await charge(delivery);
+        // Without quota another attempt can only fail, so it uses up all three.
+        await charge(delivery, reason);
       }
       await tx.put("lease", {...current, until:0});
       return {state:action === "finish" ? "done" : "released"};

@@ -9,7 +9,8 @@ from garmrr import agent
 from garmrr.adapters import tracing
 from garmrr.adapters.coordinator import guard
 from garmrr.adapters.github.content import read
-from garmrr.models.text import redact
+from garmrr.adapters.symphony import OutOfQuota
+from garmrr.models.text import reason, redact
 from garmrr.models.commands import DISMISS, TRUSTED, is_command
 from garmrr.models.presentation import plain
 from garmrr.settings import Settings
@@ -103,5 +104,7 @@ async def answer(api, store, path, pr, publish, comments):
                     ).raise_for_status()
                 store.mark_answered(last["id"])
                 print(path, "answered", last["id"], "live" if publish else "dry run", flush=True)
+        except OutOfQuota:
+            raise
         except Exception as error:
-            print(path, "thread", root["id"], type(error).__name__, flush=True)
+            print(path, "thread", root["id"], reason(error), flush=True)

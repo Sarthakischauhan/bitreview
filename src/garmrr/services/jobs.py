@@ -9,7 +9,10 @@ from functools import partial
 import httpx
 
 from garmrr.adapters.coordinator import Lease, active
+from garmrr.adapters.symphony import OutOfQuota
+from garmrr.models.text import reason
 from garmrr.repositories.database import connect
+from garmrr.services import failures
 
 log = logging.getLogger(__name__)
 
@@ -45,9 +48,11 @@ async def execute(job, lease, handle):
             await asyncio.gather(run, return_exceptions=True)
         await lease.confirm("finish")
     except (Exception, asyncio.CancelledError) as exc:
-        log.warning("Review interrupted for %s by %s", lease.fields["delivery"], type(exc).__name__)
+        log.warning("Review interrupted for %s by %s", lease.fields["delivery"], reason(exc))
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
+        if isinstance(exc, OutOfQuota):
+            lease.reason = "quota"
         try:
             await lease.send("release")
         except (httpx.HTTPError, ValueError, KeyError):
@@ -107,6 +112,12 @@ async def dispatch(tasks, job, message, handle):
             tasks.add(task)
             task.add_done_callback(tasks.discard)
             return "pending"
+        if state == "failed":
+            try:
+                await asyncio.to_thread(failures.report, job, message["delivery"], sha, lease.reason)
+                return "done"
+            except Exception as exc:  # The queue asks again in a minute.
+                log.warning("Failure of %s not reported: %s", message["delivery"], reason(exc))
         return state
     finally:
         tasks.discard(lease)

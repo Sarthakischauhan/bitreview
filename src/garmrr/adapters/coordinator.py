@@ -40,6 +40,7 @@ class Lease:
         self.sha = sha
         self.current = None
         self.until = 0
+        self.reason = None  # Why the job failed. Sent with a release, returned once no attempts are left.
         self.fields = dict(scope=f"{installation}:{repo.lower()}:{number}",
                            delivery=delivery, owner=uuid.uuid4().hex)
 
@@ -48,13 +49,15 @@ class Lease:
         url = os.environ["COORDINATOR_URL"].rstrip("/")
         if not trusted(url):
             raise ValueError("HTTPS coordinator required")
-        data = json.dumps(dict(self.fields, timestamp=int(time.time()), action=action)).encode()
+        data = json.dumps(dict(self.fields, reason=self.reason, timestamp=int(time.time()), action=action)).encode()
         sig = hmac.new(os.environ["QUEUE_SECRET"].encode(), b"lease:" + data, hashlib.sha256)
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
             response = await client.post(url + "/lease", content=data, headers={"X-Garmrr-Lease": sig.hexdigest()})
         result = response.raise_for_status().json()
         if result["state"] == "claimed":
             self.fields["generation"] = result["generation"]
+        if result["state"] == "failed":
+            self.reason = result.get("reason")
         if result["state"] in ("claimed", "renewed"):
             self.until = started + LEASE - MARGIN
         return result["state"]
