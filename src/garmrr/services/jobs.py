@@ -61,17 +61,20 @@ async def execute(job, lease, handle):
 
 async def in_thread(job, lease, handle):
     """Keep slow work off the server's loop. Cancelling this cancels the review and waits until it has cleaned up."""
-    cancel = None
+    cancel, stopping = None, False
 
     async def main():
         nonlocal cancel
         cancel = partial(asyncio.get_running_loop().call_soon_threadsafe, asyncio.current_task().cancel)
+        if stopping:  # Cancelled before this thread got going.
+            asyncio.current_task().cancel()
         await execute(job, lease, handle)
 
     thread = asyncio.ensure_future(asyncio.to_thread(lambda: asyncio.run(main())))
     try:
         await asyncio.shield(thread)
     except asyncio.CancelledError:
+        stopping = True
         if cancel:
             with suppress(RuntimeError):  # It finished just now.
                 cancel()

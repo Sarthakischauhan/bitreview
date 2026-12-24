@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import tempfile
+import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -53,6 +54,29 @@ class JobRunner(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(started.wait(), 5)
             await asyncio.wait_for(jobs.stop(tasks), 5)
         self.assertEqual(calls, ["claim", "cleaned up", "release"])
+
+    async def test_a_review_whose_thread_has_not_started_is_stopped_too(self):
+        calls, gate, to_thread = [], threading.Event(), asyncio.to_thread
+
+        async def send(self_, action):
+            calls.append(action)
+            return {"claim": "claimed", "renew": "renewed", "release": "released"}[action]
+
+        async def handle(db, payload):
+            await asyncio.sleep(0.5)
+            calls.append("reviewed")
+
+        async def late(run):
+            await to_thread(lambda: (gate.wait(5), run()))
+
+        tasks = set()
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, STATE_DB=root + "/db", REVIEW_WORKERS="1"), \
+                patch.object(jobs.Lease, "send", send), patch.object(jobs.asyncio, "to_thread", late):
+            await jobs.dispatch(tasks, (1, "org/repo", 2, "review"), dict(delivery="abc", event="issue_comment"), handle)
+            await asyncio.sleep(0.05)
+            asyncio.get_running_loop().call_later(0.05, gate.set)
+            await asyncio.wait_for(jobs.stop(tasks), 5)
+        self.assertEqual(calls, ["claim", "release"])
 
     async def test_signed_delivery_reaches_dispatch(self):
         import hmac
