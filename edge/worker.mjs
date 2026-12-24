@@ -5,7 +5,8 @@ export default {
     for (const msg of batch.messages) {
       try {
         const origin = new URL(env.BACKEND_URL);
-        if (origin.protocol !== "https:" || !env.QUEUE_SECRET) throw Error("missing configuration");
+        // Plain HTTP only for a bare name such as garmrr, as between containers.
+        if ((origin.protocol !== "https:" && !/^[a-z][a-z0-9_-]*$/.test(origin.hostname)) || !env.QUEUE_SECRET) throw Error("missing configuration");
         const enc = new TextEncoder();
         const key = await crypto.subtle.importKey("raw", enc.encode(env.QUEUE_SECRET),
           {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);

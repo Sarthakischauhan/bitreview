@@ -1,6 +1,6 @@
 # Setup
 
-For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/render.md). The tunnel and Fly Machine steps below are separate alternatives.
+For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/render.md). The Docker and Fly Machine steps below are separate alternatives.
 
 ## Start locally
 
@@ -25,7 +25,30 @@ cloudflared tunnel --url http://127.0.0.1:8787
 
 Point the app webhook at the tunnel URL followed by `/webhook`. Install the app on the target repositories and open a non-draft PR. Check `.venv/bin/garmrr logs --follow`. To post, set `PUBLISH=true`, restart the launcher and comment `/garmrr review`. Dry runs still use model credits. Stop with Ctrl+C.
 
-The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. The Compose and Fly alternatives below expose the signed backend directly on port 8080.
+The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. It has no queue. To run the same pieces as production, use Docker (step 3b).
+
+## Test each part locally
+
+Install the command once. It includes the Symphony harness. Run it from the folder that holds `.env` and `app.pem`.
+
+```sh
+uv tool install '.[sprites,tracing]'
+garmrr review https://github.com/owner/name/pull/7
+```
+
+That reviews the pull request in one process, with no server, queue or webhook, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository. Do not use `--publish` while a running garmrr is reviewing the same pull request, or both may post.
+
+| Part | Command |
+| --- | --- |
+| Settings | `garmrr doctor` |
+| Review and harness | `garmrr review <PR link>` |
+| Fly Sprites | `garmrr sandbox-check` |
+| Langfuse | `garmrr trace-check` |
+| Worker and queue logic | `node --test edge/queue.test.mjs` |
+| Webhook, without keys | `./local.sh` |
+| Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
+
+`send` signs the event GitHub would send, so it needs no tunnel and no change to the app. The containers post only with `PUBLISH=true`. A commit that was already reviewed is skipped. `./local.sh` and the containers both use port 8787, so stop one before starting the other.
 
 ## 1. Register the GitHub App
 
@@ -90,19 +113,39 @@ Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_REVIEW=
 
 Follow the [three-hour rollout](docs/tonight.md) to stage secrets, deploy one persistent machine and test before publishing.
 
-## 3b. Run on your machine
+## 3b. Run on your machine with Docker
+
+This runs the hosted setup on one machine. Only the sandboxes run elsewhere, on Fly.
+
+| Container | Stands in for | What it does |
+| --- | --- | --- |
+| `edge` | Cloudflare | The same Worker, Queue and Durable Object, in Cloudflare's local runtime |
+| `garmrr` | Render | Runs reviews and creates a Fly Sprite for each PR |
+| `tunnel` | A public address | Gives GitHub a temporary HTTPS URL that reaches `edge` |
+
+1. Save the app key as `app.pem` in this folder and copy `.env.example` to `.env`.
+2. Fill in `APP_ID`, `BOT_LOGIN`, `INSTALLATION_ID`, `WEBHOOK_SECRET`, `QUEUE_SECRET`, `SPRITES_TOKEN` and your model key. Create the Fly token as described in [step 1 of the hosted guide](docs/render.md#1-prepare-credentials).
+3. Build the images and test the sandbox on Fly:
 
 ```sh
-cp .env.example .env        # fill it in
-docker compose up -d --build
-cloudflared tunnel --url http://localhost:8080
+docker compose build
+docker compose run --rm --no-deps garmrr garmrr sandbox-check
 ```
 
-The tunnel prints an `https://….trycloudflare.com` address; your webhook URL is that address plus `/webhook`. Quick tunnels change on restart, so update the app each time or use a named tunnel. Logs: `docker compose logs -f`.
+4. Start everything and find the public address:
+
+```sh
+docker compose up -d
+docker compose logs tunnel | grep trycloudflare.com
+```
+
+Your webhook URL is that address plus `/webhook`. It changes whenever the tunnel restarts, so update the app each time. Follow a review with `docker compose logs -f garmrr`, and stop with `docker compose down`.
+
+The queue lives in memory, so events still waiting are lost when `edge` restarts. Comment `/garmrr` to run them again. Leases and finished events are kept in a volume. Do not run this and the Render setup for the same GitHub App at once, because the app has only one webhook URL.
 
 ## 4. Connect the webhook
 
-In the app settings set **Webhook URL** to the address from step 3 and save. Under **Advanced**, the ping delivery should show `202`.
+In the app settings set **Webhook URL** to the address from step 3 and save. Under **Advanced**, the ping delivery should show `204` with Docker and `202` with Fly.io.
 
 ## 5. First review
 

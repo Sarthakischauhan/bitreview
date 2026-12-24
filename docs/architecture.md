@@ -27,6 +27,9 @@ Run `uv sync --locked --all-extras` and activate the environment. See [Setup](..
 | `garmrr init` | Create a private .env without overwriting an existing file |
 | `garmrr doctor` | Check local configuration, key signing and database access offline |
 | `garmrr dev [--real]` | Launch the demo or real webhook flow from a checkout |
+| `garmrr review <PR link>` | Review a pull request now, in this process. Dry run unless `--publish` |
+| `garmrr send <PR link>` | Send a signed event to a local edge, as GitHub would |
+| `garmrr trace-check` | Send a test trace to Langfuse |
 | `garmrr review --local --base main` | Send tracked changes relative to main for a patch review without GitHub writes |
 | `garmrr review --repo owner/name --pr 42` | Queue a review with one numeric INSTALLATION_ID for a running `garmrr serve` |
 | `garmrr sandbox-check` | Try clone, network block and checkpoint restore on real Fly Sprites |
@@ -44,7 +47,7 @@ Run `uv sync --locked --all-extras` and activate the environment. See [Setup](..
 - Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/data/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files through Garmrr’s store. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
 - `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only and has no `prove` tool. `docker` runs proofs in a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `adapters/sandbox/` only wraps Docker and Fly calls.
 - Each of the four runs behind a proof has 20 seconds by default. Missing dependencies can make a proof inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
-- For optional Langfuse Cloud tracing set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` for the project region. Review and stage spans include IDs, model, timings, token counts and tool counts. Prompts, responses, tool arguments and exception messages stay out of those spans. Check project quotas before enabling tracing on every PR.
+- For optional Langfuse Cloud tracing set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` for the project region. Each pull request is one trace, with an observation for every batch, session, model turn and tool call. They include IDs, model, timings, token counts and status, and are sent as they finish, so a stuck review shows its progress. Input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`, which sends prompts, code, tool calls and findings with recognizable credentials masked. Exception messages are never sent. The server log also gets one line per turn and tool call, without content. Check project quotas before enabling tracing on every PR.
 
 ## Verification
 

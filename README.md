@@ -100,7 +100,7 @@ The agent runs in one loop and decides what to read, when to test and when to st
 
 ## Run it
 
-Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run `docker compose up` behind a tunnel. Start with `PUBLISH=false` and switch to `true` once the logs look right.
+Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run everything locally with `docker compose up`. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
 **Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. PRs from outside contributors cost nothing until a collaborator asks for a review. Set a spending limit at the provider. One process holds the GitHub key and the model key. The agent only gets read, test and report tools, and code from a pull request runs only inside the sandbox.
 

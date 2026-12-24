@@ -48,6 +48,18 @@ test("pending hands off to a delayed poll before ack, failed sends retain delive
   assert.equal(events.at(-1), "retry");
 });
 
+test("plain HTTP reaches a container but never a public host", async t => {
+  const called = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    called.push(url.host);
+    return new Response(null, {headers:{"X-Garmrr-Done":"job"}});
+  });
+  for (const BACKEND_URL of ["http://garmrr:8080", "http://example.invalid", "http://10.0.0.1", "http://167772161"])
+    await worker.queue({messages:[{body:{delivery:"job"}, ack:()=>{}, retry:()=>{}}]},
+      {BACKEND_URL, QUEUE_SECRET:"queue"});
+  assert.deepEqual(called, ["garmrr:8080"]);
+});
+
 test("one PR owner, expiry, fencing, idempotent completion and bounded failures", async t => {
   const {ReviewOwner} = await import("./hosted.mjs");
   const rows = new Map();
