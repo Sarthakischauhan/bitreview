@@ -1,12 +1,15 @@
 """Opt-in OTLP export to Langfuse.
 
-Prompts, code, tool arguments and outputs are exported only with LANGFUSE_CAPTURE_CONTENT=true, and
-credentials are masked first. Exception text is never exported.
+Prompts, code, tool arguments, outputs, exception text and the names of people and repositories are exported
+only with LANGFUSE_CAPTURE_CONTENT=true, and credentials are masked first.
 """
 
+import hashlib
 import json
 import logging
 import os
+import traceback
+import uuid
 from base64 import b64encode
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -16,8 +19,8 @@ from urllib.parse import urlsplit
 from garmrr.models.text import redact
 
 CONTENT_CHARS = 200_000
-# Langfuse groups observations by session only when every one of them carries the ID.
-session_id = ContextVar("session_id", default=None)
+# Trace name, session, user and tags. Langfuse needs them on every span, and a trace that lost its root still has them.
+identity = ContextVar("identity", default=None)
 
 
 def connection():
@@ -33,18 +36,17 @@ def connection():
 
     project_id = os.getenv("LANGFUSE_PROJECT_ID")
     if project_id:
-        headers = {"Authorization": "Bearer " + private, "langfuse-project-id": project_id,
-                   "x-langfuse-ingestion-version": "4"}
+        headers = {"Authorization": "Bearer " + private, "langfuse-project-id": project_id}
     else:
         header = b64encode(f"{public}:{private}".encode()).decode()
         headers = {"Authorization": "Basic " + header}
     return OTLPSpanExporter(
-        endpoint=url + "/api/public/otel/v1/traces", headers=headers, timeout=5
+        endpoint=url + "/api/public/otel/v1/traces", headers={**headers, "x-langfuse-ingestion-version": "4"}, timeout=5
     )
 
 
 @lru_cache
-def tracer():
+def provider():
     exporter = connection()
     if exporter is None:
         return None
@@ -52,9 +54,21 @@ def tracer():
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    provider = TracerProvider(resource=Resource({"service.name": "garmrr"}))
-    provider.add_span_processor(BatchSpanProcessor(exporter, max_export_batch_size=32))
-    return provider.get_tracer("garmrr")
+    created = TracerProvider(resource=Resource({"service.name": "garmrr"}))
+    created.add_span_processor(BatchSpanProcessor(exporter, max_export_batch_size=32))
+    return created
+
+
+def tracer():
+    current = provider()
+    return current and current.get_tracer("garmrr")
+
+
+def shutdown():
+    """Send what is still queued. OpenTelemetry's own exit hook does not run when a signal ends the process."""
+    if provider.cache_info().currsize and (current := provider()):
+        current.shutdown()
+    provider.cache_clear()
 
 
 def check():
@@ -65,7 +79,7 @@ def check():
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SpanExportResult
 
-    span = TracerProvider().get_tracer("garmrr").start_span("garmrr.check")
+    span = TracerProvider().get_tracer("garmrr").start_span("garmrr.check", attributes=labels("garmrr.check", "span", {}))
     span.end()
     return exporter.export([span]) is SpanExportResult.SUCCESS
 
@@ -93,10 +107,36 @@ def encode(value):
     return text
 
 
+def private(value):
+    """A name as it is, or a stable stand-in that still groups traces when content is off."""
+    return value if captures() else "anon-" + hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+def identify(name, session=None, user=None, tags=()):
+    """The fields every span of a trace carries. A run that belongs to no pull request is a debug run."""
+    if session is None:
+        session, user, tags = "debug-" + uuid.uuid4().hex[:12], "local", ["debug"]
+    else:
+        session, user = private(session), private(user or "unknown")
+    return {"langfuse.trace.name": name, "langfuse.session.id": session, "langfuse.user.id": user,
+            "langfuse.trace.tags": list(tags)}
+
+
+def pull_request(path, pr, publish):
+    """Who and what a pull request's traces belong to. The user is its author."""
+    repo, number = path.removeprefix("/repos/").split("/pulls/")
+    tags = ["published" if publish else "dry_run", *(["repo:" + repo] if captures() else [])]
+    return dict(session=f"{repo}#{number}", user=(pr.get("user") or {}).get("login"), tags=tags)
+
+
 def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None):
     """Add Langfuse fields. message must be a fixed label or a type name, never free text."""
     if observation is None:
         return
+    if level == "ERROR":
+        from opentelemetry.trace import StatusCode
+
+        observation.set_status(StatusCode.ERROR, message)
     fields = {"level": level, "status_message": message, "model.name": model,
               "model.parameters": json.dumps(parameters) if parameters else None,
               "usage_details": json.dumps(usage) if usage else None}
@@ -107,11 +147,15 @@ def annotate(observation, *, input=None, output=None, level=None, message=None, 
             observation.set_attribute("langfuse.observation." + name, value)
 
 
-def labels(kind, attributes):
-    result = {"langfuse.observation.type": kind, **attributes}
-    if session := session_id.get():
-        result["langfuse.session.id"] = session
-    return result
+def failed(observation, exc):
+    """Mark an observation that ended with an exception or was cancelled."""
+    annotate(observation, level="ERROR", message=type(exc).__name__)
+    text = {"exception.message": str(exc), "exception.stacktrace": "".join(traceback.format_exception(exc))}
+    observation.record_exception(exc, {k: redact(v) if captures() else "" for k, v in text.items()})
+
+
+def labels(name, kind, attributes):
+    return {"langfuse.observation.type": kind, **(identity.get() or identify(name)), **attributes}
 
 
 def start(name, kind, **attributes):
@@ -120,12 +164,12 @@ def start(name, kind, **attributes):
         client = tracer()
     except Exception:
         return None  # span() has already warned.
-    return client and client.start_span(name, attributes=labels(kind, attributes))
+    return client and client.start_span(name, attributes=labels(name, kind, attributes))
 
 
 @contextmanager
-def span(name, kind="span", session=None, **attributes):
-    """session groups traces. It names the pull request, so it counts as content."""
+def span(name, kind="span", session=None, user=None, tags=(), **attributes):
+    """Pass session, user and tags to the first span of a trace. The spans inside it inherit them."""
     try:
         client = tracer()
     except Exception:
@@ -134,16 +178,15 @@ def span(name, kind="span", session=None, **attributes):
     if client is None:
         yield None
         return
-    token = session_id.set(session if session and captures() else session_id.get())
+    token = identity.set(identify(name, session, user, tags) if session or not identity.get() else identity.get())
     try:
         with client.start_as_current_span(
-            name, attributes=labels(kind, attributes), record_exception=False, set_status_on_exception=False
+            name, attributes=labels(name, kind, attributes), record_exception=False, set_status_on_exception=False
         ) as current:
             try:
                 yield current
             except BaseException as exc:
-                current.set_attribute("error", True)
-                annotate(current, level="ERROR", message=type(exc).__name__)
+                failed(current, exc)
                 raise
     finally:
-        session_id.reset(token)
+        identity.reset(token)

@@ -135,6 +135,11 @@ class SessionTrace(Addon):
         if tool is not None:
             tool.end()
 
+    def close(self):
+        """End whatever Symphony left open, so every observation reaches Langfuse."""
+        if self.turn or self.tools:
+            self.abort("interrupted")
+
     def abort(self, reason):
         self.say(f"stopped: {reason}")
         self.end_turn(level="ERROR", message=reason)

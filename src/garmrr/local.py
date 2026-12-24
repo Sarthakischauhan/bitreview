@@ -13,6 +13,7 @@ import httpx
 
 from garmrr import agent
 from garmrr.adapters.github.auth import app_token, client, installation_client
+from garmrr.adapters.tracing import span
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
@@ -99,8 +100,9 @@ async def review_diff(base):
         i = patch.find("\n@@ ")
         files.append({"filename": path, "patch": patch[i + 1 :] if i >= 0 else ""})
     batches, skipped, _ = select(files, {})
-    results = [
-        await agent.review(Settings.load().model, {"title": "Local diff against " + ref}, batch)
-        for batch in batches
-    ]
+    with span("garmrr.local_review", "chain"):
+        results = [
+            await agent.review(Settings.load().model, {"title": "Local diff against " + ref}, batch)
+            for batch in batches
+        ]
     return {"reports": results, "skipped": skipped}

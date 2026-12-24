@@ -15,10 +15,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
 from garmrr.adapters import symphony
+from garmrr.adapters import tracing
 from garmrr.adapters.tracing import span
 
 SECRET = "ghp_" + "a1" * 15
 FIELD = "langfuse.observation."
+IDENTITY = ("langfuse.trace.name", "langfuse.session.id", "langfuse.user.id", "langfuse.trace.tags")
 
 
 class Provider:
@@ -44,14 +46,18 @@ class Provider:
 
 
 class Tracing(unittest.IsolatedAsyncioTestCase):
+    broken = False
+
     async def trace(self, capture, hang=False, reports=1, **limits):
-        exporter = InMemorySpanExporter()
+        exporter = self.exporter = InMemorySpanExporter()
         provider = TracerProvider(sampler=ALWAYS_ON)
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         registry = ModelRegistry()
         registry.register("fake", Provider(hang, reports))
 
         async def report(code):
+            if self.broken:
+                raise RuntimeError("disk full")
             return "refused: " + code
 
         self.log = io.StringIO()
@@ -60,7 +66,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 patch("core_ai.build_default_registry", return_value=registry), \
                 contextlib.redirect_stderr(self.log), \
                 contextlib.suppress(HarnessLimitExceeded), \
-                span("garmrr.pull_request", "chain", session="me/shop#7"):
+                span("garmrr.pull_request", "chain", **tracing.pull_request("/repos/me/shop/pulls/7", {"user": {"login": "ann"}}, False)):
             data = {"patch": "private code"}
             await symphony.complete("fake:m", "Be careful.", data, [Tool(report)], limits)
         provider.shutdown()
@@ -83,16 +89,19 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private code", last[FIELD + "input"])
         self.assertIn("All done.", last[FIELD + "output"])
         self.assertIn("All done.", session[FIELD + "output"])
-        self.assertEqual({s.attributes["langfuse.session.id"] for s in spans}, {"me/shop#7"})
+        for item in spans:
+            self.assertEqual({k: item.attributes.get(k) for k in IDENTITY}, dict(zip(IDENTITY, (
+                "garmrr.pull_request", "me/shop#7", "ann", ("dry_run", "repo:me/shop")))))
         self.assertEqual({s.parent.span_id for s in spans[:3]}, {spans[3].context.span_id})
         self.assertNotIn(SECRET, "".join(s.to_json() for s in spans))
 
     async def test_content_stays_out_unless_enabled(self):
         spans = await self.trace("")
         text = "".join(s.to_json() for s in spans) + self.log.getvalue()
-        for private in ("private code", "Be careful.", "All done.", "me/shop#7", SECRET):
+        for private in ("private code", "Be careful.", "All done.", "me/shop", "ann\"", SECRET):
             self.assertNotIn(private, text)
         self.assertIn("tool report refused", self.log.getvalue())
+        self.assertEqual({s.attributes["langfuse.session.id"] for s in spans}, {tracing.private("me/shop#7")})
         self.assertIn(FIELD + "usage_details", spans[0].attributes)
 
     async def test_repeated_refusals_end_the_session(self):
@@ -106,3 +115,53 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                          ["garmrr.turn", "report", "garmrr.turn", "garmrr.session", "garmrr.pull_request"])
         self.assertEqual(spans[2].attributes[FIELD + "status_message"], "max_runtime_seconds")
         self.assertIn("stopped: max_runtime_seconds", self.log.getvalue())
+
+    async def test_a_tool_that_raises_is_an_error_in_a_complete_trace(self):
+        self.broken = True
+        spans = await self.trace("true")
+        self.assertEqual([s.name for s in spans],
+                         ["garmrr.turn", "report", "garmrr.turn", "garmrr.session", "garmrr.pull_request"])
+        tool = spans[1]
+        self.assertEqual((tool.attributes[FIELD + "level"], tool.status.status_code.name), ("ERROR", "ERROR"))
+        self.assertIn("disk full", tool.attributes[FIELD + "output"])
+        self.assertTrue(spans[-1].status.is_unset)
+
+    async def test_cancelling_a_review_ends_every_observation(self):
+        task = asyncio.create_task(self.trace("true", hang=True))
+        await asyncio.sleep(0.3)
+        with patch.object(TracerProvider, "shutdown"):
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        spans = self.exporter.get_finished_spans()
+        self.assertEqual([s.name for s in spans],
+                         ["garmrr.turn", "report", "garmrr.turn", "garmrr.session", "garmrr.pull_request"])
+        self.assertEqual([s.attributes.get(FIELD + "level") for s in spans[2:]], ["ERROR"] * 3)
+
+    def test_a_failure_keeps_its_masked_reason(self):
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider(sampler=ALWAYS_ON)
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        with patch.dict(os.environ, LANGFUSE_CAPTURE_CONTENT="true"), \
+                patch("garmrr.adapters.tracing.tracer", return_value=provider.get_tracer("test")), \
+                self.assertRaises(ValueError), span("garmrr.local_review"), span("garmrr.review"):
+            raise ValueError("bad token " + SECRET)
+        inner, outer = exporter.get_finished_spans()
+        self.assertEqual(inner.events[0].attributes["exception.message"], "bad token REDACTED")
+        self.assertNotIn(SECRET, inner.to_json() + outer.to_json())
+        self.assertEqual(outer.status.status_code.name, "ERROR")
+        # Runs without a pull request still belong to one named, tagged session.
+        self.assertEqual({s.attributes["langfuse.trace.name"] for s in (inner, outer)}, {"garmrr.local_review"})
+        self.assertEqual(len({s.attributes["langfuse.session.id"] for s in (inner, outer)}), 1)
+        self.assertEqual(inner.attributes["langfuse.trace.tags"], ("debug",))
+
+    def test_shutdown_sends_what_is_queued(self):
+        keys = {"LANGFUSE_PUBLIC_KEY": "p", "LANGFUSE_SECRET_KEY": "s", "LANGFUSE_BASE_URL": "https://example.com"}
+        exporter = InMemorySpanExporter()
+        tracing.provider.cache_clear()
+        with patch.dict(os.environ, keys), patch.object(tracing, "connection", return_value=exporter):
+            with span("garmrr.pull_request", session="me/shop#7"):
+                pass
+            self.assertEqual(exporter.get_finished_spans(), ())
+            tracing.shutdown()
+        self.assertEqual(len(exporter.get_finished_spans()), 1)
+        tracing.shutdown()  # Nothing left to do.

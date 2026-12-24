@@ -6,6 +6,7 @@ import re
 import httpx
 
 from garmrr import agent
+from garmrr.adapters import tracing
 from garmrr.adapters.coordinator import guard
 from garmrr.adapters.github.content import read
 from garmrr.models.text import redact
@@ -69,35 +70,38 @@ async def answer(api, store, path, pr, publish, comments):
             continue
         done += 1
         try:
-            messages = [root, *thread[1:][-7:]]
-            result = await ask(
-                dict(
-                    question=(last.get("body") or "")[:2000],
-                    thread=[
-                        dict(
-                            role="reviewer" if m is root else "user",
-                            body=plain(m.get("body"))[:2000],
-                        )
-                        for m in messages
-                    ],
-                    path=root.get("path"),
-                    diff_hunk=(root.get("diff_hunk") or "")[:4000],
-                    current_code=current_code(api, path.rsplit("/pulls/", 1)[0], pr["head"]["sha"], root),
-                    title=pr["title"],
+            with tracing.span("garmrr.reply", "chain", **tracing.pull_request(path, pr, publish)) as observation:
+                tracing.annotate(observation, input=last.get("body"))
+                messages = [root, *thread[1:][-7:]]
+                result = await ask(
+                    dict(
+                        question=(last.get("body") or "")[:2000],
+                        thread=[
+                            dict(
+                                role="reviewer" if m is root else "user",
+                                body=plain(m.get("body"))[:2000],
+                            )
+                            for m in messages
+                        ],
+                        path=root.get("path"),
+                        diff_hunk=(root.get("diff_hunk") or "")[:4000],
+                        current_code=current_code(api, path.rsplit("/pulls/", 1)[0], pr["head"]["sha"], root),
+                        title=pr["title"],
+                    )
                 )
-            )
-            text = result.get("answer")
-            if not isinstance(text, str) or not text.strip():
-                text = FALLBACK
-            text = redact(text)
-            if re.search(r"@|://|www\.|[<>]", text, re.I):
-                text = FALLBACK
-            if publish:
-                await guard()
-                api.post(
-                    f"{path}/comments/{root['id']}/replies", json={"body": text.strip()}
-                ).raise_for_status()
-            store.mark_answered(last["id"])
-            print(path, "answered", last["id"], "live" if publish else "dry run", flush=True)
+                text = result.get("answer")
+                if not isinstance(text, str) or not text.strip():
+                    text = FALLBACK
+                text = redact(text)
+                if re.search(r"@|://|www\.|[<>]", text, re.I):
+                    text = FALLBACK
+                tracing.annotate(observation, output=text)
+                if publish:
+                    await guard()
+                    api.post(
+                        f"{path}/comments/{root['id']}/replies", json={"body": text.strip()}
+                    ).raise_for_status()
+                store.mark_answered(last["id"])
+                print(path, "answered", last["id"], "live" if publish else "dry run", flush=True)
         except Exception as error:
             print(path, "thread", root["id"], type(error).__name__, flush=True)

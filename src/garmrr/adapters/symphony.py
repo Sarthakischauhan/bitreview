@@ -23,6 +23,7 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
 
     directory = Settings.load().session_dir
     started = time.monotonic()
+    trace = SessionTrace(model, reasoning_effort)
     async with aclosing(build_default_registry()) as registry:
         agent = CoreHarness(
             registry=registry,
@@ -32,7 +33,7 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
             config=HarnessConfig(**limits),
             tools=list(tools),
             session_id=uuid.uuid4().hex,
-            addons=[SessionTrace(model, reasoning_effort), RefusalLimit(),
+            addons=[trace, RefusalLimit(),
                     *([PersistenceAddon(CheckpointJournal(directory))] if directory else [])],
         )
         # Give Symphony time to return its own budget result before enforcing cancellation.
@@ -47,6 +48,8 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
             if runtime is None or elapsed < runtime:
                 raise
             raise HarnessLimitExceeded("max_runtime_seconds", elapsed, runtime) from None
+        finally:
+            trace.close()
     return {
         "output_text": result.output_text,
         "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in result.tool_calls],
