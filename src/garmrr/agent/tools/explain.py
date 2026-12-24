@@ -1,5 +1,7 @@
 """What changes in behavior and where to look first. The agent gives the facts, garmrr lays them out."""
 
+from core_harness import Tool
+
 from garmrr.models.explanation import CHANGES, PLACES, TEXT, explanation
 
 
@@ -19,8 +21,6 @@ class Explainer:
         return path in self.paths or f"`{path}`" in self.so_far
 
     def tool(self):
-        from core_harness import Tool
-
         def text(words):
             return {"type": "string", "maxLength": TEXT, "description": words}
 

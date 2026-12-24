@@ -1,8 +1,8 @@
 import unittest
 
-from garmrr.models.comment import heading
 from garmrr.models import presentation
 from garmrr.models.commands import TRICKS, commands
+from garmrr.models.comment import heading, rank
 
 BODY = "**Fails when `a|b` is empty**\n\nIt breaks.\n\nCheck it."
 BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, tested=True, body=BODY)
@@ -62,6 +62,11 @@ class PresentationTests(unittest.TestCase):
         for trick, command in TRICKS.items():
             self.assertEqual(said(trick), said(command))
             self.assertIn(f"| `/garmrr {command}` | `/garmrr {trick}` |", presentation.HELP)
+
+    def test_structured_severity_wins(self):
+        medium = dict(severity="medium", body="**High** retry count", proven=True)
+        high = dict(severity="high", body="Lost payment")
+        self.assertEqual(rank([medium, high]), [high, medium])
 
 
 if __name__ == "__main__":

@@ -24,12 +24,11 @@ from garmrr import agent
 from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
-from garmrr.services.batch_review import batch_rules, select
+from garmrr.services.batches import batch_rules, select
 from garmrr.settings import Settings, policy
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-# Mirrors the worker's batching in services.batching and adapters.github.content.
 
 
 def safe_path(path):
@@ -110,15 +109,21 @@ class Contents:
         return {"type": "file", "encoding": "base64", "size": len(data), "content": b64encode(data).decode()}
 
 
+def write_tree(folder, files):
+    """Write {relative path: text} below folder and return it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for path, text in files.items():
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    return folder
+
+
 def snapshot(case, root):
     """Write base and head trees and history under root/<id> and return the refs."""
     folder = root / case["id"]
     for name, tree in zip(("base", "head"), trees(case)):
-        for path, text in tree.items():
-            target = folder / name / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text)
-        (folder / name).mkdir(parents=True, exist_ok=True)
+        write_tree(folder / name, tree)
     (folder / "history.json").write_text(json.dumps(case.get("history", [])))
     return {"base": f"{case['id']}/base", "head": f"{case['id']}/head", "history": f"{case['id']}/history.json"}
 

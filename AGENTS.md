@@ -13,8 +13,10 @@ Hosts restart and lose their disk. GitHub is the durable record, and every step 
 
 Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. Everyone may use `models`.
 
-- `services/`: use cases. A file belongs here only if it coordinates adapters, repositories or the agent.
+- `services/`: use cases. They decide. No HTTP calls and no environment variables here.
 - `adapters/`: one module per outside system. No decisions, no eval code.
+  All reads and writes on a pull request go through `adapters/github/pull_request.py`.
+- `settings.py`: every setting from the environment and `runs.yaml`. Only adapters read their own credentials.
 - `repositories/`: all SQL.
 - `models/`: data, rules, parsing and wording. No I/O.
 - `agent/`: the prompt, its skills and its tools. It never sees GitHub or its credentials.
@@ -43,8 +45,8 @@ Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. 
 ```sh
 uv sync --locked --all-extras
 .venv/bin/python -m unittest -q
-node --test edge/queue.test.mjs
-uvx ruff check --select F,E9 src tests evals deploy
+node --test edge/worker.test.mjs
+uvx ruff check
 ```
 
 Tests need no keys. Never commit `.env` or `app.pem`. Commits carry only the person who asked for them as author.

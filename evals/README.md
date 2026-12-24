@@ -7,7 +7,7 @@ Run these from the repository root with `src` importable (`pip install -e .` or 
 ```sh
 # Record model responses once (needs the model key)
 python -m evals.replay --mode diff --cassettes evals/cassettes/diff --cassette-mode record --out evals/results/diff.json
-# Replay them offline, as CI does
+# Replay them offline
 python -m evals.replay --mode diff --cassettes evals/cassettes/diff --out evals/results/diff.json
 # Same cases with read-only repository tools
 python -m evals.replay --mode tools --cassettes evals/cassettes/tools --cassette-mode record --out evals/results/tools.json

@@ -117,7 +117,7 @@ That reviews the pull request in one process, with no server or queue, and print
 | A local diff, patches only | `garmrr review --local --base origin/main` |
 | Fly Sprites | `garmrr sandbox-check` |
 | Langfuse | `garmrr trace-check` |
-| Worker and queue logic | `node --test edge/queue.test.mjs` |
+| Worker and queue logic | `node --test edge/worker.test.mjs` |
 | Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
 
 `send` signs the event GitHub would send, so it needs no tunnel and no change to the app. A commit that was already reviewed is skipped.

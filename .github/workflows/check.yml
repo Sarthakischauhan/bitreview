@@ -38,8 +38,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ripgrep
       - run: uv sync --locked --all-extras
       - run: .venv/bin/python -m unittest -q
-      - run: node --test edge/queue.test.mjs
-      - run: uvx ruff@0.14.9 check --select F,E9 src tests evals deploy
+      - run: node --test edge/worker.test.mjs
+      - run: uvx ruff@0.14.9 check
       - run: uv build
       - name: Smoke test the image
         run: |

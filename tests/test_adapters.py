@@ -1,27 +1,30 @@
 import io
+import json
 import os
 import tarfile
 import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from core_harness import Checkpoint
-from garmrr.adapters.symphony_journal import CheckpointJournal
+
+from evals.replay import write_tree
 from garmrr.adapters.sandbox.docker import lazy_shell
+from garmrr.adapters.symphony_journal import CheckpointJournal
 from garmrr.adapters.tracing import span
-from garmrr.agent.tools.files import RepoTools, snapshot_from_files
+from garmrr.agent.tools.files import RepoTools
 
 
 class Adapters(unittest.IsolatedAsyncioTestCase):
-    async def test_journal_survives_reopening(self):
+    async def test_journal_writes_checkpoints(self):
         with TemporaryDirectory() as directory:
             await CheckpointJournal(directory).save_checkpoint(
                 checkpoint=Checkpoint(session_id="run", turn=1, status="completed"))
-            reopened = CheckpointJournal(directory)
-            self.assertEqual((await reopened.load_checkpoint(session_id="run")).status, "completed")
-            self.assertIsNone(await reopened.load_checkpoint(session_id="other"))
+            written = (Path(directory) / "run.checkpoints.jsonl").read_text()
+            self.assertEqual(json.loads(written)["status"], "completed")
             with self.assertRaises(ValueError):
-                reopened.path("../escape")
+                CheckpointJournal(directory).path("../escape")
 
     def test_langfuse_v4_exporter_headers(self):
         from garmrr.adapters.tracing import provider, tracer
@@ -41,7 +44,6 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
         from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
         from opentelemetry.sdk.trace.sampling import ALWAYS_ON
         provider = TracerProvider(sampler=ALWAYS_ON)
         exporter = InMemorySpanExporter()
@@ -59,8 +61,8 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
     @patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock)
     async def test_container_starts_on_first_command_without_excluded_files(self, docker):
         with TemporaryDirectory() as directory:
-            head = snapshot_from_files(directory, "head", {"a": "ok", "secret": "excluded"})
-            base = snapshot_from_files(directory, "base", {"a": "old"})
+            head = write_tree(Path(directory) / "head", {"a": "ok", "secret": "excluded"})
+            base = write_tree(Path(directory) / "base", {"a": "old"})
             async with lazy_shell(RepoTools(head, base, exclude=["secret"])) as shell:
                 docker.assert_not_called()
                 await shell("cat a")

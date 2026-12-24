@@ -5,11 +5,11 @@ import os
 import re
 from pathlib import Path
 
-from core_harness import Checkpoint, NullPersistence
+from core_harness import NullPersistence
 
 
 class CheckpointJournal(NullPersistence):
-    """The harness includes conversation and usage in each checkpoint."""
+    """Written for people to read. Every session is new, so nothing is ever loaded back."""
 
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -27,24 +27,3 @@ class CheckpointJournal(NullPersistence):
 
     async def save_checkpoint(self, *, checkpoint):
         await asyncio.to_thread(self.append, checkpoint)
-
-    def latest(self, session_id):
-        try:
-            with self.path(session_id).open(encoding="utf-8") as stream:
-                last = None
-                for line in stream:
-                    if line.endswith("\n"):
-                        last = line
-                return Checkpoint.model_validate_json(last) if last else None
-        except FileNotFoundError:
-            return None
-
-    async def load_checkpoint(self, *, session_id):
-        return await asyncio.to_thread(self.latest, session_id)
-
-    async def load_conversation(self, *, session_id):
-        checkpoint = await self.load_checkpoint(session_id=session_id)
-        return checkpoint.messages if checkpoint else []
-
-    async def load_resume(self, *, session_id):
-        return await self.load_conversation(session_id=session_id), []

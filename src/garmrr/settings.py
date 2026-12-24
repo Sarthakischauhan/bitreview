@@ -6,13 +6,12 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
+from core_ai import find_provider
 from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
 
 
 def provider_key_name(provider, values):
     """Use Symphony's credential names."""
-    from core_ai import find_provider
-
     spec = find_provider(provider)
     if spec is None:
         return provider.upper() + "_API_KEY"
@@ -24,6 +23,9 @@ class Settings(BaseModel):
     model: str = "openai:gpt-5.4-mini"
     backend: str = Field(default="snapshot", pattern="^(snapshot|docker|sprites)$")
     session_dir: Path | None = None
+    publish: bool = False
+    repo_tools: bool = False
+    workers: int = 1
 
     @classmethod
     def load(cls):
@@ -31,6 +33,9 @@ class Settings(BaseModel):
             model=os.getenv("REVIEW_MODEL") or policy().defaults.model_id,
             backend=os.getenv("EXECUTION_BACKEND", "snapshot"),
             session_dir=os.getenv("SESSION_DIR") or None,
+            publish=os.getenv("PUBLISH") == "true",
+            repo_tools=os.getenv("REPO_TOOLS") == "true",
+            workers=os.getenv("REVIEW_WORKERS", "1"),
         )
 
     def stage_model(self, stage, default):
@@ -65,14 +70,14 @@ class Stage(Budget):
         return f"{self.provider}:{self.model}"
 
 
-class Worker(StrictConfig):
+class PullRequestLimits(StrictConfig):
     patch_chars: PositiveInt | None = 42000
     batches: PositiveInt | None = None
     context_files: PositiveInt | None = 5
     review_seconds: PositiveFloat | None = 1800
 
 
-class Sandbox(StrictConfig):
+class SandboxLimits(StrictConfig):
     commands: PositiveInt | None = None
     lifetime_seconds: PositiveInt = 120
     workspace_seconds: PositiveInt = 3600
@@ -82,8 +87,8 @@ class Sandbox(StrictConfig):
 class RunPolicy(StrictConfig):
     defaults: Stage = Stage()
     stages: dict[Literal["review", "answer"], Stage] = {}
-    worker: Worker = Worker()
-    sandbox: Sandbox = Sandbox()
+    worker: PullRequestLimits = PullRequestLimits()
+    sandbox: SandboxLimits = SandboxLimits()
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     request_chars: PositiveInt | None = None

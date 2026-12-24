@@ -1,6 +1,6 @@
 {
   "name": "garmrr-ingress",
-  "main": "hosted.mjs",
+  "main": "worker.mjs",
   "durable_objects": {"bindings":[{"name":"OWNERS","class_name":"ReviewOwner"}]},
   "migrations": [{"tag":"v1","new_sqlite_classes":["ReviewOwner"]}],
   "compatibility_date": "2025-12-01",

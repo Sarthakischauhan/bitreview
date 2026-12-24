@@ -40,7 +40,7 @@ def doctor():
     print("Local configuration OK. Credentials have not been sent to providers.")
 
 
-async def sandbox_check(repository, tools_source):
+async def sandbox_check(repository):
     """Clone the last two commits of a public repository, attack the copy and confirm it recovers."""
     api = f"https://api.github.com/repos/{repository}/commits"
     head, base = (c["sha"] for c in httpx.get(api, params={"per_page": 2}, timeout=30).raise_for_status().json())
@@ -54,7 +54,7 @@ async def sandbox_check(repository, tools_source):
             raise SystemExit("Do not enable hosted reviews until this passes.")
 
     async with Sandbox(repository, base, head, paths=["README.md"]) as sandbox:
-        await sandbox.open(tools_source)
+        await sandbox.open()
         step("create Sprite, clone two commits, save checkpoint")
 
         async def read():

@@ -1,5 +1,7 @@
 """The only way a finding gets out. Refusals tell the agent what to fix."""
 
+from core_harness import Tool
+
 from garmrr.agent.tools.prove import Fix
 from garmrr.models.comment import comment, heading
 
@@ -75,8 +77,6 @@ class Reporter:
         return "accepted"
 
     def tool(self):
-        from core_harness import Tool
-
         text = lambda words: {"type": "string", "description": words}  # noqa: E731
         number = lambda words: {"type": "integer", "minimum": 1, "description": words}  # noqa: E731
         revision = {"type": "string", "enum": ["head", "base"]}

@@ -7,7 +7,6 @@ import os
 import secrets
 import signal
 import sys
-from importlib.resources import files
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -52,7 +51,7 @@ def sandbox_check(args):
     """try clone, network block and checkpoint restore on a real Fly Sprite"""
     if not os.getenv("SPRITES_TOKEN"):
         raise SystemExit("Set SPRITES_TOKEN in .env")
-    asyncio.run(checks.sandbox_check(args.repo, files("garmrr.agent.tools").joinpath("files.py").read_bytes()))
+    asyncio.run(checks.sandbox_check(args.repo))
 
 
 def send(args):

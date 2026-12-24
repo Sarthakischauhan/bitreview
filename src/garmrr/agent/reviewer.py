@@ -50,5 +50,6 @@ async def review(model, pr, files, sandbox=None, seconds=None):
                    usage=record.get("usage", {}))
     stopped = record.get("stopped")
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
-    return dict(summary=summarize(summary), explanation=outcome.get("explanation"), labels=outcome.get("labels") or [], stopped=stopped, comments=rank(outcome["comments"]),
-                rejected=outcome["rejected"], coverage=coverage, session=session)
+    return dict(summary=summarize(summary), explanation=outcome.get("explanation"), labels=outcome.get("labels") or [],
+                stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
+                coverage=coverage, session=session)

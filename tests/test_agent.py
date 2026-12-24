@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmrr.services import sandbox
+from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.prompts import REVIEW
-from garmrr.agent.tools.files import snapshot_from_files
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models import presentation
-from garmrr.models.diff import patch_lines, changes
+from garmrr.models.diff import changes, patch_lines
+from garmrr.services import sandbox
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
         "report.py": "from cart import total\n\ndef mean():\n    return total([])\n"}
@@ -32,7 +32,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for name, tree in (("head", HEAD), ("base", BASE)):
-            snapshot_from_files(self.root, "r/" + name, tree)
+            write_tree(self.root / ("r/" + name), tree)
         self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)))
 
     async def shell(self, command):

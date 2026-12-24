@@ -17,6 +17,8 @@ SO_FAR = "showing what was found so far"
 
 @dataclass
 class Results:
+    """What the batches found together. reports outlives a review that fails halfway, for its trace."""
+
     reports: list
     comments: list = field(default_factory=list)
     summary: str | None = None
@@ -26,6 +28,30 @@ class Results:
     reviewed: int = 0
     skipped: int = 0
     stale: bool = False
+
+    def so_far(self):
+        """What readers of the overview see now, for the next batch to extend."""
+        if self.reviewed or self.summary:
+            return dict(summary=self.summary, explanation=self.explanation, labels=self.labels)
+        return None
+
+    def add(self, batch, report):
+        session = report.get("session") or {}
+        usage = session.get("usage") or {}
+        print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
+              "output", usage.get("completion_tokens"), flush=True)
+        self.reviewed += len(batch)
+        self.reports.append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
+        # Each batch saw these and updated them for the whole pull request, so the newest replaces the rest.
+        if not report.get("stopped"):
+            self.summary = report["summary"]
+        self.explanation = report.get("explanation") or self.explanation
+        self.labels = report.get("labels") or self.labels
+        self.comments += [dict(c, model=session.get("model")) for c in report["comments"]]
+        if warning := (report.get("coverage") or {}).get("warning"):
+            self.warnings.add(warning)
+        if report.get("stopped"):
+            self.warnings.add(f"stopped at {report['stopped']}, {SO_FAR}")
 
 
 def batch_rules(config, batch):
@@ -39,18 +65,17 @@ def batch_rules(config, batch):
 
 
 def select(files, config):
-    config_policy = policy()
-    budget = config_policy.worker
+    """Group changed files by patch size. Returns the batches, how many files were skipped and how many excluded."""
+    limits = policy()
+    budget = limits.worker
     batches = []
-    size = 0
-    skipped = 0
-    excluded = 0
+    size = skipped = excluded = 0
     for file in files:
         if any(fnmatchcase(file["filename"], p) for p in config.get("exclude", [])):
             excluded += 1
             continue
         patch = file.get("patch")
-        if not patch or (config_policy.request_chars and len(patch) > config_policy.request_chars):
+        if not patch or (limits.request_chars and len(patch) > limits.request_chars):
             skipped += 1
             continue
         if not batches or (budget.patch_chars and size + len(patch) > budget.patch_chars):
@@ -64,7 +89,7 @@ def select(files, config):
     return batches, skipped, excluded
 
 
-async def review(pr, files, sandbox=None, seconds=None):
+async def review_batch(pr, files, sandbox=None, seconds=None):
     with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
         report = await agent.review(Settings.load().model, pr, files, sandbox, seconds)
@@ -72,13 +97,12 @@ async def review(pr, files, sandbox=None, seconds=None):
         return report
 
 
-async def review_batches(api, root, path, pr, batches, config, sandbox, started, reports, about=(None, None)):
-    """started is when this pull request began, so setup counts towards its time limit.
+async def review_batches(pull, pr, batches, config, results, sandbox, started):
+    """Review one batch after another and collect everything in results.
 
-    reports fills up as batches finish, so a review that fails halfway still leaves a trace.
-    about is the summary and explanation readers see now, when this review only covers newer commits.
+    started is when this pull request began, so setup counts towards its time limit.
     """
-    results, pending = Results(reports, summary=about[0], explanation=about[1]), deque(batches)
+    pending = deque(batches)
     limits = policy()
     while pending:
         seconds = limits.worker.review_seconds
@@ -91,11 +115,11 @@ async def review_batches(api, root, path, pr, batches, config, sandbox, started,
             results.skipped += sum(map(len, pending))
             break
         batch = pending.popleft()
-        if results.reviewed and api.get(path).raise_for_status().json()["head"]["sha"] != pr["head"]["sha"]:
+        if results.reviewed and pull.fetch()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        so_far = dict(summary=results.summary, explanation=results.explanation, labels=results.labels) if results.reviewed or results.summary else None
-        pr = dict(pr, so_far=so_far, rules=batch_rules(config, batch), base_context=base_context(api, root, pr["base"]["sha"], batch))
+        pr = dict(pr, so_far=results.so_far(), rules=batch_rules(config, batch),
+                  base_context=base_context(pull.api, pull.root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
             if len(batch) == 1:
                 results.skipped += 1
@@ -104,24 +128,4 @@ async def review_batches(api, root, path, pr, batches, config, sandbox, started,
                 mid = len(batch) // 2
                 pending.extendleft((batch[mid:], batch[:mid]))
             continue
-        add(results, batch, await review(pr, batch, sandbox, seconds))
-    return results
-
-
-def add(results, batch, report):
-    session = report.get("session") or {}
-    usage = session.get("usage") or {}
-    print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
-          "output", usage.get("completion_tokens"), flush=True)
-    results.reviewed += len(batch)
-    results.reports.append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
-    # Each batch saw these and updated them for the whole pull request, so the newest replaces the rest.
-    if not report.get("stopped"):
-        results.summary = report["summary"]
-    results.explanation = report.get("explanation") or results.explanation
-    results.labels = report.get("labels") or results.labels
-    results.comments += [dict(c, model=session.get("model")) for c in report["comments"]]
-    if warning := (report.get("coverage") or {}).get("warning"):
-        results.warnings.add(warning)
-    if report.get("stopped"):
-        results.warnings.add(f"stopped at {report['stopped']}, {SO_FAR}")
+        results.add(batch, await review_batch(pr, batch, sandbox, seconds))

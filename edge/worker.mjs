@@ -1,21 +1,77 @@
+import {ReviewOwner} from "./owner.mjs";
+import {sign, verify} from "./signature.mjs";
+
+// Wrangler finds the Durable Object class on the entry module.
+export {ReviewOwner};
+
 const events = new Set(["pull_request", "issue_comment", "pull_request_review_comment"]);
+const reply = status => new Response(null, {status});
+
+// GitHub calls this. Check it, keep the routing fields and queue them.
+async function webhook(request, env) {
+  if (request.method !== "POST") return reply(405);
+  if (!env.WEBHOOK_SECRET || !env.BACKEND_URL) return reply(503);
+  const signature = request.headers.get("X-Hub-Signature-256") || "";
+  if (!signature.startsWith("sha256=")) return reply(401);
+  if (Number(request.headers.get("content-length")) > 26_000_000) return reply(413);
+  const body = await request.arrayBuffer();
+  if (body.byteLength > 26_000_000) return reply(413);
+  if (!await verify(env.WEBHOOK_SECRET, signature.slice(7), body)) return reply(401);
+  const event = request.headers.get("X-GitHub-Event");
+  if (!events.has(event)) return reply(204);
+  if (!env.QUEUE_SECRET || env.QUEUE_SECRET === env.WEBHOOK_SECRET) return reply(503);
+  const delivery = request.headers.get("X-GitHub-Delivery");
+  if (!delivery) return reply(400);
+  let data;
+  try { data = JSON.parse(new TextDecoder().decode(body)); } catch { return reply(400); }
+  if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
+  const c = data.comment;
+  if (c?.user?.type === "Bot") return reply(204);
+  // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
+  const payload = {
+    action: data.action, repository: {full_name: data.repository.full_name},
+    installation: {id: data.installation.id},
+    pull_request: data.pull_request && {number: data.pull_request.number, head: {sha: data.pull_request.head?.sha}},
+    issue: data.issue && {number: data.issue.number, ...(data.issue.pull_request ? {pull_request: {}} : {})},
+    comment: c && {user: {type: c.user?.type}, author_association: c.author_association,
+      in_reply_to_id: c.in_reply_to_id, body: (c.body || "").trim().slice(0, 24)}
+  };
+  await env.REVIEWS.send({delivery, event, payload}, {delaySeconds: event === "pull_request" ? 10 : 0});
+  return reply(202);
+}
+
+// garmrr calls this to own a pull request while it works on it.
+async function lease(request, env) {
+  const signature = request.headers.get("X-Garmrr-Lease");
+  if (!env.QUEUE_SECRET || request.method !== "POST" || !signature) return reply(401);
+  if (Number(request.headers.get("Content-Length")) > 2048) return reply(413);
+  const body = await request.text();
+  if (!await verify(env.QUEUE_SECRET, signature, "lease:" + body)) return reply(401);
+  const message = JSON.parse(body);
+  if (!Number.isInteger(message.timestamp) || Math.abs(Date.now() / 1000 - message.timestamp) > 30 ||
+      !["claim", "renew", "finish", "release"].includes(message.action)) return reply(400);
+  return env.OWNERS.getByName(message.scope).fetch("https://owner.internal/", {method: "POST", body});
+}
+
+const routes = {"/webhook": webhook, "/lease": lease};
 
 export default {
+  async fetch(request, env) {
+    const route = routes[new URL(request.url).pathname];
+    return route ? route(request, env) : reply(404);
+  },
+
+  // Send each queued event to garmrr until it says that the job is done.
   async queue(batch, env) {
     for (const msg of batch.messages) {
       try {
         const origin = new URL(env.BACKEND_URL);
         // Plain HTTP only for a bare name such as garmrr, as between containers.
         if ((origin.protocol !== "https:" && !/^[a-z][a-z0-9_-]*$/.test(origin.hostname)) || !env.QUEUE_SECRET) throw Error("missing configuration");
-        const enc = new TextEncoder();
-        const key = await crypto.subtle.importKey("raw", enc.encode(env.QUEUE_SECRET),
-          {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
         const body = JSON.stringify({...msg.body, timestamp: Math.floor(Date.now() / 1000)});
-        const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(body)));
-        const signature = Array.from(mac, b => b.toString(16).padStart(2, "0")).join("");
         const res = await fetch(new URL("/jobs", origin), {
           method: "POST", body, redirect: "manual",
-          headers: {"Content-Type": "application/json", "X-Garmrr-Signature": "sha256=" + signature}
+          headers: {"Content-Type": "application/json", "X-Garmrr-Signature": "sha256=" + await sign(env.QUEUE_SECRET, body)}
         });
         if (res.status === 200 && res.headers.get("X-Garmrr-Done") === msg.body.delivery) {
           msg.ack();
@@ -37,42 +93,5 @@ export default {
       }
       msg.retry({delaySeconds: 60});
     }
-  },
-
-  async fetch(request, env) {
-    const reply = status => new Response(null, { status });
-    if (new URL(request.url).pathname !== "/webhook") return reply(404);
-    if (request.method !== "POST") return reply(405);
-    if (!env.WEBHOOK_SECRET || !env.BACKEND_URL) return reply(503);
-    const signature = request.headers.get("X-Hub-Signature-256") || "";
-    if (!/^sha256=[a-f0-9]{64}$/.test(signature)) return reply(401);
-    if (Number(request.headers.get("content-length")) > 26_000_000) return reply(413);
-    const body = await request.arrayBuffer();
-    if (body.byteLength > 26_000_000) return reply(413);
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.WEBHOOK_SECRET),
-      {name: "HMAC", hash: "SHA-256"}, false, ["verify"]);
-    const mac = Uint8Array.from(signature.slice(7).match(/../g), h => parseInt(h, 16));
-    if (!await crypto.subtle.verify("HMAC", key, mac, body)) return reply(401);
-    const event = request.headers.get("X-GitHub-Event");
-    if (!events.has(event)) return reply(204);
-    if (!env.QUEUE_SECRET || env.QUEUE_SECRET === env.WEBHOOK_SECRET) return reply(503);
-    const delivery = request.headers.get("X-GitHub-Delivery");
-    if (!delivery) return reply(400);
-    let data;
-    try { data = JSON.parse(new TextDecoder().decode(body)); } catch { return reply(400); }
-    if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
-    const c = data.comment;
-    if (c?.user?.type === "Bot") return reply(204);
-    // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
-    const payload = {
-      action: data.action, repository: {full_name: data.repository.full_name},
-      installation: {id: data.installation.id},
-      pull_request: data.pull_request && {number: data.pull_request.number, head: {sha: data.pull_request.head?.sha}},
-      issue: data.issue && {number: data.issue.number, ...(data.issue.pull_request ? {pull_request: {}} : {})},
-      comment: c && {user: {type: c.user?.type}, author_association: c.author_association,
-        in_reply_to_id: c.in_reply_to_id, body: (c.body || "").trim().slice(0, 24)}
-    };
-    await env.REVIEWS.send({delivery, event, payload}, {delaySeconds: event === "pull_request" ? 10 : 0});
-    return reply(202);
   },
 };

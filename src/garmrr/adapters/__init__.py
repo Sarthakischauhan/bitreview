@@ -1,1 +1,1 @@
-"""Adapters for GitHub, the reviewer and isolated execution."""
+"""One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator and Langfuse."""

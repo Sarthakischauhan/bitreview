@@ -1,4 +1,5 @@
 *
-!hosted.mjs
 !worker.mjs
-!render.jsonc
+!owner.mjs
+!signature.mjs
+!wrangler.jsonc

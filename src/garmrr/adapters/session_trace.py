@@ -6,28 +6,12 @@ Observations are exported as they end, so a session that hangs or is killed stil
 import sys
 import time
 
-from core_harness import Addon, HarnessLimitExceeded
+from core_harness import Addon
 
 from garmrr.adapters.tracing import annotate, start
 
 ENDED = {"run_failed", "run_cancelled", "run_limit_exceeded"}
 HIDDEN = {"provider_state", "tool_call_metadata"}
-
-
-class RefusalLimit(Addon):
-    """End a session that keeps making calls garmrr refuses. Accepted findings are kept."""
-
-    name = "refusals"
-    MAX = 5
-
-    def __init__(self):
-        self.count = 0
-
-    async def on_tool(self, *, tool_call, result):
-        refused = str(result.content).startswith("refused:")
-        self.count = self.count + 1 if refused else 0
-        if self.count >= self.MAX:
-            raise HarnessLimitExceeded("refused_calls", self.count, self.MAX, "Too many refused calls in a row")
 
 
 class SessionTrace(Addon):

@@ -1,5 +1,7 @@
 """Labels for the pull request, only from the ones the repository already has."""
 
+from core_harness import Tool
+
 MOST = 3
 
 
@@ -20,8 +22,6 @@ class Labeler:
         return "accepted"
 
     def tool(self):
-        from core_harness import Tool
-
         return Tool(self.label, name="label", description=(
             "Choose labels for this pull request from available_labels."
         ), parameters={

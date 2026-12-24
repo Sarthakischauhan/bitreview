@@ -6,6 +6,8 @@ import re
 import shlex
 from dataclasses import dataclass
 
+from core_harness import Tool
+
 from garmrr.models.text import redact
 
 SHOWN = 3000
@@ -112,8 +114,6 @@ class Prover:
         return f"{note}\n\n```\n{lines}\n```"
 
     def tool(self):
-        from core_harness import Tool
-
         return Tool(self.prove, name="prove", description=(
             "Run a shell command against fresh copies of base and the pull request, twice each. Optionally write one "
             "test file first. Returns a proof id only if it passes on base and fails on the pull request. No network."

@@ -11,10 +11,12 @@ from unittest.mock import patch
 
 import httpx
 
+from evals.replay import write_tree
 from garmrr.adapters.github import snapshot
+from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.agent.tools.files import RepoTools, resolve
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batch_review, pull_request
-from garmrr.agent.tools.files import RepoTools, resolve, snapshot_from_files
+from garmrr.services import batches, pull_request
 
 BASE = {
     "pricing.py": "def discount(total):\n    if total > 100:\n        return total * 0.1\n    return 0.0\n",
@@ -41,8 +43,8 @@ HEAD = dict(
 class ToolTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.head = snapshot_from_files(self.root, "o__r/head", HEAD)
-        self.base = snapshot_from_files(self.root, "o__r/base", BASE)
+        self.head = write_tree(self.root / "o__r/head", HEAD)
+        self.base = write_tree(self.root / "o__r/base", BASE)
 
     def tools(self, **kw):
         kw.setdefault("exclude", ["secret/*"])
@@ -65,16 +67,13 @@ class ToolTests(unittest.TestCase):
         t = self.tools()
         self.assertEqual(t.read_file("pricing.py", 4, 4), "pricing.py@head:4:     return None")
         self.assertEqual(t.read_file("./pricing.py", 4, 4, "base"), "pricing.py@base:4:     return 0.0")
-        long = snapshot_from_files(self.root, "o__r/long", {"a.py": "x\n" * 900})
+        long = write_tree(self.root / "o__r/long", {"a.py": "x\n" * 900})
         text = RepoTools(long).read_file("a.py", 1, 900)
         self.assertEqual(len(text.splitlines()), 401)
         self.assertIn("continue with start_line=401", text)
         self.assertIn("past the end", t.read_file("pricing.py", 50))
         self.assertIn("not found", t.read_file("nope.py"))
         self.assertEqual(t.reads, {"pricing.py"})
-        self.assertEqual(t.log[0], {"tool": "read_file", "args": {"path": "pricing.py", "start_line": 4,
-                                    "end_line": 4, "revision": "head"}, "paths": ["pricing.py"],
-                                    "bytes": len("pricing.py@head:4:     return None")})
         self.assertIn("unavailable", RepoTools(self.head).read_file("pricing.py", revision="base"))
         self.assertIn("revision", t.read_file("pricing.py", revision="main"))
 
@@ -98,7 +97,6 @@ class ToolTests(unittest.TestCase):
                 regex = t.search_code(r"return (None|0\.0)", regex=True, revision="base")
                 self.assertIn("pricing.py@base:4: ", regex)
                 self.assertIn("error", t.search_code("(", regex=True))
-                self.assertEqual(t.log[0]["paths"], ["checkout.py", "pricing.py"])
 
     def test_exclusion_and_boundaries(self):
         t = self.tools()
@@ -113,7 +111,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("symlink", t.read_file("linked/pricing.py"))
         self.assertNotIn("link", RepoTools(self.head).search_code("def discount"))
         self.assertIn("binary", t.read_file("logo.png"))
-        big = snapshot_from_files(self.root, "o__r/big", {"big.py": "x = 1\n" * 200_000})
+        big = write_tree(self.root / "o__r/big", {"big.py": "x = 1\n" * 200_000})
         self.assertIn("1 MB", RepoTools(big).read_file("big.py"))
         self.assertIn("no matches", RepoTools(big).search_code("x = 1"))
 
@@ -122,7 +120,7 @@ class ToolTests(unittest.TestCase):
         t.read_file("pricing.py")
         t.read_file("nope.py")
         self.assertIn("budget exhausted", t.search_code("discount"))
-        self.assertEqual(len(t.log), 3)
+        self.assertEqual(t.calls, 2)
         t = self.tools(max_bytes=60)
         self.assertIn("truncated", t.read_file("checkout.py"))
         self.assertIn("budget exhausted", t.read_file("pricing.py"))
@@ -141,7 +139,7 @@ class ToolTests(unittest.TestCase):
             "svc.py": "class Svc:\n    def load(self):\n        pass\n\n    def go(self):\n        self.load()\n",
             "main.go": "func (s *S) load() int {\n  return 1\n}\nfunc start() {\n  s.load()\n}\n",
         }
-        mixed = RepoTools(snapshot_from_files(self.root, "o__r/mixed", code)).find_callers("load")
+        mixed = RepoTools(write_tree(self.root / "o__r/mixed", code)).find_callers("load")
         self.assertEqual(mixed.splitlines(), [
             "lib.js@head:5 in run(): await load(1)",
             "lib.js@head:7 in <module>: load(2)",
@@ -161,7 +159,7 @@ class ToolTests(unittest.TestCase):
             "pkg/parser_test.go": "func TestParser(t *testing.T) {}\n",
             "docs/parser.md": "parse\n",
         }
-        found = RepoTools(snapshot_from_files(self.root, "o__r/p", files)).find_related_tests("src/parser.py")
+        found = RepoTools(write_tree(self.root / "o__r/p", files)).find_related_tests("src/parser.py")
         self.assertEqual([line.split("@")[0] for line in found.splitlines()],
                          ["src/__tests__/parser.test.js", "tests/test_other.py"])
 
@@ -178,7 +176,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("no recorded commits", self.tools(history=path).git_history("checkout.py"))
 
     def test_resolve(self):
-        with patch("garmrr.agent.tools.files.SNAPSHOT_ROOT", str(self.root)):
+        with patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)):
             self.assertEqual(resolve("o__r/head"), self.head)
             os.symlink(self.head, self.root / "o__r/evil")
             (self.root / "o__r/head.history.json").write_text("[]")
@@ -199,8 +197,6 @@ class ToolTests(unittest.TestCase):
         self.assertIn("tests/test_checkout.py", t.find_related_tests(caller))
         self.assertIn("checkout([5])", t.read_file("tests/test_checkout.py"))
         self.assertEqual(t.reads, {"pricing.py", "tests/test_checkout.py"})
-        self.assertEqual([e["tool"] for e in t.log], ["read_file", "read_base_version", "find_callers",
-                                                      "find_related_tests", "read_file"])
 
 
 def tarball(entries):
@@ -251,7 +247,7 @@ class SnapshotTests(unittest.TestCase):
 
     def prepare(self, base="a" * 40, head="b" * 40, changed=("src/app.py", "secret/key.py")):
         with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
-            return snapshot.prepare(api, "/repos/o/r", "o/r", base, head, list(changed), ["secret/*"], self.root)
+            return snapshot.prepare(api, "o/r", base, head, list(changed), ["secret/*"], self.root)
 
     def test_prepare(self):
         result = self.prepare()
@@ -269,7 +265,7 @@ class SnapshotTests(unittest.TestCase):
         calls = len(self.seen)
         self.assertEqual(self.prepare(), result)
         self.assertEqual(len(self.seen), calls)
-        with patch("garmrr.agent.tools.files.SNAPSHOT_ROOT", str(self.root)):
+        with patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)):
             tools = RepoTools(resolve(result["head"]), resolve(result["base"]),
                               history=resolve(result["history"]))
             self.assertIn("src/app.py@base:1: print(1)", tools.read_base_version("src/app.py"))
@@ -279,8 +275,8 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(self.prepare(head="c" * 40 + "/../x"))
         self.assertIsNone(self.prepare(base="0" * 40))
         with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
-            self.assertIsNone(snapshot.prepare(api, "/repos/o/r", "../r", "a" * 40, "b" * 40, [], [], self.root))
-        with patch("garmrr.adapters.github.snapshot.MAX_FILES", 0):
+            self.assertIsNone(snapshot.prepare(api, "../r", "a" * 40, "b" * 40, [], [], self.root))
+        with patch("garmrr.adapters.github.archive.MAX_FILES", 0):
             self.assertIsNone(self.prepare(head="d" * 40))
         self.assertEqual(list((self.root / "o__r").glob(".tmp-*")), [])
 
@@ -325,15 +321,15 @@ class WorkerTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=flag),
-            patch("garmrr.services.pull_request.prepare", return_value=snap) as prepare,
-            patch("garmrr.services.batch_review.review", return_value={"summary": "S", "comments": []}) as review,
+            patch("garmrr.services.review.prepare", return_value=snap) as prepare,
+            patch("garmrr.services.batches.review_batch", return_value={"summary": "S", "comments": []}) as review,
         ):
-            asyncio.run(pull_request.process(api, Reviews(db), "/repos/o/r/pulls/1", pr, True))
+            asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(db), pr, True))
         return prepare, review.call_args.args[0]
 
     def test_flag(self):
         prepare, sent = self.run_worker("true")
-        self.assertEqual(prepare.call_args.args[1:], ("/repos/o/r", "o/r", "base", "abc", ["a.py"], ["gen/*"]))
+        self.assertEqual(prepare.call_args.args[1:], ("o/r", "base", "abc", ["a.py"], ["gen/*"]))
         self.assertEqual(sent["snapshot"]["head"], "o__r/abc")
         self.assertEqual(sent["exclude"], ["gen/*"])
         prepare, sent = self.run_worker("false")
@@ -344,8 +340,8 @@ class WorkerTests(unittest.TestCase):
     def test_review_is_traced_and_passes_the_sandbox(self):
         sandbox, pr = object(), {"title": "t", "review_id": "r1"}
         with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
-                patch("garmrr.services.batch_review.span") as span:
-            asyncio.run(batch_review.review(pr, [], sandbox, None))
+                patch("garmrr.services.batches.span") as span:
+            asyncio.run(batches.review_batch(pr, [], sandbox, None))
         self.assertEqual(run.call_args.args[1:], (pr, [], sandbox, None))
         self.assertEqual((span.call_args.args, span.call_args.kwargs), (("garmrr.review",), {"review_id": "r1"}))
 

@@ -7,9 +7,9 @@ from unittest.mock import patch
 from core_harness import HarnessConfig
 from pydantic import ValidationError
 
-from garmrr.services.batch_review import select
-from garmrr.settings import STAGES, RunPolicy, policy
 from garmrr.agent.tools.files import RepoTools
+from garmrr.services.batches import select
+from garmrr.settings import STAGES, RunPolicy, policy
 
 
 class RunPolicyTests(unittest.TestCase):
@@ -51,7 +51,7 @@ worker: {patch_chars: 4, batches: 1}
         with tempfile.TemporaryDirectory() as tmp:
             tools = RepoTools(tmp)
             for _ in range(50):
-                self.assertEqual(tools.run("fixture", {}, lambda paths: "x" * 3000), "x" * 3000)
+                self.assertEqual(tools.run("fixture", lambda: "x" * 3000), "x" * 3000)
 
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
@@ -86,8 +86,10 @@ stages:
                 RunPolicy(stages={"review": override})
 
     async def test_gateway_uses_symphony_registry(self):
-        from core_harness import CoreHarness
         from types import SimpleNamespace
+
+        from core_harness import CoreHarness
+
         from garmrr.adapters import symphony
         from garmrr.settings import Settings, provider_key_name
 

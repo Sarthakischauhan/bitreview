@@ -22,10 +22,9 @@ ASSIGNED = re.compile(
 )
 HOST = re.compile(r"(?:KEY|SECRET|TOKEN|PASSWORD)$")
 
-
 # Providers word this differently, and streamed errors keep only the message.
-NO_QUOTA = re.compile(r"insufficient[_ ]quota|spend limit|exceeded your current quota|credit balance is too low|no credits remaining"
-                      r"|billing[_ ]hard[_ ]limit", re.I)
+NO_QUOTA = re.compile(r"insufficient[_ ]quota|spend limit|exceeded your current quota|credit balance is too low"
+                      r"|no credits remaining|billing[_ ]hard[_ ]limit", re.I)
 
 
 def out_of_quota(text):

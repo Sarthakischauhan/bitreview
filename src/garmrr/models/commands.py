@@ -2,8 +2,8 @@
 
 import re
 
-# /garmr is a typo-friendly alias, /bitreview the old name.
-COMMANDS = ("/garmrr", "/garmr", "/bitreview")
+# /garmr is a typo-friendly alias.
+COMMANDS = ("/garmrr", "/garmr")
 
 # The same commands, as you would say them to a dog.
 TRICKS = {"fetch": "review", "sniff": "full", "sit": "pause", "walk": "resume", "speak": "help"}
@@ -42,7 +42,7 @@ def commands(comments):
 
 def review_markers(bodies):
     """(commit, request) of every review already posted, oldest first."""
-    found = [re.search(r"<!-- (?:garmrr|bitreview):([0-9a-f]+):(\d+) -->", body) for body in bodies]
+    found = [re.search(r"<!-- garmrr:([0-9a-f]+):(\d+) -->", body) for body in bodies]
     return [(m[1], int(m[2])) for m in found if m]
 
 
