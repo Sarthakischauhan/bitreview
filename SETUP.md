@@ -36,7 +36,7 @@ uv tool install '.[sprites,tracing]'
 garmrr review https://github.com/owner/name/pull/7
 ```
 
-That reviews the pull request in one process, with no server, queue or webhook, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository.
+That reviews the pull request in one process, with no server, queue or webhook, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository. Do not use `--publish` while a running garmrr is reviewing the same pull request, or both may post.
 
 | Part | Command |
 | --- | --- |
