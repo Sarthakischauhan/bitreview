@@ -314,12 +314,14 @@ class ChatTests(unittest.TestCase):
             for i, (u, a, b) in enumerate(replies, 1)
         ]
 
-    def run_chat(self, comments, publish=True, answers=({"answer": "It returns None."},)):
+    def run_chat(self, comments, publish=True, answers=({"answer": "It returns None."},), broken=False):
         posts = []
 
         def handle(req):
             if req.method == "GET":
                 self.read = str(req.url)
+                if broken:
+                    return httpx.Response(502)
                 return httpx.Response(200, json=dict(encode(b"\n".join(b"row %d" % n for n in range(1, 201))), type="file", encoding="base64"))
             posts.append(req)
             return httpx.Response(201, json={})
@@ -346,6 +348,11 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.ask.call_count, 1)
         self.assertTrue(self.read.endswith("/r/contents/a.py?ref=abc"), self.read)
         self.assertTrue(sent["current_code"].startswith("1 row 1\n"))
+
+    def test_answers_without_the_current_code(self):
+        posts = self.run_chat(self.thread(({"login": "dev"}, "MEMBER", "Why?")), broken=True)
+        self.assertEqual(len(posts), 1)
+        self.assertIsNone(self.ask.call_args.args[0]["current_code"])
 
     def test_answers_see_the_code_around_an_outdated_comment(self):
         comments = self.thread(({"login": "dev"}, "MEMBER", "Fixed?"))

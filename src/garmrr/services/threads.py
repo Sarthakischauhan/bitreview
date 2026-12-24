@@ -3,6 +3,8 @@
 import os
 import re
 
+import httpx
+
 from garmrr import agent
 from garmrr.adapters.coordinator import guard
 from garmrr.adapters.github.content import read
@@ -16,7 +18,11 @@ FALLBACK = "I couldn't produce a safe answer for this thread."
 
 def current_code(api, root, sha, comment):
     """The commented part of the file as it is now. The comment itself only carries the diff from back then."""
-    text = read(api, root, sha, comment["path"])
+    try:
+        text = read(api, root, sha, comment["path"])
+    except httpx.HTTPError as error:  # The diff alone can still answer most questions.
+        print(root, "current code unavailable", type(error).__name__, flush=True)
+        return None
     if text is None:
         return None
     start = max(0, (comment.get("line") or comment.get("original_line") or 1) - 61)
