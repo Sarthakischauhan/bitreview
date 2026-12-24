@@ -14,6 +14,7 @@ from garmrr.adapters.github.content import validate
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent.tools.label import Labeler
 from garmrr.models import presentation, verdict
+from garmrr.models.diff import EMPTY
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import batches, pull_request
 
@@ -183,6 +184,31 @@ class VerdictTests(unittest.TestCase):
         self.setUp()
         self.assertEqual(self.review(github), [])
         self.assertIn("Can't say", github.overview)
+
+    def test_files_without_a_diff_are_approved_only_when_nothing_is_hidden(self):
+        def listed(name, status, **more):
+            return dict(filename=name, status=status, changes=0, sha="s1", **more)
+
+        for name, file, said in (
+            ("deleted image", listed("old.png", "removed"), "deleted, it had no lines to show"),
+            ("deleted program", listed("tool.exe", "removed"), "deleted, it had no lines to show"),
+            ("new empty file", dict(listed("pkg/__init__.py", "added"), sha=EMPTY), "added, the file is empty"),
+            ("new image", listed("Logo.PNG", "added"), "image, content not shown: added"),
+            ("edited image", listed("logo.png", "modified"), "image, content not shown: modified"),
+            ("moved and edited image", listed("new.png", "renamed", previous_filename="old.png"),
+             "image, content not shown: renamed"),
+            ("new package", listed("tool.whl", "added"), None),
+            ("edited library", listed("lib.so", "modified"), None),
+            ("image in name only", listed("logo.png.so", "added"), None),
+            ("diff too large to send", dict(listed("huge.png", "removed"), changes=9000), None),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                github = GitHub()
+                github.files = [*github.files, file]
+                self.assertEqual(self.review(github), ["APPROVED"] if said else [])
+                self.assertEqual([f["patch"] for f in self.batch[1:]], [said] if said else [])
+                self.assertEqual("1 image not opened" in github.overview, bool(said and "image" in said))
 
     def test_a_rename_that_breaks_something_blocks(self):
         moved = dict(filename="new.py", previous_filename="old.py", status="renamed", changes=0, sha="s1")

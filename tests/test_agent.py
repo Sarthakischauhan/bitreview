@@ -105,7 +105,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         moved = [{"filename": "cart.py", "patch": "renamed from basket.py, content unchanged"}]
 
         async def script(call):
-            self.assertIn("only renamed", await call("report", **dict(FINDING, line=1), suggestion="x"))
+            self.assertIn("no changed lines", await call("report", **dict(FINDING, line=1), suggestion="x"))
             self.assertEqual(await call("report", **dict(FINDING, line=1)), "accepted")
             self.assertIn("already reported", await call("report", **dict(FINDING, line=2)))
 

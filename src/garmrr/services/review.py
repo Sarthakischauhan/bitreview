@@ -14,6 +14,7 @@ from garmrr.adapters.github.snapshot import prepare
 from garmrr.agent.tools.label import MOST as MOST_LABELS
 from garmrr.models import presentation, verdict
 from garmrr.models.comment import rank
+from garmrr.models.diff import UNOPENED
 from garmrr.repositories.reviews import Reviews
 from garmrr.services.batches import Results, review_batches, select
 from garmrr.services.feedback import learn, still_open
@@ -97,6 +98,8 @@ async def run(target, config, record, since, full):
 
     coverage = [f"as of {sha[:7]}", f"{results.reviewed} file{'s' * (results.reviewed != 1)} sniffed",
                 f"{excluded} excluded", f"{skipped} skipped"]
+    if images := sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch):
+        coverage.append(f"{images} image{'s' * (images != 1)} not opened")
     if since:
         coverage.append(f"incremental since {since[:7]}")
     if Settings.load().repo_tools and batches and not whole_code:
