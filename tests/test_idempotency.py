@@ -33,6 +33,8 @@ class GitHub:
     def __call__(self, request):
         path, post = request.url.path, request.method == "POST"
         body = json.loads(request.content) if post else None
+        if path.endswith("/reactions"):
+            return httpx.Response(200, json=[])
         if path == PULL + "/reviews":
             if post:
                 self.reviews.append(dict(user=BOT))
@@ -54,7 +56,7 @@ class GitHub:
             return httpx.Response(200, json=self.files)
         if path == PULL:
             return httpx.Response(200, json=self.pr())
-        return httpx.Response(200, json=[]) if path.endswith("/reactions") else httpx.Response(404)
+        return httpx.Response(404)
 
     def pr(self):
         return dict(title="t", draft=False, author_association="OWNER", state="open", head={"sha": self.head}, base={"sha": "c" * 40})

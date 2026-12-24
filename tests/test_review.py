@@ -127,16 +127,17 @@ class ReviewTests(unittest.TestCase):
     def test_dry(self):
         self.assertEqual(len(self.simulate("abc", False)), 0)
 
-    def bot(self, db, head="abc", issue=(), inline=(), compare=None, changed=files):
+    def bot(self, db, head="abc", issue=(), inline=(), compare=None, changed=files, refuse=None):
         posts, compared = [], []
+        self.reactions = []
 
         def handle(req):
             path = req.url.path
             if path == "/graphql":  # A read, even though it is a POST.
                 return httpx.Response(404)
             if req.method == "POST":
-                posts.append((path, json.loads(req.content)))
-                return httpx.Response(201, json={})
+                (self.reactions if path.endswith("/reactions") else posts).append((path, json.loads(req.content)))
+                return httpx.Response(403 if refuse and path.endswith(refuse) else 201, json={})
             if path.endswith("/reactions"):
                 return httpx.Response(200, json=[])
             if path.endswith("/comments"):
@@ -192,6 +193,22 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(len(self.bot(db)), 0)
         self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], POSTED)
         self.assertEqual(self.bot(db, inline=[reply]), [])
+
+    def test_a_command_is_acknowledged(self):
+        order = dict(id=5, body="/garmrr", author_association="OWNER")
+        eyes = [("/repos/o/r/issues/comments/5/reactions", {"content": "eyes"})]
+        for name, options, expected in (
+            ("the newest one", dict(issue=[dict(order, id=4), order]), eyes),
+            ("already done", dict(issue=[dict(order, reactions={"eyes": 1})]), []),
+            ("from a stranger", dict(issue=[dict(order, author_association="NONE")]), []),
+            ("only mentioned", dict(issue=[dict(order, body="nice /garmrr")]), []),
+            ("in a thread", dict(inline=[dict(order, path="a.py", in_reply_to_id=1)]),
+             [("/repos/o/r/pulls/comments/5/reactions", {"content": "eyes"})]),
+            ("without the permission", dict(issue=[order], refuse="/reactions"), eyes),
+        ):
+            with self.subTest(name):
+                self.assertEqual([p for p, _ in self.bot(self.state(), **options)], POSTED)
+                self.assertEqual(self.reactions, expected)
 
     def test_outsiders_need_a_collaborator(self):
         db = self.state()

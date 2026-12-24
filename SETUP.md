@@ -4,7 +4,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 
 ## 1. Register the GitHub App
 
-1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=read&issues=write&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
 2. Fill in **Webhook URL** later (step 4); put any placeholder such as `https://example.com/webhook` for now.
 3. **Webhook secret:** run `openssl rand -hex 32` and paste the result. Keep it for `WEBHOOK_SECRET`.
 4. Check the form shows these, then create the app:
@@ -13,7 +13,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 | --- | --- |
 | Pull requests | Read and write |
 | Contents | Read |
-| Issues | Read |
+| Issues | Read and write |
 | Metadata | Read (mandatory) |
 | Events | Pull request, Issue comment, Pull request review comment |
 
@@ -22,7 +22,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 7. **Generate a private key** and save the downloaded file as `app.pem` in this folder.
 8. **Install App** on the repositories to review.
 
-An existing app from the polling version works too: turn on webhooks, add the three events and Issues read.
+An existing app from the polling version works too: turn on webhooks, add the three events and Issues read and write.
 
 ## 2. Model key
 

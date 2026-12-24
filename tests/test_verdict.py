@@ -75,7 +75,7 @@ class GitHub:
         if path == "/repos/o/r/issues/1/comments" and request.method == "POST":
             self.said.append(dict(id=len(self.said) + 1, user=BOT, author_association="NONE", body=body["body"]))
             return ok({})
-        if path.startswith("/repos/o/r/issues/comments/"):
+        if request.method == "PATCH" and path.startswith("/repos/o/r/issues/comments/"):
             next(c for c in self.said if c["id"] == int(path.split("/")[-1]))["body"] = body["body"]
             return ok({})
         if path == "/repos/o/r/issues/1/labels":

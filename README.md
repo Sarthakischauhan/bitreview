@@ -55,6 +55,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
 - Commands work at the start of a PR comment or of a reply to a finding. Words after them are ignored.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
+- Garmr reacts with 👀 when it picks up a command, before the work starts. For commands in the PR conversation this needs the Issues write permission.
 - Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
