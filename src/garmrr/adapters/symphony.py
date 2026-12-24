@@ -8,10 +8,15 @@ from contextlib import aclosing
 from contextvars import ContextVar
 
 from garmrr.adapters.tracing import annotate, span
+from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
 
 # Lets evals record or replay a session instead of running it.
 interceptor = ContextVar("interceptor", default=None)
+
+
+class OutOfQuota(RuntimeError):
+    """The model account cannot pay for more calls, so trying again is pointless."""
 
 
 async def live(model, system, data, tools, limits, *, reasoning_effort=None):
@@ -48,6 +53,10 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
             if runtime is None or elapsed < runtime:
                 raise
             raise HarnessLimitExceeded("max_runtime_seconds", elapsed, runtime) from None
+        except Exception as exc:
+            if out_of_quota(str(exc)):
+                raise OutOfQuota(str(exc)) from exc
+            raise
         finally:
             trace.close()
     return {

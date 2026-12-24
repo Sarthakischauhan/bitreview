@@ -83,6 +83,23 @@ test("one PR owner, expiry, fencing, idempotent completion and bounded failures"
   assert.equal((await send("claim","f",null,"other")).state,"failed");
 });
 
+test("no quota uses up every attempt and the reason survives", async () => {
+  const {ReviewOwner} = await import("./hosted.mjs");
+  const rows = new Map();
+  const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
+    put:(key,val)=>rows.set(key,val), delete:key=>rows.delete(key), getAlarm:()=>1};
+  const object = new ReviewOwner({storage});
+  const send = async (action, generation, delivery, reason) =>
+    (await object.fetch({json:async()=>({action,owner:"a",generation,delivery,reason})})).json();
+  const {generation} = await send("claim",null,"d");
+  await send("release",generation,"d","quota");
+  assert.deepEqual(await send("claim",null,"d"), {state:"failed", reason:"quota"});
+  // A later event starts with all of its attempts.
+  const next = await send("claim",null,"next");
+  await send("release",next.generation,"next",null);
+  assert.equal((await send("claim",null,"next")).state,"claimed");
+});
+
 test("crashed runs count as attempts and an unclaimed expired lease stays renewable", async () => {
   const {ReviewOwner} = await import("./hosted.mjs");
   const rows = new Map();

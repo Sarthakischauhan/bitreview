@@ -23,6 +23,15 @@ ASSIGNED = re.compile(
 HOST = re.compile(r"(?:KEY|SECRET|TOKEN|PASSWORD)$")
 
 
+# Providers word this differently, and streamed errors keep only the message.
+NO_QUOTA = re.compile(r"insufficient[_ ]quota|spend limit|exceeded your current quota|credit balance is too low"
+                      r"|billing[_ ]hard[_ ]limit", re.I)
+
+
+def out_of_quota(text):
+    return bool(NO_QUOTA.search(text))
+
+
 def redact(text):
     """Mask this process's own credentials by value, then recognizable ones by shape."""
     held = {v for k, v in os.environ.items() if HOST.search(k) and len(v) >= 12}
@@ -30,6 +39,11 @@ def redact(text):
         text = text.replace(value, MASK)
     text = ISSUED.sub(MASK, text)
     return ASSIGNED.sub(lambda m: m["name"] + (q := m["quote"] or "") + MASK + q, text)
+
+
+def reason(exc):
+    """One short log line saying what went wrong."""
+    return f"{type(exc).__name__}: {' '.join(redact(str(exc)).split())[:300]}"
 
 
 # Text without any of these is posted exactly as written.
