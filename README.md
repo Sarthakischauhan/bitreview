@@ -142,6 +142,7 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 - Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the 🦴 Fix tested tag.
 - Garmr keeps one overview comment per PR and edits it after every review. It holds the verdict, what the PR changes, how behavior differs before and after, what to check first and every open finding with its tags. A new review appears only for new findings, an approval or a block. GitHub does not notify anyone about the edit, so the small print names the commit it covers.
 - How the agent explains a change is written down in `src/garmrr/agent/skills/report-changes/SKILL.md`.
+- Each finding ends with the model that found it and its maker's logo from models.dev.
 - All wording and emoji live in `models/presentation.py`.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

@@ -120,7 +120,7 @@ def add(results, batch, report):
         results.summary = report["summary"]
     results.explanation = report.get("explanation") or results.explanation
     results.labels = report.get("labels") or results.labels
-    results.comments.extend(report["comments"])
+    results.comments += [dict(c, model=session.get("model")) for c in report["comments"]]
     if warning := (report.get("coverage") or {}).get("warning"):
         results.warnings.add(warning)
     if report.get("stopped"):
