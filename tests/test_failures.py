@@ -95,7 +95,8 @@ class Quota(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_a_quota_error_from_the_model_is_marked(self):
         for text, kind in ((SPENT, symphony.OutOfQuota), ("Bad request", RuntimeError)):
-            with patch("core_harness.CoreHarness.run", side_effect=RuntimeError(text)), \
+            with patch.dict(os.environ, OPENAI_API_KEY="unused"), \
+                    patch("core_harness.CoreHarness.run", side_effect=RuntimeError(text)), \
                     self.assertRaises(RuntimeError) as caught:
                 await symphony.live("openai:gpt-6.1-terra", "", {}, (), {})
             self.assertIs(type(caught.exception), kind)
