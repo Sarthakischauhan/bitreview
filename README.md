@@ -10,7 +10,7 @@
 | `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
 | `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
 | `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `explain`) |
+| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `explain`, `label`, `settle`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
@@ -100,7 +100,8 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 | Fix before merging | A high finding is open | Requests changes with `"block": true` |
 | Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable | Comment |
 
-- Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
+- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. To close one it must quote the line that fixes it. Garmr then replies "Fixed" and resolves the thread, if GitHub lets the app do that.
+- People settle a finding by resolving its thread, by reacting 👎 with write access, or by replying as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
 - An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.
 - After an incomplete review, `/garmrr full` checks everything again.

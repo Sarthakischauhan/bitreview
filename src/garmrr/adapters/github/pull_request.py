@@ -11,16 +11,17 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 50, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved resolvedBy { login } path line
+      nodes { id isResolved resolvedBy { login } path line
         finding: comments(first: 1) { nodes {
-          author { login __typename } body
+          databaseId originalCommit { oid } author { login __typename } body
           reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
         } }
-        replies: comments(last: 100) { nodes { authorAssociation body } }
+        replies: comments(last: 100) { nodes { author { login __typename } authorAssociation body } }
       }
     }
   } }
 }"""
+RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } } }"
 
 
 def mine(items):
@@ -90,16 +91,19 @@ class PullRequest:
         names = {f["filename"] for f in compare.get("files", [])}
         return names if compare.get("status") == "ahead" and len(names) < 300 else None
 
+    def graphql(self, query, variables):
+        answer = self.api.post("/graphql", json={"query": query, "variables": variables}).raise_for_status().json()
+        if answer.get("errors"):
+            raise ValueError("GraphQL error")
+        return answer["data"]
+
     def threads(self):
         """Review threads with their first comment, latest replies and thumbs down. Only GraphQL knows what is resolved."""
         owner, name = self.repo.split("/")
         after = None
         while True:
             variables = dict(owner=owner, name=name, number=self.number, after=after)
-            answer = self.api.post("/graphql", json={"query": THREADS, "variables": variables}).raise_for_status().json()
-            if answer.get("errors"):
-                raise ValueError("GraphQL error")
-            page = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
+            page = self.graphql(THREADS, variables)["repository"]["pullRequest"]["reviewThreads"]
             yield from page["nodes"]
             if not page["pageInfo"]["hasNextPage"]:
                 return
@@ -132,6 +136,13 @@ class PullRequest:
 
     def reply(self, comment_id, body):
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
+
+    def resolve(self, thread):
+        """Fold a thread away. This is only tidier, so go on without it if the app may not."""
+        try:
+            self.graphql(RESOLVE, {"thread": thread})
+        except (httpx.HTTPError, ValueError) as error:
+            print(self.path, "thread not resolved", type(error).__name__, flush=True)
 
     def review(self, review, old):
         """Post new findings and the approval or block, and return the event GitHub accepted.
