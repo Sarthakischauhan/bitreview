@@ -152,6 +152,15 @@ class VerdictTests(unittest.TestCase):
         self.again(github, "/garmrr pause")
         self.assertEqual(self.review(github), ["DISMISSED"])
 
+    def test_a_clean_push_is_approved_again(self):
+        github = GitHub()
+        self.review(github)
+        for letter in "bd":
+            self.setUp()  # Even on a host that lost its database.
+            self.push(github, letter)
+            self.assertEqual(self.review(github)[-2:], ["DISMISSED", "APPROVED"])
+            self.assertIn("incremental since", github.reviews[-1]["body"])
+
     def test_approval_is_withdrawn_from_a_draft(self):
         github = GitHub()
         self.review(github)
@@ -280,7 +289,9 @@ class VerdictTests(unittest.TestCase):
     def test_severity_is_read_back_from_a_posted_comment(self):
         for level in ("high", "medium"):
             self.assertEqual(presentation.severity(presentation.inline(bug(level))["body"]), level)
-        self.assertEqual(presentation.severity("**Old comment**\n\nText"), "medium")
+        self.assertIsNone(presentation.severity("**Old comment**\n\nText"))
+        self.assertEqual(verdict.decide([None, "medium"], True), "unsure")
+        self.assertEqual(verdict.decide([None, "high"], True), "block")
         self.assertEqual(verdict.decide([], True), "safe")
 
 

@@ -34,7 +34,8 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         # An approval covers one commit. Take it back before anything below can stop the next review.
         old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
         verdict.withdraw(api, path, old, "New commits arrived after this approval.")
-        reviews = [r for r in reviews if r not in old]
+        # Keep them in the history, which says what was already reviewed.
+        reviews = [dict(r, state="DISMISSED") if r in old else r for r in reviews]
     if pr["draft"]:
         return
     root, number = path.rsplit("/pulls/", 1)

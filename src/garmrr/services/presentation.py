@@ -39,9 +39,9 @@ def plain(body):
 
 
 def severity(body):
-    """The severity a posted comment shows. Comments from before tags existed count as medium."""
+    """The severity a posted comment shows, or None if it is from before tags existed."""
     line = TAG_LINE.search(body or "")
-    return "high" if line and TAGS["high"] in line[0] else "medium"
+    return next((level for level in ("high", "medium") if line and TAGS[level] in line[0]), None)
 
 
 def inline(finding):

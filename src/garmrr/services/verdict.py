@@ -87,10 +87,10 @@ def still_open(api, path, pr):
 
 
 def decide(severities, complete):
-    """severities is None when earlier findings could not be read."""
+    """severities is None when earlier findings could not be read, and holds None for an unknown severity."""
     if "high" in (severities or ()):
         return "block"
-    if severities is None or not (complete or severities):
+    if severities is None or None in severities or not (complete or severities):
         return "unsure"
     return "call" if severities else "safe"
 
