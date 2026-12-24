@@ -21,6 +21,7 @@ class Results:
     comments: list = field(default_factory=list)
     summaries: list = field(default_factory=list)
     diagrams: list = field(default_factory=list)
+    labels: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
     skipped: int = 0
@@ -79,6 +80,7 @@ def add(results, batch, report):
     results.summaries.append(report["summary"])
     if report.get("diagram"):
         results.diagrams.append(report["diagram"])
+    results.labels += [name for name in report.get("labels") or () if name not in results.labels]
     results.comments.extend(report["comments"])
     if warning := (report.get("coverage") or {}).get("warning"):
         results.warnings.add(warning)

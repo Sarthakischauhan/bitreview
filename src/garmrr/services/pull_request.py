@@ -10,12 +10,13 @@ import httpx
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import GUIDANCE, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, available_labels, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.comment import rank
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import presentation, threads
+from garmrr.agent.tools.label import MOST as MOST_LABELS
+from garmrr.services import presentation, threads, verdict
 from garmrr.services.batch_review import review_batches
 from garmrr.services.batching import select
 from garmrr.services.commands import TRUSTED, commands, helped, review_markers
@@ -33,11 +34,16 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     comments = list(pages(api, thread))
     request, full, paused, helps = commands(comments)
     # GitHub is the durable record. The local database can vanish when a host restarts.
-    markers = []
+    markers, reviews = [], []
     if publish:
         await coordinator.guard()
         help_reply(api, store, thread, set(helps) - helped(ours(comments)))
-        markers = review_markers(ours(pages(api, path + "/reviews")))
+        reviews = [r for r in pages(api, path + "/reviews") if (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
+        markers = review_markers([r.get("body") or "" for r in reviews])
+        # An approval covers one commit. Take it back before anything below can stop the next review.
+        old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
+        verdict.withdraw(api, path, old, "New commits arrived after this approval.")
+        reviews = [r for r in reviews if r not in old]
     key = f"{publish}:{path}:{sha}:{request}"
     if store.is_done(key):
         return
@@ -62,13 +68,13 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         annotate(observation, input={"pull_request": name, "sha": sha, "title": pr.get("title"), "publish": publish})
         await run_review(
             api, store, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record,
-            markers[-1][0] if markers else None, token,
+            markers[-1][0] if markers else None, token, reviews,
         )
-        annotate(observation, output={k: record.get(k) for k in ("status", "published", "comments")})
+        annotate(observation, output={k: record.get(k) for k in ("status", "published", "verdict", "event", "labels", "comments")})
 
 
 async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record,
-                     last_published=None, token=nullcontext):
+                     last_published=None, token=nullcontext, reviews=()):
     started = time.monotonic()
     pr = dict(pr, review_id=record["id"])
     files = list(pages(api, path + "/files"))
@@ -78,6 +84,8 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
+    if not since:  # Choosing labels takes the whole pull request.
+        pr["available_labels"] = available_labels(api, root, config.get("labels"), pr.get("labels") or ())
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
@@ -120,23 +128,39 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     if tools and not remote and not pr.get("snapshot"):
         coverage.append("repository tools unavailable, patch-only review")
     coverage += sorted(results.warnings)
-    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments)
+    earlier = verdict.completed([r.get("body") or "" for r in reviews])
+    complete = bool(results.reviewed and (remote or pr.get("snapshot")) and not (skipped or excluded or results.warnings)
+                    and (not since or since in earlier))
+    before = verdict.still_open(api, path, pr)
+    severities = None if before is None else before + [c["severity"] for c in comments]
+    if before is None and any(c["severity"] == "high" for c in comments):
+        severities = ["high"]
+    decision = verdict.decide(severities, complete)
+    event = verdict.event(decision, config, pr)
+    offered = {label["name"] for label in pr.get("available_labels") or ()}
+    labels = [name for name in results.labels if name in offered][:MOST_LABELS]
+    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments,
+                  verdict=decision, event=event, labels=labels)
     if not publish:
         show(comments)
+        print("dry run verdict", json.dumps(dict(verdict=decision, event=event, labels=labels)), flush=True)
     if publish and (batches or skipped):
         await coordinator.guard()
-        api.post(
-            path + "/reviews",
-            json=dict(
+        event = verdict.post(
+            api, path, dict(
                 commit_id=sha,
-                event="COMMENT",
+                event=event,
                 body=presentation.overview(
-                    marker, comments, results.summaries, results.diagrams, results.reviewed,
-                    bool(skipped or results.warnings), coverage),
+                    marker + verdict.COMPLETE * complete, comments, results.summaries, results.diagrams, results.reviewed,
+                    bool(skipped or results.warnings), coverage, decision),
                 comments=[presentation.inline(c) for c in comments],
             ),
-        ).raise_for_status()
-        record.update(status="published", published=len(comments))
+        )
+        if event == "COMMENT":  # An approval or block replaces the earlier one, a comment does not.
+            verdict.withdraw(api, path, [r for r in reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")],
+                             "Replaced by a newer review.")
+        labels = verdict.apply_labels(api, path, labels) if labels else []
+        record.update(status="published", published=len(comments), event=event, labels=labels)
     print(
         path,
         sha[:8],

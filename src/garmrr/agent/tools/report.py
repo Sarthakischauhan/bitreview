@@ -96,7 +96,7 @@ class Reporter:
                 "explanation": text("When it happens, what goes wrong and who is affected, in plain sentences"),
                 "fix": text("The smallest change that solves it"),
                 "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
-                                   "include them all with their indentation. Empty deletes them"),
+                                   "include them all with their indentation"),
                 "proof": text("Id returned by prove"),
                 "evidence": {"type": "array", "minItems": 1, "items": {
                     "type": "object", "required": ["path", "revision", "line", "code"], "properties": {

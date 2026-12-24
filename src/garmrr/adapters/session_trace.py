@@ -15,7 +15,7 @@ HIDDEN = {"provider_state", "tool_call_metadata"}
 
 
 class RefusalLimit(Addon):
-    """End a session that keeps sending reports garmrr refuses. Accepted findings are kept."""
+    """End a session that keeps making calls garmrr refuses. Accepted findings are kept."""
 
     name = "refusals"
     MAX = 5
@@ -24,10 +24,10 @@ class RefusalLimit(Addon):
         self.count = 0
 
     async def on_tool(self, *, tool_call, result):
-        refused = tool_call.name == "report" and str(result.content).startswith("refused:")
+        refused = str(result.content).startswith("refused:")
         self.count = self.count + 1 if refused else 0
         if self.count >= self.MAX:
-            raise HarnessLimitExceeded("refused_reports", self.count, self.MAX, "Too many refused reports in a row")
+            raise HarnessLimitExceeded("refused_calls", self.count, self.MAX, "Too many refused calls in a row")
 
 
 class SessionTrace(Addon):

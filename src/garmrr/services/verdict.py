@@ -1,0 +1,138 @@
+"""Whether a pull request looks safe to merge. Fixed rules decide, the model only supplies findings.
+
+GitHub keeps a bot's approval or block until the bot replaces or dismisses it, so old ones are withdrawn here.
+"""
+
+import os
+import re
+
+import httpx
+
+from garmrr.adapters.github.auth import pages
+from garmrr.services.commands import TRUSTED
+from garmrr.services.feedback import DISMISSED
+from garmrr.services.presentation import severity
+
+# Left in a review that covered every changed file, so an incremental review can build on it.
+COMPLETE = "<!-- garmrr-complete -->"
+EVENTS = {"safe": ("approve", "APPROVE"), "block": ("block", "REQUEST_CHANGES")}
+THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 50, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { isResolved resolvedBy { login } comments(first: 50) { nodes {
+        author { login __typename } authorAssociation body
+        reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
+      } } }
+    }
+  } }
+}"""
+
+
+def threads(api, repo, number):
+    owner, name = repo.split("/")
+    after = None
+    while True:
+        variables = dict(owner=owner, name=name, number=int(number), after=after)
+        response = api.post("/graphql", json={"query": THREADS, "variables": variables}).raise_for_status().json()
+        if response.get("errors"):
+            raise ValueError("GraphQL error")
+        page = response["data"]["repository"]["pullRequest"]["reviewThreads"]
+        yield from page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return
+        after = page["pageInfo"]["endCursor"]
+
+
+def still_open(api, path, pr):
+    """Severities of earlier findings nobody has dealt with, or None if GitHub could not say.
+
+    Anyone can react on a public repository and authors can resolve threads on their own pull request,
+    so only people who can write to the repository count.
+    """
+    root, number = path.rsplit("/pulls/", 1)
+    bot = os.environ["BOT_LOGIN"].removesuffix("[bot]")
+    outsider = None if pr.get("author_association") in TRUSTED else (pr.get("user") or {}).get("login")
+    writers = {}
+
+    def writes(login):
+        if login not in writers:
+            response = api.get(f"{root}/collaborators/{login}/permission")
+            writers[login] = response.is_success and response.json().get("permission") in ("admin", "write")
+        return writers[login]
+
+    def handled(thread, first, replies):
+        if thread["isResolved"] and (outsider is None or (thread["resolvedBy"] or {}).get("login") != outsider):
+            return True
+        if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
+            return True
+        return any(writes(r["user"]["login"]) for r in first["reactions"]["nodes"] if r["user"])
+
+    try:
+        if not any((c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"] for c in pages(api, path + "/comments")):
+            return []
+        found = []
+        for thread in threads(api, root.removeprefix("/repos/"), number):
+            first, *replies = thread["comments"]["nodes"] or [None]
+            author = (first or {}).get("author") or {}
+            if (author.get("login"), author.get("__typename")) != (bot, "Bot"):
+                continue
+            if not handled(thread, first, replies):
+                found.append(severity(first["body"]))
+        return found
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        print(path, "open findings unknown", type(error).__name__, flush=True)
+        return None
+
+
+def decide(severities, complete):
+    """severities is None when earlier findings could not be read."""
+    if "high" in (severities or ()):
+        return "block"
+    if severities is None or not (complete or severities):
+        return "unsure"
+    return "call" if severities else "safe"
+
+
+def event(verdict, config, pr):
+    """The kind of GitHub review to post. Approving or blocking is off until .garmrr.json turns it on."""
+    setting, name = EVENTS.get(verdict, (None, "COMMENT"))
+    if not config.get(setting) or (name == "APPROVE" and pr.get("author_association") not in TRUSTED):
+        return "COMMENT"
+    return name
+
+
+def completed(bodies):
+    """Commits whose review covered the whole pull request."""
+    return {m[1] for body in bodies if COMPLETE in body and (m := re.search(r"<!-- garmrr:([0-9a-f]+):", body))}
+
+
+def post(api, path, review):
+    """GitHub refuses some approvals, such as on the app's own pull request. The findings still matter."""
+    response = api.post(path + "/reviews", json=review)
+    if response.status_code == 422 and review["event"] != "COMMENT":
+        print(path, "GitHub refused", review["event"], "so posting a comment instead", flush=True)
+        review = dict(review, event="COMMENT")
+        response = api.post(path + "/reviews", json=review)
+    response.raise_for_status()
+    return review["event"]
+
+
+def withdraw(api, path, reviews, reason):
+    """Dismiss garmrr's own earlier approvals and blocks."""
+    for review in reviews:
+        try:
+            api.put(f"{path}/reviews/{review['id']}/dismissals", json={"message": reason}).raise_for_status()
+        except httpx.HTTPError as error:
+            print(path, "could not withdraw", review["state"], type(error).__name__, flush=True)
+
+
+def apply_labels(api, path, names):
+    """Add labels last. A review that is already posted must not fail over them."""
+    root, number = path.rsplit("/pulls/", 1)
+    try:
+        api.post(f"{root}/issues/{number}/labels", json={"labels": names}).raise_for_status()
+        return names
+    except httpx.HTTPError as error:
+        print(path, "labels not added", type(error).__name__, flush=True)
+        return []

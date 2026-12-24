@@ -36,6 +36,8 @@ reactions = {
 def github(broken=False, posts=None):
     def handle(req):
         path = req.url.path
+        if path == "/graphql":  # A read, even though it is a POST.
+            return httpx.Response(404)
         if req.method == "POST":
             posts.append(req)
             return httpx.Response(201, json={})

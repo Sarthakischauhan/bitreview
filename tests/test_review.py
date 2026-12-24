@@ -42,7 +42,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(review["commit_id"], "abc")
         self.assertEqual(review["comments"], [
             presentation.inline(dict(block, severity="high")), presentation.inline(dict(other, severity="medium"))])
-        self.assertIn("dug up 2 bugs\n\nChange\n", review["body"])
+        self.assertIn("dug up 2 bugs\n\n⛔ **Fix before merging.**", review["body"])
+        self.assertIn("\n\nChange\n", review["body"])
 
     def test_request_budget_splits_and_skips_only_oversized_files(self):
         from garmrr.settings import RunPolicy
@@ -119,6 +120,8 @@ class Tests(unittest.TestCase):
 
         def handle(req):
             path = req.url.path
+            if path == "/graphql":  # A read, even though it is a POST.
+                return httpx.Response(404)
             if req.method == "POST":
                 posts.append((path, json.loads(req.content)))
                 return httpx.Response(201, json={})

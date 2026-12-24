@@ -7,6 +7,14 @@ TAG_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, TAGS.values()))})(?: ·
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
 
+HOW = "Resolve a thread or 👎 a finding to settle it, then comment `/garmrr`."
+VERDICTS = {
+    "safe": "✅ **Looks safe to merge.** Every changed file was reviewed and no findings are open.",
+    "call": f"🤔 **Your call.** Only medium findings are open. {HOW}",
+    "block": f"⛔ **Fix before merging.** At least one high finding is open. {HOW}",
+    "unsure": "🔍 **Can't say if it is safe to merge.** Part of this pull request could not be checked.",
+}
+
 HELP = """Garmr knows these tricks. Post one as a whole top-level PR comment:
 
 | Command | Trick | What it does |
@@ -30,6 +38,12 @@ def plain(body):
     return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", body or "")).strip()
 
 
+def severity(body):
+    """The severity a posted comment shows. Comments from before tags existed count as medium."""
+    line = TAG_LINE.search(body or "")
+    return "high" if line and TAGS["high"] in line[0] else "medium"
+
+
 def inline(finding):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
@@ -37,9 +51,11 @@ def inline(finding):
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
 
 
-def headline(findings, reviewed, partial):
+def headline(findings, reviewed, partial, verdict=None):
     if findings:
         return f"## 🐾 Garmr dug up {len(findings)} bug{'s' * (len(findings) != 1)}"
+    if verdict in ("call", "block"):  # Earlier findings are still open.
+        return "## 🐾 Garmr found no new bugs"
     if reviewed and partial:
         return "## 🐾 Garmr found no bugs in the part it got to sniff"
     if reviewed:
@@ -61,10 +77,10 @@ def drawing(diagram):
     return f"```mermaid\n{diagram}\n```\n<sub>Thick or solid arrows are what this PR changes.</sub>"
 
 
-def overview(marker, findings, summaries, diagrams, reviewed, partial, coverage):
+def overview(marker, findings, summaries, diagrams, reviewed, partial, coverage, verdict=None):
     """The review body: what changed, what was found, then the small print."""
     changes = summaries if len(summaries) == 1 else [f"- {s}" for s in summaries]
-    parts = [f"{marker}\n{headline(findings, reviewed, partial)}", "\n".join(changes)]
+    parts = [f"{marker}\n{headline(findings, reviewed, partial, verdict)}", VERDICTS.get(verdict), "\n".join(changes)]
     parts += map(drawing, diagrams)
     if findings:
         parts += [table(findings), FEEDBACK]

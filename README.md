@@ -19,7 +19,7 @@
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
-Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
+Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It approves or requests changes only where you turn that on, and never merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
@@ -73,7 +73,10 @@ Configure each repository with an optional `.garmrr.json` on its base branch.
     {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
   ],
   "guidance": ["AGENTS.md", "CLAUDE.md"],
-  "min_severity": "medium"
+  "min_severity": "medium",
+  "approve": true,
+  "block": true,
+  "labels": ["bug", "enhancement", "documentation"]
 }
 ```
 
@@ -82,7 +85,27 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - path_rules adds up to 30 rule sets that apply only to batches containing a matching file.
 - guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
 - min_severity set to high drops medium findings after verification.
+- approve, block and labels are off by default. See [Verdicts and labels](#verdicts-and-labels).
 - Existing `max_comments` settings are ignored. Reviews have no finding count limit.
+
+## Verdicts and labels
+
+Every review says whether the pull request looks safe to merge. Fixed rules decide from the open findings, not the model.
+
+| Verdict | When | GitHub review |
+| --- | --- | --- |
+| Looks safe to merge | Every changed file was reviewed with repository tools and no finding is open | Approves with `"approve": true` |
+| Your call | Only medium findings are open | Comment |
+| Fix before merging | A high finding is open | Requests changes with `"block": true` |
+| Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable | Comment |
+
+- Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
+- Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
+- An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. To close the short gap before it does, also turn on **Dismiss stale approvals** in branch protection.
+- After an incomplete review, `/garmrr full` checks everything again.
+- Findings still come from a model that reads the pull request, so an approval is not a security review. Keep a human approval on sensitive branches.
+
+`labels` lets Garmr add up to three existing labels when it reviews the whole pull request. Use a list to limit it to those names, or `true` for any label. Prefer a list if a label starts automation. It never creates or removes labels.
 
 ## Learning
 
