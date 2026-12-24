@@ -11,6 +11,7 @@ from fastapi import APIRouter, Request, Response
 
 from garmrr.adapters.github.auth import allowed
 from garmrr.models.commands import TRUSTED, is_command
+from garmrr.models.job import Job
 from garmrr.services import jobs
 from garmrr.services.pull_request import handle
 
@@ -24,31 +25,21 @@ def signed(secret, body, signature):
 
 
 def route(event, payload):
+    """The job an event asks for, or None."""
     installation = (payload.get("installation") or {}).get("id")
     repo = (payload.get("repository") or {}).get("full_name")
-    action = payload.get("action")
-    comment = payload.get("comment") or {}
-    human = (comment.get("user") or {}).get("type") != "Bot"
-    command = comment.get("author_association") in TRUSTED and is_command(comment.get("body"))
     if not installation or not repo:
         return None
-    if event == "pull_request" and action in ACTIONS:
-        return installation, repo, payload["pull_request"]["number"], "review"
-    if (
-        event == "issue_comment"
-        and action == "created"
-        and human
-        and "pull_request" in (payload.get("issue") or {})
-        and command
-    ):
-        return installation, repo, payload["issue"]["number"], "review"
-    if (
-        event == "pull_request_review_comment"
-        and action == "created"
-        and human
-        and (command or comment.get("in_reply_to_id"))
-    ):
-        return installation, repo, payload["pull_request"]["number"], "review" if command else "chat"
+    if event == "pull_request" and payload.get("action") in ACTIONS:
+        return Job(installation, repo, payload["pull_request"]["number"], "review")
+    comment = payload.get("comment") or {}
+    if payload.get("action") != "created" or (comment.get("user") or {}).get("type") == "Bot":
+        return None
+    command = comment.get("author_association") in TRUSTED and is_command(comment.get("body"))
+    if event == "issue_comment" and command and "pull_request" in (payload.get("issue") or {}):
+        return Job(installation, repo, payload["issue"]["number"], "review")
+    if event == "pull_request_review_comment" and (command or comment.get("in_reply_to_id")):
+        return Job(installation, repo, payload["pull_request"]["number"], "review" if command else "chat")
     return None
 
 

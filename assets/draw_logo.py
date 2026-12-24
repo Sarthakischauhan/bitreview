@@ -1,5 +1,7 @@
 import sys
+
 from PIL import Image
+
 half = """
 ................................
 ................................
@@ -49,5 +51,5 @@ img = Image.new("RGB", (n, n))
 for y, row in enumerate(rows):
     for x, c in enumerate(row):
         img.putpixel((x, y), tuple(int(colors[c][i:i + 2], 16) for i in (1, 3, 5)))
-for size in (512, 256, 128, 32):
+for size in (512, 256):
     img.resize((size, size), Image.NEAREST).save(f"{out}/garmrr-{size}.png")

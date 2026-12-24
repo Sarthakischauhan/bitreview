@@ -1,1 +1,1 @@
-"""Garmrr storage."""
+"""Everything stored in SQLite."""

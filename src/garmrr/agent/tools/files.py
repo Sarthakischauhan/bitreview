@@ -1,4 +1,7 @@
-"""Read-only repository tools over pinned base and head snapshots. No network, no credentials."""
+"""Read-only repository tools over pinned base and head snapshots. No network, no credentials.
+
+This file is copied into the sandbox, so it stays one file and imports only the standard library at the top.
+"""
 
 import json
 import os
@@ -9,7 +12,6 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-SNAPSHOT_ROOT = None
 MAX_FILE = 1_000_000
 MAX_FILES = 20_000
 PER_CALL = 32_000
@@ -41,23 +43,12 @@ def resolve(ref):
     parts = ref.split("/")
     if any(p in ("", ".", "..") for p in parts):
         return None
-    path = Path(SNAPSHOT_ROOT or os.getenv("SNAPSHOT_ROOT", "/snapshots"))
+    path = Path(os.getenv("SNAPSHOT_ROOT", "/snapshots"))
     for part in parts:
         path = path / part
         if path.is_symlink():
             return None
     return path if path.is_dir() or path.is_file() else None
-
-
-def snapshot_from_files(root, name, files):
-    """Write a snapshot directory root/name from {relative path: text}, for fixtures and tests."""
-    folder = Path(root) / name
-    for rel, text in files.items():
-        target = folder / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
 
 
 def clean(path):
@@ -104,7 +95,6 @@ class RepoTools:
         self.max_calls, self.max_bytes = max_calls, max_bytes
         self.history = Path(history) if history else None
         self.calls = self.used = 0
-        self.log = []
         self.reads = set()
         self._files = {}
 
@@ -164,9 +154,7 @@ class RepoTools:
 
     # accounting
 
-    def run(self, name, args, fn):
-        args = {k: v for k, v in args.items() if v is not None}
-        paths = []
+    def run(self, name, fn):
         if (self.max_calls is not None and self.calls >= self.max_calls) or (
             self.max_bytes is not None and self.used >= self.max_bytes
         ):
@@ -177,7 +165,7 @@ class RepoTools:
         else:
             self.calls += 1
             try:
-                text = fn(paths)
+                text = fn()
             except ToolError as error:
                 text = f"error: {error}"
             except Exception as error:
@@ -192,7 +180,6 @@ class RepoTools:
                 keep = max(0, room - len(note))
                 text = (data[:keep].decode("utf-8", "ignore") + note).encode()[:room].decode("utf-8", "ignore")
             self.used += len(text.encode())
-        self.log.append({"tool": name, "args": args, "paths": sorted(set(paths)), "bytes": len(text.encode())})
         return text
 
     # search engine: ripgrep with a Python fallback, both filtered through the same boundaries
@@ -267,12 +254,10 @@ class RepoTools:
     # tools
 
     def read_file(self, path, start_line=1, end_line=None, revision="head"):
-        return self.run("read_file", dict(path=path, start_line=start_line, end_line=end_line, revision=revision),
-                        lambda paths: self.excerpt(paths, path, start_line, end_line, revision))
+        return self.run("read_file", lambda: self.excerpt(path, start_line, end_line, revision))
 
-    def excerpt(self, paths, path, start_line, end_line, revision):
+    def excerpt(self, path, start_line, end_line, revision):
         rel, _ = self.locate(revision, path)
-        paths.append(rel)
         lines = self.lines(revision, rel)
         if lines is None:
             raise ToolError(f"{rel} is binary or larger than 1 MB")
@@ -289,7 +274,7 @@ class RepoTools:
         return "\n".join(body)
 
     def read_base_version(self, path, start_line=1, end_line=None):
-        def go(paths):
+        def go():
             rel = clean(path)
             self.root("base")
             try:
@@ -299,14 +284,13 @@ class RepoTools:
                     self.locate("head", rel)
                 except ToolError:
                     raise ToolError(f"{rel} not found at base or head") from None
-                paths.append(rel)
                 return f"{rel} is new in head; it has no base version"
-            return self.excerpt(paths, rel, start_line, end_line, "base")
+            return self.excerpt(rel, start_line, end_line, "base")
 
-        return self.run("read_base_version", dict(path=path, start_line=start_line, end_line=end_line), go)
+        return self.run("read_base_version", go)
 
     def search_code(self, pattern, path_glob=None, revision="head", regex=False):
-        def go(paths):
+        def go():
             if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
                 raise ToolError("pattern must be 1 to 200 characters")
             hits, more = self.scan(revision, pattern, 50, regex=bool(regex), glob=path_glob or None)
@@ -314,7 +298,6 @@ class RepoTools:
                 return f"no matches for {pattern!r} at {revision}"
             out, last = [], None
             for rel in dict.fromkeys(rel for rel, _, _ in hits):
-                paths.append(rel)
                 lines = self.lines(revision, rel) or []
                 wanted = {n for r, n, _ in hits if r == rel}
                 shown = sorted({i for n in wanted for i in range(n - 2, n + 3) if 1 <= i <= len(lines)})
@@ -328,13 +311,12 @@ class RepoTools:
                 out.append("[50 matches shown; narrow the pattern or path_glob for more]")
             return "\n".join(out)
 
-        return self.run("search_code", dict(pattern=pattern, path_glob=path_glob, revision=revision, regex=regex), go)
+        return self.run("search_code", go)
 
     def find_references(self, symbol, revision="head"):
-        def go(paths):
+        def go():
             name = identifier(symbol)
             hits, more = self.scan(revision, name, 60, word=True, accept=word_match(name))
-            paths.extend(rel for rel, _, _ in hits)
             if not hits:
                 return f"no references to {name} at {revision}"
             out = [f"{rel}@{revision}:{n}: {clip(text.strip())}" for rel, n, text in hits]
@@ -342,10 +324,10 @@ class RepoTools:
                 out.append("[60 references shown; use search_code with path_glob to narrow]")
             return "\n".join(out)
 
-        return self.run("find_references", dict(symbol=symbol, revision=revision), go)
+        return self.run("find_references", go)
 
     def find_callers(self, symbol, revision="head"):
-        def go(paths):
+        def go():
             name = identifier(symbol)
             call = re.compile(r"(?<![\w$])" + re.escape(name) + r"\s*\(")
             define = re.compile(
@@ -360,16 +342,15 @@ class RepoTools:
                 return f"no call sites of {name} at {revision} (definitions excluded)"
             out = []
             for rel, n, text in hits:
-                paths.append(rel)
                 out.append(f"{rel}@{revision}:{n} in {enclosing(self.lines(revision, rel) or [], n)}: {clip(text.strip())}")
             if more:
                 out.append("[40 call sites shown]")
             return "\n".join(out)
 
-        return self.run("find_callers", dict(symbol=symbol, revision=revision), go)
+        return self.run("find_callers", go)
 
     def git_history(self, path):
-        def go(paths):
+        def go():
             rel = clean(path)
             if not self.visible(rel):
                 raise ToolError(f"{rel} not found")
@@ -379,7 +360,6 @@ class RepoTools:
                 entries = None
             if not isinstance(entries, list):
                 return "history unavailable"
-            paths.append(rel)
             rows = [e for e in entries if isinstance(e, dict) and e.get("path") == rel][:10]
             if not rows:
                 return f"no recorded commits for {rel} (history covers only changed files)"
@@ -389,10 +369,10 @@ class RepoTools:
                 for e in rows
             )
 
-        return self.run("git_history", dict(path=path), go)
+        return self.run("git_history", go)
 
     def find_related_tests(self, path):
-        def go(paths):
+        def go():
             rel = clean(path)
             revision = "head"
             try:
@@ -429,11 +409,10 @@ class RepoTools:
             found.sort()
             out = []
             for _, test, n, line in found[:15]:
-                paths.append(test)
                 out.append(f"{test}@{revision}:{n}: {clip(line.strip())}")
             return "\n".join(out)
 
-        return self.run("find_related_tests", dict(path=path), go)
+        return self.run("find_related_tests", go)
 
     def tools(self, wrap=None):
         from core_harness import Tool

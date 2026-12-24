@@ -62,6 +62,14 @@ class Lease:
             self.until = started + LEASE - MARGIN
         return result["state"]
 
+    async def release(self, reason=None):
+        """Give the pull request back. If this fails, the lease simply runs out."""
+        self.reason = reason
+        try:
+            await self.send("release")
+        except (httpx.HTTPError, ValueError, KeyError):
+            log.warning("Lease release failed, waiting for expiry")
+
     async def confirm(self, action):
         """Ride out coordinator blips while the last confirmed lease still protects this run."""
         while True:

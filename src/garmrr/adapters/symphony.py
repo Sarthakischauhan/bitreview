@@ -7,6 +7,12 @@ import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
 
+import core_ai
+import core_harness
+from core_harness import Addon, HarnessLimitExceeded, PersistenceAddon
+
+from garmrr.adapters.session_trace import SessionTrace
+from garmrr.adapters.symphony_journal import CheckpointJournal
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
@@ -19,23 +25,33 @@ class OutOfQuota(RuntimeError):
     """The model account cannot pay for more calls, so trying again is pointless."""
 
 
+class RefusalLimit(Addon):
+    """End a session that keeps making calls garmrr refuses. Accepted findings are kept."""
+
+    name = "refusals"
+    MAX = 5
+
+    def __init__(self):
+        self.count = 0
+
+    async def on_tool(self, *, tool_call, result):
+        refused = str(result.content).startswith("refused:")
+        self.count = self.count + 1 if refused else 0
+        if self.count >= self.MAX:
+            raise HarnessLimitExceeded("refused_calls", self.count, self.MAX, "Too many refused calls in a row")
+
+
 async def live(model, system, data, tools, limits, *, reasoning_effort=None):
-    from core_ai import build_default_registry
-    from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded, PersistenceAddon
-
-    from garmrr.adapters.session_trace import RefusalLimit, SessionTrace
-    from garmrr.adapters.symphony_journal import CheckpointJournal
-
     directory = Settings.load().session_dir
     started = time.monotonic()
     trace = SessionTrace(model, reasoning_effort)
-    async with aclosing(build_default_registry()) as registry:
-        agent = CoreHarness(
+    async with aclosing(core_ai.build_default_registry()) as registry:
+        agent = core_harness.CoreHarness(
             registry=registry,
             model_id=model,
             reasoning_effort=reasoning_effort,
             system_prompt=system,
-            config=HarnessConfig(**limits),
+            config=core_harness.HarnessConfig(**limits),
             tools=list(tools),
             session_id=uuid.uuid4().hex,
             addons=[trace, RefusalLimit(),
@@ -73,8 +89,6 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
 
     With outcome, a session that hits a limit still returns what it collected, and stopped names the limit.
     """
-    from core_harness import HarnessLimitExceeded
-
     settings = Settings.load()
     if limits is None:
         limits = policy().limits(stage)

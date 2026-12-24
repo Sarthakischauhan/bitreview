@@ -1,5 +1,3 @@
-import worker from "./worker.mjs";
-
 // One SQLite-backed object per installation/repository/PR. Store receipts
 // separately so later deliveries cannot overwrite an earlier completion.
 export class ReviewOwner {
@@ -71,26 +69,3 @@ export class ReviewOwner {
     if (keep) await this.storage.setAlarm(now+86400000);
   }
 }
-
-export default {
-  queue: worker.queue,
-  async fetch(request, env) {
-    if (new URL(request.url).pathname !== "/lease") return worker.fetch(request, env);
-    const sig = request.headers.get("X-Garmrr-Lease");
-    if (!env.QUEUE_SECRET || request.method !== "POST" || !/^[0-9a-f]{64}$/.test(sig ?? ""))
-      return new Response(null, {status:401});
-    if (Number(request.headers.get("Content-Length")) > 2048) return new Response(null,{status:413});
-    const body = await request.text();
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey("raw", enc.encode(env.QUEUE_SECRET),
-      {name:"HMAC",hash:"SHA-256"},false,["verify"]);
-    const mac = Uint8Array.from(sig.match(/../g), b=>parseInt(b,16));
-    if (!await crypto.subtle.verify("HMAC", key, mac, enc.encode("lease:"+body)))
-      return new Response(null,{status:401});
-    const msg = JSON.parse(body);
-    if (!Number.isInteger(msg.timestamp) || Math.abs(Date.now()/1000-msg.timestamp)>30 ||
-        !["claim","renew","finish","release"].includes(msg.action))
-      return new Response(null,{status:400});
-    return env.OWNERS.getByName(msg.scope).fetch("https://owner.internal/", {method:"POST",body});
-  }
-};

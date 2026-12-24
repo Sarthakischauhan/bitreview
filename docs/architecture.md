@@ -12,9 +12,9 @@ The [package map](../README.md#folder-structure) describes each directory. Garmr
 
 1. GitHub calls the Cloudflare Worker, which checks the signature and puts the event on a Queue. The Queue delivers it to `/jobs` on garmrr with a second signature.
 2. garmrr claims a 90-second lease for the pull request from a Durable Object and renews it while it works. Only one job per PR runs at a time. A job gets three attempts, or one if the model account is out of quota. Then garmrr says so in a comment on the pull request. See [failure behavior](render.md#failure-behavior-and-limits).
-3. The pull request service reads policy from the base branch, preferring `.garmrr.json` and falling back to `.bitreview.json`. It accepts legacy `/bitreview` commands and recognizes earlier bot review markers. It prepares pinned snapshots when `REPO_TOOLS=true`.
+3. The pull request service reads `.garmrr.json` from the base branch. It prepares pinned snapshots when `REPO_TOOLS=true`.
 4. The agent reviews each batch in one loop. It reads any file in base or head, tests ideas with `prove` when a sandbox is configured, and calls `report` for each bug. `report` checks the changed line, the quoted evidence, the proof id and earlier comments. A refusal goes back to the agent, which can correct it. Refusals are stored in the run report.
-5. The worker filters exact repeats, ranks high severity first and publishes every eligible finding across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
+5. garmrr filters exact repeats, ranks high severity first and publishes every eligible finding across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
 
 ## Commands
 
@@ -46,4 +46,4 @@ Run `uv sync --locked --all-extras` and activate the environment.
 
 ## Verification
 
-See [AGENTS.md](../AGENTS.md) for the commands. CI also builds both Docker images and sends a signed event through the running Compose setup. A replay of the recorded Terra output for Symphony PR 270 retained five seeded findings through verification and ranking, compared with the earlier three-finding cap. This used reconstructed anchors and recorded responses. It measures filtering only. The private trace is excluded from the repository.
+See [AGENTS.md](../AGENTS.md) for the commands. CI also builds both Docker images and sends a signed event through the running Compose setup.

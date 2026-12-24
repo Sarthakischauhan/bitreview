@@ -2,17 +2,16 @@
 
 import asyncio
 import logging
-import os
 from contextlib import suppress
 from functools import partial
 
-import httpx
-
 from garmrr.adapters.coordinator import Lease, active
+from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.symphony import OutOfQuota
 from garmrr.models.text import reason
 from garmrr.repositories.database import connect
 from garmrr.services import failures
+from garmrr.settings import Settings
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ async def execute(job, lease, handle):
             try:
                 if lease.current and not await asyncio.to_thread(lease.current):
                     return
-            except httpx.HTTPError as exc:
+            except GitHubError as exc:
                 # Advisory only. The pipeline checks the head again before it publishes.
                 log.warning("Head check skipped after %s", type(exc).__name__)
 
@@ -51,12 +50,7 @@ async def execute(job, lease, handle):
         log.warning("Review interrupted for %s by %s", lease.fields["delivery"], reason(exc))
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
-        if isinstance(exc, OutOfQuota):
-            lease.reason = "quota"
-        try:
-            await lease.send("release")
-        except (httpx.HTTPError, ValueError, KeyError):
-            log.warning("Lease release failed, waiting for expiry")
+        await lease.release("quota" if isinstance(exc, OutOfQuota) else None)
     finally:
         active.reset(token)
         for task in (run, beat):
@@ -100,7 +94,7 @@ async def dispatch(tasks, job, message, handle):
     if message["event"] == "pull_request":
         sha = (message["payload"]["pull_request"].get("head") or {}).get("sha")
     lease = Lease(job, message["delivery"], sha)
-    if len(tasks) >= int(os.getenv("REVIEW_WORKERS", "1")):
+    if len(tasks) >= Settings.load().workers:
         return "pending"
     # Reserve capacity before awaiting the claim so concurrent HTTP requests
     # cannot both take the final slot.

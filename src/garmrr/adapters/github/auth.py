@@ -1,4 +1,4 @@
-"""GitHub App authentication and paginated REST reads; the only module that reads the app key."""
+"""GitHub App authentication and paginated REST reads. The only module that reads the app key."""
 
 import os
 import threading
@@ -8,6 +8,8 @@ from pathlib import Path
 
 import httpx
 import jwt
+
+GitHubError = httpx.HTTPError  # What services catch, so only adapters know the HTTP client.
 
 
 def app_token():
@@ -20,13 +22,13 @@ def app_token():
     )
 
 
-def client(token, transport=None):
+def connect(transport=None, **options):
     return httpx.Client(
-        base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
-        headers={"Authorization": "Bearer " + token},
-        timeout=30,
-        transport=transport,
-    )
+        base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"), timeout=30, transport=transport, **options)
+
+
+def client(token, transport=None):
+    return connect(transport, headers={"Authorization": "Bearer " + token})
 
 
 def allowed(installation):
@@ -35,14 +37,11 @@ def allowed(installation):
     return not ids or "*" in ids or str(installation) in ids
 
 
-def pages(api, path, field=None):
+def pages(api, path):
     page = 1
     while True:
-        response = api.get(
-            path, params=dict(per_page=100, page=page)
-        ).raise_for_status()
-        data = response.json()
-        yield from data[field] if field else data
+        response = api.get(path, params=dict(per_page=100, page=page)).raise_for_status()
+        yield from response.json()
         if "next" not in response.links:
             break
         page += 1
@@ -73,10 +72,7 @@ class InstallationAuth(httpx.Auth):
 
 
 def installation_client(installation, transport=None):
-    return httpx.Client(
-        base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
-        auth=InstallationAuth(installation, transport), timeout=30, transport=transport,
-    )
+    return connect(transport, auth=InstallationAuth(installation, transport))
 
 
 @contextmanager

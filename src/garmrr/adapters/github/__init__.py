@@ -1,1 +1,1 @@
-"""GitHub App authentication, snapshots, feedback and discussion threads."""
+"""GitHub: signing in, pull requests, files at a commit and local snapshots."""

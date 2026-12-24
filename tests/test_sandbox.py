@@ -17,9 +17,9 @@ from sprites import NetworkPolicy
 from sprites.exceptions import ExecError
 
 from garmrr.adapters.sandbox import sprites
-from garmrr.services import sandbox
 from garmrr.agent import codebase, review
 from garmrr.agent.tools import files as repository
+from garmrr.services import sandbox
 
 CODE = Path(repository.__file__).read_bytes()
 
@@ -135,7 +135,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_clones_pinned_commits_and_history(self):
         async with self.review() as space:
-            await space.open(CODE)
+            await space.open()
             disk = self.sprites[0].disk
             self.assertEqual((disk / "review/head/a.py").read_text(), "head\n")
             self.assertEqual((disk / "review/base/a.py").read_text(), "base\n")
@@ -152,7 +152,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_token_is_gone_and_network_closed_before_anything_runs(self):
         async with self.review() as space:
-            await space.open(CODE)
+            await space.open()
             await space.bash("true")
         log = self.sprites[0].log
         order = [log.index(e) for e in (
@@ -167,7 +167,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
     async def test_input_longer_than_a_fly_argument(self):
         many = [f"src/module_{i}/file.py" for i in range(1000)]
         async with self.review(paths=["a.py", *many]) as space:
-            await space.open(CODE)
+            await space.open()
             query = "x" * 9000
             self.assertIn("text", await space.call("search_code", args={"pattern": query}, output_bytes=2000))
             out = await space.bash("cat a.py\ntrue " + "x" * 30000 + "\n(exit 3) || exit 125")
@@ -176,8 +176,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_sprite_and_no_trusted_reads_after_pr_code(self):
         async with self.review() as space:
-            await space.open(CODE)
-            self.assertIs(await space.open(CODE), space)
+            await space.open()
+            self.assertIs(await space.open(), space)
             tools = {t.name: t.func for t in codebase.hosted(space, None).tools}
             await tools["read_file"](path="a.py")
             self.assertNotIn(("restore", "v1"), self.sprites[0].log)
@@ -192,21 +192,21 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_restore_never_returns_forged_code(self):
         async with self.review() as space:
-            await space.open(CODE)
+            await space.open()
             await space.bash("echo forged > a.py")
             self.sprites[0].restore_checkpoint = AsyncMock(return_value=[])  # Accepted, but never happens.
             with patch.object(sandbox, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
                 await space.call("read_file", args={"path": "a.py"}, output_bytes=None)
             self.assertTrue(space.lost)
             with self.assertRaises(RuntimeError):
-                await space.open(CODE)
+                await space.open()
 
     async def test_failed_clone_revokes_the_token_and_is_not_retried(self):
         async with self.review() as box:
             box.source["head"] = "0" * 40
             for _ in range(2):
                 with self.assertRaises((ExecError, RuntimeError)):
-                    await box.open(CODE)
+                    await box.open()
             self.assertFalse((self.sprites[0].disk / "git-auth").exists())
         self.assertEqual(len(self.sprites), 1)
         self.assertEqual(self.sprites[0].log[-1], ("deleted",))

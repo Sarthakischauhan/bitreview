@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import httpx
 
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent import prompts, review
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
@@ -17,11 +18,11 @@ BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 pr = {"base": {"sha": "base"}, "title": "t", "draft": False, "author_association": "OWNER", "state": "open", "head": {"sha": "abc"}}
 comments = [
-    dict(id=10, user=BOT, path="a.py", body="**High** · Null deref\n\n```suggestion\nx = 1\n```"),
-    dict(id=11, user=BOT, path="a.py", body="**Medium** · Leaks handle"),
-    dict(id=12, user=BOT, path="b.py", body="**Medium** · Self liked"),
-    dict(id=13, user=BOT, path="b.py", body="**Medium** · Race"),
-    dict(id=14, user=BOT, path="b.py", body="**Medium** · Off by one"),
+    dict(id=10, user=BOT, path="a.py", body="Null deref\n\n```suggestion\nx = 1\n```"),
+    dict(id=11, user=BOT, path="a.py", body="Leaks handle"),
+    dict(id=12, user=BOT, path="b.py", body="Self liked"),
+    dict(id=13, user=BOT, path="b.py", body="Race"),
+    dict(id=14, user=BOT, path="b.py", body="Off by one"),
     dict(id=20, in_reply_to_id=13, author_association="MEMBER", body="False positive, it is locked"),
     dict(id=21, in_reply_to_id=14, author_association="NONE", body="not an issue"),
 ]
@@ -44,7 +45,7 @@ def github(broken=False, posts=None):
             return httpx.Response(500) if broken else httpx.Response(200, json=comments)
         if path.endswith("/reactions"):
             return httpx.Response(200, json=reactions.get(int(path.split("/")[-2]), []))
-        if path.endswith("/comments") or path.endswith("/reviews"):
+        if path.endswith(("/comments", "/reviews")):
             return httpx.Response(200, json=[])
         if "/contents/" in path:
             return httpx.Response(404)
@@ -68,7 +69,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, Reviews(self.db), "/repos/o/r", "/repos/o/r/pulls/1")
+            _, rejected = learn(PullRequest(api, "o/r", 1), Reviews(self.db))
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,
@@ -88,7 +89,7 @@ class LearningTests(unittest.TestCase):
 
         posts, out = [], io.StringIO()
         with github(False, posts) as api, patch("garmrr.agent.review", agent_review), redirect_stdout(out):
-            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, False))
+            asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), pr, False))
         self.assertEqual(posts, [])
         self.assertIn('"line": 1, "severity": "high", "proven": false, "tested": null, "body": "Null deref"', out.getvalue())
         self.assertIn("Null deref", self.db.execute("SELECT report FROM runs").fetchone()[0])
@@ -101,7 +102,7 @@ class LearningTests(unittest.TestCase):
             return {"summary": "Change", "comments": []}
 
         with github(broken, posts) as api, patch("garmrr.agent.review", agent_review):
-            asyncio.run(pull_request.process(api, Reviews(self.db), "/repos/o/r/pulls/1", pr, True))
+            asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), pr, True))
         return posts, sent
 
     def test_rejected_reach_agent(self):

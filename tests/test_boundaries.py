@@ -72,7 +72,7 @@ class Boundaries(unittest.TestCase):
 
     def test_scanner_sees_imports(self):
         imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
-        self.assertLessEqual({"garmrr.services.batch_review", "garmrr.services.sandbox"}, imported)
+        self.assertLessEqual({"garmrr.services.review", "garmrr.services.threads"}, imported)
 
     def test_every_package_has_a_layer(self):
         packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
@@ -97,6 +97,10 @@ class Boundaries(unittest.TestCase):
         for name, imports in self.modules.items():
             if name.startswith("garmrr.services."):
                 self.assertTrue({area(targets(t, a)) for t, a, _ in imports} & {"adapters", "agent", "repositories"}, name)
+
+    def test_services_leave_http_and_the_environment_to_others(self):
+        for path in (SRC / "garmrr" / "services").glob("*.py"):
+            self.assertNotRegex(path.read_text(), r"import httpx|os\.(environ|getenv)|\bapi\.(get|post|put|patch|delete)\(", path)
 
     def test_only_repositories_write_sql(self):
         for path in (SRC / "garmrr").rglob("*.py"):

@@ -9,13 +9,13 @@
 | `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
 | `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
 | `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
-| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
+| `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
 | `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `explain`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
-| `edge/` | Cloudflare Worker, Queue consumer and Durable Object |
+| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
@@ -110,17 +110,17 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 
 ## Learning
 
-Before each review Garmr reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. The worker logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
+Before each review Garmr reads feedback on its own inline comments in that PR. A 👎 or 😕 reaction from anyone but the bot marks a finding rejected. A 👍, ❤️ or 🎉 marks it accepted. A reply from an OWNER, MEMBER or COLLABORATOR saying "not an issue", "false positive", "won't fix" or "ignore" also rejects it. Rejection wins. The 15 most recent rejected findings for the repository go to the model so it stops repeating them. Garmr logs accepted and rejected totals per repository with each review. Feedback errors never block a review.
 
 ## Repository tools
 
-Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review the worker downloads the base and head commits as tarballs into the `snapshots` volume, plus recent commit history for up to ten changed files. The agent only reads them and is never given GitHub credentials. With Sprites, the Sprite clones the code itself and nothing is downloaded here.
+Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review garmrr downloads the base and head commits as tarballs, plus recent commit history for up to ten changed files. The agent only reads them and is never given GitHub credentials. With Sprites, the Sprite clones the code itself and nothing is downloaded here.
 
 The agent runs in one loop and decides what to read, when to test and when to stop. It can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
 
 - Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
 - Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
-- Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. The worker retains up to 30 snapshots per repository.
+- Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. Garmr retains up to 30 snapshots per repository.
 - If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
 
 ## Run it
@@ -135,7 +135,7 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 
 ## Review limits
 
-- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, explanation and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
+- Garmr targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, explanation and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts, then Garmr comments that it gave up. If the model account is out of quota, it gives up after one. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
@@ -144,7 +144,7 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 - How the agent explains a change is written down in `src/garmrr/agent/skills/report-changes/SKILL.md`.
 - Each finding ends with the model that found it and its maker's logo from models.dev.
 - All wording and emoji live in `models/presentation.py`.
-- The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
+- Garmr checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation
 
@@ -157,7 +157,7 @@ python -m evals.replay --mode tools --cassettes evals/cassettes/tools --cassette
 python -m evals.compare evals/results/diff.json evals/results/tools.json
 ```
 
-Recording needs the model key. Replay reads only the recorded responses, so CI needs no keys. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
+Recording needs the model key. Replay reads only the recorded responses. No recordings are committed yet, so record a baseline first. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
 
 ## Development
 

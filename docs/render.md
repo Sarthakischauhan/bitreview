@@ -45,8 +45,8 @@ From the checkout root, run these once with Node 22 or newer. Skip queue creatio
 npx wrangler@4 login
 npx wrangler@4 queues create garmrr-reviews
 npx wrangler@4 queues create garmrr-failed
-npx wrangler@4 deploy --config edge/render.jsonc
-npx wrangler@4 secret put QUEUE_SECRET --config edge/render.jsonc
+npx wrangler@4 deploy --config edge/wrangler.jsonc
+npx wrangler@4 secret put QUEUE_SECRET --config edge/wrangler.jsonc
 ```
 
 The deployment registers the ReviewOwner SQLite migration. Copy the HTTPS workers.dev origin. The Worker cannot accept webhook traffic until the remaining secrets are set.
@@ -83,8 +83,8 @@ Expect readiness 200, unsigned /jobs 401 and the remaining POSTs 404. The public
 Use the Render origin for BACKEND_URL without /jobs.
 
 ```sh
-npx wrangler@4 secret put BACKEND_URL --config edge/render.jsonc
-npx wrangler@4 secret put WEBHOOK_SECRET --config edge/render.jsonc
+npx wrangler@4 secret put BACKEND_URL --config edge/wrangler.jsonc
+npx wrangler@4 secret put WEBHOOK_SECRET --config edge/wrangler.jsonc
 ```
 
 Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub App. Confirm the queue consumer and dead-letter queue in the dashboard. Check that an unsigned POST to the Worker /webhook returns 401. Use the workers.dev URL printed during deployment.

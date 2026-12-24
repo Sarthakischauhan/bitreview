@@ -1,0 +1,183 @@
+"""One pull request on GitHub. Everything garmrr reads from it or writes to it goes through here."""
+
+import os
+
+import httpx
+
+from garmrr.adapters.github.auth import pages
+
+STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
+THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviewThreads(first: 50, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { isResolved resolvedBy { login } path line
+        finding: comments(first: 1) { nodes {
+          author { login __typename } body
+          reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
+        } }
+        replies: comments(last: 100) { nodes { authorAssociation body } }
+      }
+    }
+  } }
+}"""
+
+
+def mine(items):
+    """The comments or reviews that garmrr wrote itself."""
+    return [item for item in items if (item.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
+
+
+class PullRequest:
+    def __init__(self, api, repo, number):
+        self.api, self.repo, self.number = api, repo, int(number)
+        self.root = f"/repos/{repo}"
+        self.path = f"{self.root}/pulls/{number}"
+        self.issue = f"{self.root}/issues/{number}"
+
+    # Reading
+
+    def fetch(self):
+        return self.api.get(self.path).raise_for_status().json()
+
+    def is_current(self, sha):
+        latest = self.fetch()
+        return latest["state"] == "open" and latest["head"]["sha"] == sha
+
+    def reviews(self):
+        return list(pages(self.api, self.path + "/reviews"))
+
+    def conversation(self):
+        return list(pages(self.api, self.issue + "/comments"))
+
+    def diff_comments(self):
+        return list(pages(self.api, self.path + "/comments"))
+
+    def reactions(self, comment_id):
+        return pages(self.api, f"{self.root}/pulls/comments/{comment_id}/reactions")
+
+    def files(self, base, head):
+        """Changed files with their patches. A pure rename gets a patch that says so, because GitHub sends none.
+
+        An edited binary looks the same in GitHub's list, so the content must match the commit
+        the pull request started from. The base branch may have moved on since.
+        """
+        files = list(pages(self.api, self.path + "/files"))
+        moved = [f for f in files if f.get("status") == "renamed" and not f.get("changes") and not f.get("patch")]
+        if not moved:
+            return files
+        try:
+            start = self.compare(base, head)["merge_base_commit"]["sha"]
+            tree = self.api.get(f"{self.root}/git/trees/{start}", params={"recursive": 1}).raise_for_status().json()["tree"]
+        except httpx.HTTPError as error:
+            print(self.path, "renames not checked", type(error).__name__, flush=True)
+            return files
+        before = {item["path"]: item["sha"] for item in tree}
+        for file in moved:
+            if before.get(file["previous_filename"]) == file["sha"]:
+                file["patch"] = f"renamed from {file['previous_filename']}, content unchanged"
+        return files
+
+    def compare(self, base, head):
+        return self.api.get(f"{self.root}/compare/{base}...{head}").raise_for_status().json()
+
+    def changed_since(self, since, sha):
+        """Names of the files that commits after since touched, or None if GitHub cannot say reliably."""
+        try:
+            compare = self.compare(since, sha)
+        except httpx.HTTPError:
+            return None
+        names = {f["filename"] for f in compare.get("files", [])}
+        return names if compare.get("status") == "ahead" and len(names) < 300 else None
+
+    def threads(self):
+        """Review threads with their first comment, latest replies and thumbs down. Only GraphQL knows what is resolved."""
+        owner, name = self.repo.split("/")
+        after = None
+        while True:
+            variables = dict(owner=owner, name=name, number=self.number, after=after)
+            answer = self.api.post("/graphql", json={"query": THREADS, "variables": variables}).raise_for_status().json()
+            if answer.get("errors"):
+                raise ValueError("GraphQL error")
+            page = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
+            yield from page["nodes"]
+            if not page["pageInfo"]["hasNextPage"]:
+                return
+            after = page["pageInfo"]["endCursor"]
+
+    def can_write(self, login):
+        response = self.api.get(f"{self.root}/collaborators/{login}/permission")
+        return response.is_success and response.json().get("permission") in ("admin", "write")
+
+    def available_labels(self, allowed, current):
+        """The repository's labels that garmrr may still add. allowed is true for any, or a list of names."""
+        if not allowed:
+            return []
+        try:
+            found = list(pages(self.api, self.root + "/labels"))
+        except httpx.HTTPError as error:
+            print(self.path, "labels unavailable", type(error).__name__, flush=True)
+            return []
+        skip = {label["name"] for label in current}
+        return [dict(name=label["name"], description=(label.get("description") or "")[:200]) for label in found
+                if label["name"] not in skip and (allowed is True or label["name"] in allowed)]
+
+    # Writing
+
+    def comment(self, body):
+        self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status()
+
+    def edit_comment(self, comment_id, body):
+        self.api.patch(f"{self.root}/issues/comments/{comment_id}", json={"body": body}).raise_for_status()
+
+    def reply(self, comment_id, body):
+        self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
+
+    def review(self, review, old):
+        """Post new findings and the approval or block, and return the event GitHub accepted.
+
+        A review without findings, approval or block would say nothing, so it is left out.
+        Comments on a whole file have their own endpoint. They go first, so a retry after a crash sees them.
+        GitHub keeps an approval or block until the same author replaces or dismisses it. A comment does not
+        replace it, so then the old ones are withdrawn first.
+
+        GitHub refuses some approvals, such as on the app's own pull request. The findings still matter.
+        """
+        for comment in (c for c in review["comments"] if c.get("subject_type") == "file"):
+            self.api.post(self.path + "/comments", json=dict(comment, commit_id=review["commit_id"])).raise_for_status()
+        review = dict(review, comments=[c for c in review["comments"] if c.get("subject_type") != "file"])
+        event = review["event"]
+        if event == "COMMENT":
+            self.withdraw(old, "Replaced by a newer review.")
+        if not review["comments"] and (event == "COMMENT" or STATES[event] in {r["state"] for r in old}):
+            return event
+        response = self.api.post(self.path + "/reviews", json=review)
+        if response.status_code == 422 and event != "COMMENT":
+            print(self.path, "GitHub refused", event, "so posting a comment instead", flush=True)
+            return self.review(dict(review, event="COMMENT"), old)
+        response.raise_for_status()
+        return event
+
+    def withdraw(self, reviews, reason):
+        """Dismiss garmrr's own earlier approvals and blocks.
+
+        A block that stays is only a nuisance. An approval that stays is not safe, so fail and let the job retry.
+        """
+        for review in reviews:
+            try:
+                self.api.put(f"{self.path}/reviews/{review['id']}/dismissals", json={"message": reason}).raise_for_status()
+            except httpx.HTTPError as error:
+                print(self.path, "could not withdraw", review["state"], type(error).__name__, flush=True)
+                if review["state"] == "APPROVED":
+                    raise
+
+    def add_labels(self, names):
+        """Return the labels that were added. A review that is already posted must not fail over them."""
+        if not names:
+            return []
+        try:
+            self.api.post(self.issue + "/labels", json={"labels": names}).raise_for_status()
+            return names
+        except httpx.HTTPError as error:
+            print(self.path, "labels not added", type(error).__name__, flush=True)
+            return []

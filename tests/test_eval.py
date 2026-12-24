@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from evals import compare, grade, import_git, replay
 from garmrr.agent import prompts
 from garmrr.models.diff import changes
-from evals import compare, grade, import_git, replay
 
 CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 

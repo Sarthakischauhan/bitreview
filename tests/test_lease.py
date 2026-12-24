@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from garmrr.services import jobs
 from garmrr.adapters.coordinator import Lease, active, guard
+from garmrr.services import jobs
 
 
 class LeaseTests(unittest.IsolatedAsyncioTestCase):

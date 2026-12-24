@@ -11,8 +11,9 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.adapters.github import auth
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batch_review, pull_request
+from garmrr.services import batches, pull_request
 
 BOT, OWNER = {"login": "app[bot]"}, {"login": "dev"}
 PULL = "/repos/o/r/pulls/1"
@@ -72,8 +73,8 @@ class RestartTests(unittest.TestCase):
 
         db = sqlite3.connect(":memory:")
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(self.github)) as api, \
-                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(batch_review, "review", review):
-            asyncio.run(pull_request.process(api, Reviews(db), PULL, self.github.pr(), True))
+                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(batches, "review_batch", review):
+            asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(db), self.github.pr(), True))
         db.close()
 
     def test_redelivery_does_not_review_or_post_again(self):
@@ -126,7 +127,7 @@ class RestartTests(unittest.TestCase):
             return nullcontext()
 
         self.github.files = [{"filename": f"{n}.py", "patch": PATCH + "z" * 30000} for n in range(3)]
-        with patch.object(pull_request, "Sandbox", sandbox):
+        with patch("garmrr.services.review.Sandbox", sandbox):
             self.event(EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
         self.assertEqual(len(self.reviewed), 3)
         (repository, base, head, _, paths, _), = made

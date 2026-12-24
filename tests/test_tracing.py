@@ -14,8 +14,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-from garmrr.adapters import symphony
-from garmrr.adapters import tracing
+from garmrr.adapters import symphony, tracing
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
 
 SECRET = "ghp_" + "a1" * 15
@@ -66,7 +66,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 patch("core_ai.build_default_registry", return_value=registry), \
                 contextlib.redirect_stderr(self.log), \
                 contextlib.suppress(HarnessLimitExceeded), \
-                span("garmrr.pull_request", "chain", **tracing.pull_request("/repos/me/shop/pulls/7", {"user": {"login": "ann"}}, False)):
+                span("garmrr.pull_request", "chain", **tracing.pull_request(PullRequest(None, "me/shop", 7), {"user": {"login": "ann"}}, False)):
             data = {"patch": "private code"}
             await symphony.complete("fake:m", "Be careful.", data, [Tool(report)], limits)
         provider.shutdown()

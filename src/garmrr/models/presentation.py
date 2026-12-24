@@ -4,6 +4,7 @@ import re
 from html import escape
 
 from garmrr.models.explanation import cell
+from garmrr.models.text import redact
 
 # The part of an overview that describes the pull request, so that a later review can keep it.
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
@@ -16,6 +17,8 @@ SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
 SNIFFER = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
+
+UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
 
 HOW = "Resolve a thread or 👎 a finding to settle it, then comment `/garmrr`."
 VERDICTS = {
@@ -49,6 +52,12 @@ def failure(kind, reason):
     else:
         why = f"It failed three times, and the garmrr logs say why. To try again, {again}."
     return f"## 🐾 Garmr couldn't {what}\n\n{why}"
+
+
+def reply(text):
+    """An answer in a thread. One with links, mentions or HTML is replaced as a whole."""
+    text = redact(text)
+    return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
 
 
 def tags(finding):

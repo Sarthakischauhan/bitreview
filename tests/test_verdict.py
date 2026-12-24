@@ -11,10 +11,11 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.adapters.github.content import validate
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent.tools.label import Labeler
-from garmrr.repositories.reviews import Reviews
 from garmrr.models import presentation, verdict
-from garmrr.services import batch_review, pull_request
+from garmrr.repositories.reviews import Reviews
+from garmrr.services import batches, pull_request
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}
@@ -119,9 +120,9 @@ class VerdictTests(unittest.TestCase):
 
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
                 patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=str(tools).lower(), EXECUTION_BACKEND="snapshot"), \
-                patch.object(pull_request, "prepare", return_value={"head": "h"}), \
-                patch.object(batch_review, "review", review):
-            asyncio.run(pull_request.process(api, Reviews(self.db), PULL, github.pr(), True))
+                patch("garmrr.services.review.prepare", return_value={"head": "h"}), \
+                patch.object(batches, "review_batch", review):
+            asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), github.pr(), True))
         return github.states()
 
     def push(self, github, letter):
@@ -347,7 +348,7 @@ class VerdictTests(unittest.TestCase):
         with self.assertRaises(httpx.HTTPStatusError):
             self.review(github, bug())
         github.broken = set()
-        with patch.object(pull_request, "save_overview", side_effect=httpx.ConnectError("down")), self.assertRaises(httpx.ConnectError):
+        with patch.object(PullRequest, "comment", side_effect=httpx.ConnectError("down")), self.assertRaises(httpx.ConnectError):
             self.review(github, bug())
         self.review(github, bug())
         self.assertEqual((github.states(), len(github.threads)), (["CHANGES_REQUESTED"], 1))

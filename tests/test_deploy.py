@@ -3,15 +3,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import jwt
 import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-import jwt
 from garmrr.adapters.github import auth as app
 from garmrr.app import create_app
-from garmrr.models.comment import rank
 
 ROOT = Path(__file__).parents[1]
 
@@ -59,10 +58,3 @@ class Deploy(unittest.TestCase):
         self.assertNotIn("WEBHOOK_SECRET", services["garmrr"]["environment"])
         self.assertNotIn("environment", services["tunnel"])
         self.assertNotIn("ports", services["garmrr"])
-
-
-class Ranking(unittest.TestCase):
-    def test_structured_severity_wins(self):
-        medium = dict(severity="medium", body="**High** retry count", proven=True)
-        high = dict(severity="high", body="Lost payment")
-        self.assertEqual(rank([medium, high]), [high, medium])

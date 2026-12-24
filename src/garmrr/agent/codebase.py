@@ -4,7 +4,6 @@ import asyncio
 import json
 import re
 from contextlib import AsyncExitStack, asynccontextmanager
-from importlib.resources import files as resources
 from pathlib import Path
 
 from garmrr.adapters.sandbox.docker import lazy_shell
@@ -94,8 +93,7 @@ async def open_codebase(pr, patches, calls=None, sandbox=None):
         codebase = None
         try:
             if sandbox:
-                code = resources("garmrr.agent.tools").joinpath("files.py").read_bytes()
-                codebase = hosted(await sandbox.open(code), calls)
+                codebase = hosted(await sandbox.open(), calls)
             elif found := local(pr, calls):
                 repo, read = found
                 shell = await stack.enter_async_context(lazy_shell(repo))

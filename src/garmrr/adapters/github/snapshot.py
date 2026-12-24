@@ -1,4 +1,4 @@
-"""Worker-side snapshots of base and head for the agent's read-only repository tools."""
+"""Local snapshots of base and head for the agent's read-only repository tools."""
 
 import json
 import os
@@ -9,14 +9,14 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from garmrr.adapters.github.archive import MAX_BYTES, MAX_FILES, extract
+from garmrr.adapters.github.archive import MAX_BYTES, extract
 
 KEEP = 30
 
 
-def prepare(api, repo_root, full_name, base_sha, head_sha, changed_paths, exclude,
-            root=None):
+def prepare(api, full_name, base_sha, head_sha, changed_paths, exclude, root=None):
     """Download base and head once each; return snapshot ids relative to root, or None on any failure."""
+    repo_root = "/repos/" + full_name
     try:
         repo = full_name.replace("/", "__")
         if not re.fullmatch(r"[\w.-]+__[\w.-]+", repo) or ".." in repo:
@@ -57,7 +57,7 @@ def fetch(api, repo_root, sha, target, exclude):
                         raise ValueError("tarball too large")
                     raw.write(chunk)
             raw.seek(0)
-            extract(raw, tree, exclude, MAX_FILES)
+            extract(raw, tree, exclude)
         tree.chmod(0o755)
         try:
             tree.rename(target)

@@ -11,6 +11,7 @@ import httpx
 
 from garmrr.adapters import symphony
 from garmrr.adapters.coordinator import Lease
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.models.text import out_of_quota, reason
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import failures, jobs, threads
@@ -111,7 +112,7 @@ class Quota(unittest.IsolatedAsyncioTestCase):
                 patch.object(threads, "current_code", return_value=None), jobs.connect() as db:
             for error in (symphony.OutOfQuota(SPENT), RuntimeError("Bad request")):
                 with patch.object(threads, "ask", side_effect=error):
-                    run = threads.answer(None, Reviews(db), "/repos/o/r/pulls/2", pr, True, comments)
+                    run = threads.answer(PullRequest(None, "o/r", 2), Reviews(db), pr, True, comments)
                     if isinstance(error, symphony.OutOfQuota):
                         with self.assertRaises(symphony.OutOfQuota):
                             await run

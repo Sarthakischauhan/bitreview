@@ -1,0 +1,193 @@
+"""Review one commit of a pull request: choose what to send, run the agent, decide the verdict, post it."""
+
+import json
+import time
+from collections.abc import Callable
+from contextlib import nullcontext
+from dataclasses import dataclass
+from typing import Any
+
+from garmrr.adapters import coordinator
+from garmrr.adapters.github.content import GUIDANCE, guidance
+from garmrr.adapters.github.pull_request import PullRequest, mine
+from garmrr.adapters.github.snapshot import prepare
+from garmrr.agent.tools.label import MOST as MOST_LABELS
+from garmrr.models import presentation, verdict
+from garmrr.models.comment import rank
+from garmrr.repositories.reviews import Reviews
+from garmrr.services.batches import Results, review_batches, select
+from garmrr.services.feedback import learn, still_open
+from garmrr.services.sandbox import Sandbox
+from garmrr.settings import Settings
+
+
+@dataclass(frozen=True)
+class Target:
+    """One pull request at one commit, and the command that asked for this review, or 0."""
+
+    pull: PullRequest
+    store: Reviews
+    pr: dict[str, Any]
+    publish: bool
+    token: Callable
+    request: int
+    reviews: list  # garmrr's own earlier reviews
+    overview: dict | None  # the comment that is kept up to date
+
+    @property
+    def sha(self):
+        return self.pr["head"]["sha"]
+
+    @property
+    def base(self):
+        return self.pr["base"]["sha"]
+
+    @property
+    def scope(self):
+        """Dry runs and live runs keep separate histories."""
+        return f"{self.publish}:{self.pull.path}"
+
+    @property
+    def key(self):
+        return f"{self.scope}:{self.sha}:{self.request}"
+
+    @property
+    def run_id(self):
+        return f"manual:{self.scope}:{self.request}"
+
+    @property
+    def marker(self):
+        return f"<!-- garmrr:{self.sha}:{self.request} -->"
+
+    @property
+    def shown(self):
+        """The overview as readers see it now."""
+        return (self.overview or {}).get("body") or ""
+
+
+async def run(target, config, record, since, full):
+    started = time.monotonic()
+    pull, sha, publish = target.pull, target.sha, target.publish
+    files = pull.files(target.base, sha)
+    scope, since = incremental(target, files, since, full)
+    batches, skipped, excluded = select(scope, config)
+    pr = agent_input(target, config, record["id"], batches, since)
+    summary, explanation = presentation.about(target.shown) if since else (None, None)
+    results = Results(record["batches"], summary=summary, explanation=explanation)
+    machine, whole_code = open_source(target, pr, batches)
+    async with machine as sandbox:
+        await review_batches(pull, pr, batches, config, results, sandbox, started)
+    comments = rank(unseen(pull, results.comments) if publish and results.comments else results.comments)
+    current = None if results.stale else pull.fetch()
+    if not current or current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
+        record["status"] = "stale"
+        return
+
+    skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
+    incomplete = bool(skipped or results.warnings)
+    earlier = verdict.completed([r.get("body") or "" for r in target.reviews] + [target.shown])
+    complete = bool(results.reviewed and whole_code and not (incomplete or excluded) and (not since or since in earlier))
+    before = still_open(pull, pr)
+    decision = verdict.decide(severities(before, comments), complete)
+    event = verdict.event(decision, config, pr)
+    offered = {label["name"] for label in pr.get("available_labels") or ()}
+    labels = [] if incomplete else [name for name in results.labels if name in offered][:MOST_LABELS]
+    record.update(eligible=len(comments), status="skipped" if publish else "dry_run", comments=comments,
+                  verdict=decision, event=event, labels=labels)
+
+    coverage = [f"as of {sha[:7]}", f"{results.reviewed} file{'s' * (results.reviewed != 1)} sniffed",
+                f"{excluded} excluded", f"{skipped} skipped"]
+    if since:
+        coverage.append(f"incremental since {since[:7]}")
+    if Settings.load().repo_tools and batches and not whole_code:
+        coverage.append("repository tools unavailable, patch-only review")
+    body = presentation.overview(
+        target.marker + verdict.COMPLETE * complete, rank(comments + (before or [])), results.summary, results.explanation,
+        results.reviewed, incomplete, coverage + sorted(results.warnings), decision, before is not None)
+    if not publish:
+        show(comments, body, dict(verdict=decision, event=event, labels=labels))
+    elif batches or skipped:
+        event, labels = await post(target, comments, event, body, labels)
+        record.update(status="published", published=len(comments), event=event, labels=labels)
+    print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
+    target.store.complete((target.key, target.run_id), target.scope, sha)
+
+
+def incremental(target, files, since, full):
+    """Only the files changed since the last review and the commit it covered, or everything and None."""
+    since = target.store.last_sha(target.scope) or since
+    if full or not since:
+        return files, None
+    names = target.pull.changed_since(since, target.sha)
+    return (files, None) if names is None else ([f for f in files if f["filename"] in names], since)
+
+
+def agent_input(target, config, review_id, batches, since):
+    """The pull request plus what the repository and its team have told garmrr."""
+    pull = target.pull
+    pr = dict(target.pr, review_id=review_id, min_severity=config.get("min_severity", "medium"),
+              exclude=config.get("exclude", []))
+    if not since:  # Choosing labels takes the whole pull request.
+        pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
+    if batches:
+        pr["guidance"] = guidance(pull.api, pull.root, target.base, config.get("guidance", GUIDANCE))
+        prior, pr["rejected"] = learn(pull, target.store)
+        pr["prior"] = prior[-50:]
+    return pr
+
+
+def open_source(target, pr, batches):
+    """Where the agent reads the whole code. Returns the sandbox to enter, if any, and whether there is any code.
+
+    One Sprite serves every batch and is deleted before anything is posted.
+    """
+    settings = Settings.load()
+    if not settings.repo_tools or not batches:
+        return nullcontext(), False
+    pull, names = target.pull, [f["filename"] for batch in batches for f in batch]
+    if settings.backend == "sprites":
+        return Sandbox(pull.repo, target.base, target.sha, pr["exclude"], names, target.token), True
+    if snapshot := prepare(pull.api, pull.repo, target.base, target.sha, names, pr["exclude"]):
+        pr["snapshot"] = snapshot
+    return nullcontext(), bool(snapshot)
+
+
+def unseen(pull, comments):
+    posted = {
+        (c["path"], None if c.get("subject_type") == "file" else c.get("line"), presentation.plain(c["body"]))
+        for c in mine(pull.diff_comments())
+    }
+    return [c for c in comments if (c["path"], c["line"], presentation.plain(c["body"])) not in posted]
+
+
+def severities(before, comments):
+    """Open and new findings together, or None when the open ones are unknown and no new one decides it."""
+    new = [c["severity"] for c in comments]
+    if before is None:
+        return ["high"] if "high" in new else None
+    return [f["severity"] for f in before] + new
+
+
+async def post(target, comments, event, body, labels):
+    """Return the event and labels that GitHub accepted."""
+    pull = target.pull
+    await coordinator.guard()
+    review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c) for c in comments])
+    if event == "REQUEST_CHANGES":
+        review["body"] = presentation.VERDICTS["block"]
+    event = pull.review(review, [r for r in target.reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")])
+    # Last, because its marker says that this commit is done. A retry before that repeats no finding.
+    if target.overview:
+        pull.edit_comment(target.overview["id"], body)
+    else:
+        pull.comment(body)
+    return event, pull.add_labels(labels)
+
+
+def show(comments, body, outcome):
+    """Print what a dry run would have posted. A hosted run has no other place to read it."""
+    for c in comments:
+        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body")}
+        print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)
+    print("dry run overview", body, sep="\n", flush=True)
+    print("dry run verdict", json.dumps(outcome), flush=True)

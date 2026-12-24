@@ -9,7 +9,7 @@ MAX_FILES = 20_000
 MAX_BYTES = 300_000_000
 
 
-def extract(raw, tree, exclude, max_files=MAX_FILES):
+def extract(raw, tree, exclude):
     count = total = 0
     top = None
     with tarfile.open(fileobj=raw, mode="r:*") as archive:
@@ -29,7 +29,7 @@ def extract(raw, tree, exclude, max_files=MAX_FILES):
                 continue
             count += 1
             total += member.size
-            if count > max_files or total > MAX_BYTES:
+            if count > MAX_FILES or total > MAX_BYTES:
                 raise ValueError("snapshot too large")
             dest = tree / rel
             dest.parent.mkdir(parents=True, exist_ok=True)

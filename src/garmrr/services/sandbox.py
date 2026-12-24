@@ -51,24 +51,23 @@ class Sandbox:
     async def __aexit__(self, *exc):
         await self.stack.aclose()
 
-    async def open(self, tools_source):
+    async def open(self):
         async with self.lock:
             if self.lost:
                 raise RuntimeError("Sandbox is no longer available")
             if self.checkpoint is None:
                 try:
-                    await self.start(tools_source)
+                    await self.start()
                 except BaseException:
                     self.failed = True
                     raise
         return self
 
-    async def start(self, tools_source):
+    async def start(self):
         sprite = self.sprite = await self.stack.enter_async_context(create_sprite(policy().sandbox.workspace_seconds))
         await sprite.run("mkdir", "-p", HOME)
-        guest = files("garmrr.adapters.sandbox").joinpath("guest.py").read_bytes()
-        await sprite.write(HOME + "/guest.py", guest)
-        await sprite.write(HOME + "/repository.py", tools_source)
+        await sprite.write(HOME + "/guest.py", files("garmrr.adapters.sandbox").joinpath("guest.py").read_bytes())
+        await sprite.write(HOME + "/repository.py", files("garmrr.agent.tools").joinpath("files.py").read_bytes())
         await sprite.allow_network("github.com")
         # The token is revoked when this block ends, before any PR code can run.
         with self.token() as token:

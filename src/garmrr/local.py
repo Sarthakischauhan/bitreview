@@ -13,11 +13,13 @@ import httpx
 
 from garmrr import agent
 from garmrr.adapters.github.auth import app_token, client, installation_client
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
+from garmrr.models.job import Job
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.services.batch_review import select
+from garmrr.services.batches import select
 from garmrr.settings import Settings
 
 LINK = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)([1-9]\d*)(?:[/?#].*)?")
@@ -38,7 +40,7 @@ def find(link):
 def head(installation, repo, number):
     """The commit to review. Stops here if the pull request is closed, before any model call."""
     with installation_client(installation) as api:
-        pr = api.get(f"/repos/{repo}/pulls/{number}").raise_for_status().json()
+        pr = PullRequest(api, repo, number).fetch()
     if pr["state"] != "open":
         raise SystemExit(f"{repo}#{number} is closed")
     return pr["head"]["sha"]
@@ -59,7 +61,7 @@ async def review(link, publish=False, sandbox=None, model=None):
     with tempfile.TemporaryDirectory(prefix="garmrr-") as folder:
         os.environ.update(STATE_DB=folder + "/reviews.db", SNAPSHOT_ROOT=folder + "/snapshots")
         with connect() as db:
-            await pull_request.handle(db, (installation, repo, number, "review"))
+            await pull_request.handle(db, Job(installation, repo, number, "review"))
             runs = Reviews(db).finished_runs()
     return json.loads(runs[-1][-1]) if runs else None
 

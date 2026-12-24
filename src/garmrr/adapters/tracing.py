@@ -122,11 +122,10 @@ def identify(name, session=None, user=None, tags=()):
             "langfuse.trace.tags": list(tags)}
 
 
-def pull_request(path, pr, publish):
+def pull_request(pull, pr, publish):
     """Who and what a pull request's traces belong to. The user is its author."""
-    repo, number = path.removeprefix("/repos/").split("/pulls/")
-    tags = ["published" if publish else "dry_run", *(["repo:" + repo] if captures() else [])]
-    return dict(session=f"{repo}#{number}", user=(pr.get("user") or {}).get("login"), tags=tags)
+    tags = ["published" if publish else "dry_run", *(["repo:" + pull.repo] if captures() else [])]
+    return dict(session=f"{pull.repo}#{pull.number}", user=(pr.get("user") or {}).get("login"), tags=tags)
 
 
 def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None):

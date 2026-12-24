@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
 import test from "node:test";
-import worker from "./worker.mjs";
+import worker, {ReviewOwner} from "./worker.mjs";
 
 const sign = (secret, body) => "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
 
@@ -61,7 +61,6 @@ test("plain HTTP reaches a container but never a public host", async t => {
 });
 
 test("one PR owner, expiry, fencing, idempotent completion and bounded failures", async t => {
-  const {ReviewOwner} = await import("./hosted.mjs");
   const rows = new Map();
   const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
     put:(key,val)=>rows.set(key,val), delete:key=>rows.delete(key), getAlarm:()=>1};
@@ -84,7 +83,6 @@ test("one PR owner, expiry, fencing, idempotent completion and bounded failures"
 });
 
 test("no quota uses up every attempt and the reason survives", async () => {
-  const {ReviewOwner} = await import("./hosted.mjs");
   const rows = new Map();
   const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
     put:(key,val)=>rows.set(key,val), delete:key=>rows.delete(key), getAlarm:()=>1};
@@ -101,7 +99,6 @@ test("no quota uses up every attempt and the reason survives", async () => {
 });
 
 test("crashed runs count as attempts and an unclaimed expired lease stays renewable", async () => {
-  const {ReviewOwner} = await import("./hosted.mjs");
   const rows = new Map();
   let alarm = null;
   const storage = {transaction:fn=>fn(storage), get:key=>rows.get(key),
