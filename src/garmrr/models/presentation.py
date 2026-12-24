@@ -77,11 +77,9 @@ def drawing(diagram):
     return f"```mermaid\n{diagram}\n```\n<sub>Thick or solid arrows are what this PR changes.</sub>"
 
 
-def overview(marker, findings, summaries, diagrams, reviewed, partial, coverage, verdict=None):
+def overview(marker, findings, summary, diagram, reviewed, partial, coverage, verdict=None):
     """The review body: what changed, what was found, then the small print."""
-    changes = summaries if len(summaries) == 1 else [f"- {s}" for s in summaries]
-    parts = [f"{marker}\n{headline(findings, reviewed, partial, verdict)}", VERDICTS.get(verdict), "\n".join(changes)]
-    parts += map(drawing, diagrams)
+    parts = [f"{marker}\n{headline(findings, reviewed, partial, verdict)}", VERDICTS.get(verdict), summary, diagram and drawing(diagram)]
     if findings:
         parts += [table(findings), FEEDBACK]
     return "\n\n".join(filter(None, [*parts, f"<sub>{' · '.join(coverage)}</sub>"]))

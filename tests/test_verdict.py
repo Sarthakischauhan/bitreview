@@ -68,6 +68,8 @@ class GitHub:
         if path == "/repos/o/r/issues/1/labels":
             self.labels += body["labels"]
             return ok([])
+        if path == "/repos/o/r/git/trees/" + "c" * 40:
+            return ok({"tree": [dict(path="old.py", sha="s1")]})
         if path == "/repos/o/r/labels":  # Two pages.
             if request.url.params["page"] == "1":
                 return httpx.Response(200, json=[dict(name="bug", description="Broken")],
@@ -95,7 +97,7 @@ class VerdictTests(unittest.TestCase):
 
     def review(self, github, *found, labels=(), tools=True, **extra):
         async def review(pr, files, sandbox=None, seconds=None):
-            self.sent = pr
+            self.sent, self.batch = pr, files
             return dict(summary="Change", comments=[*found], labels=list(labels), **extra)
 
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
@@ -141,6 +143,25 @@ class VerdictTests(unittest.TestCase):
                 if github.author != "OWNER":
                     self.again(github)
                 self.assertEqual(self.review(github, **options), ["COMMENTED"])
+
+    def test_a_rename_without_changes_is_reviewed(self):
+        moved = dict(filename="new.py", previous_filename="old.py", status="renamed", changes=0, sha="s1")
+        for name, files, state in (("with other files", [*GitHub().files, moved], "APPROVED"), ("alone", [moved], "APPROVED"),
+                                   ("edited binary", [*GitHub().files, dict(moved, sha="s2")], "COMMENTED")):
+            with self.subTest(name):
+                self.setUp()
+                github = GitHub()
+                github.files = files
+                self.assertEqual(self.review(github), [state])
+        github = GitHub()
+        self.setUp()
+        github.files = [*GitHub().files, moved]
+        self.review(github)
+        self.assertEqual(self.batch[-1], dict(filename="new.py", patch="renamed from old.py, content unchanged"))
+        github = GitHub()
+        github.files, github.broken = [*GitHub().files, {k: v for k, v in moved.items() if k != "patch"}], {"git/trees"}
+        self.setUp()
+        self.assertEqual(self.review(github), ["COMMENTED"])
 
     def test_approval_is_withdrawn_by_the_next_push(self):
         github = GitHub()

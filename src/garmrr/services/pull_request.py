@@ -12,7 +12,7 @@ import httpx
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import GUIDANCE, available_labels, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, available_labels, describe_renames, guidance, load_config
 from garmrr.adapters.github.reviews import apply_labels, post, withdraw
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.adapters.tracing import annotate, span
@@ -127,6 +127,7 @@ async def run_review(pull, config, record, since, full):
     started = time.monotonic()
     api, path = pull.api, pull.path
     files = list(pages(api, path + "/files"))
+    describe_renames(api, pull.root, pull.base, files)
     scope, since = incremental(api, pull.root, pull.store.last_sha(pull.state) or since, pull.sha, files, full)
     batches, skipped, excluded = select(scope, config)
     pr = agent_input(pull, config, record["id"], batches, since)
@@ -170,7 +171,7 @@ async def run_review(pull, config, record, since, full):
         print("dry run verdict", json.dumps(dict(verdict=decision, event=event, labels=labels)), flush=True)
     elif batches or skipped:
         body = presentation.overview(
-            pull.marker + verdict.COMPLETE * complete, comments, results.summaries, results.diagrams, results.reviewed,
+            pull.marker + verdict.COMPLETE * complete, comments, results.summary, results.diagram, results.reviewed,
             incomplete, coverage, decision)
         await coordinator.guard()
         event = post(

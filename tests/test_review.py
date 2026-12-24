@@ -12,6 +12,7 @@ from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
 from garmrr.models import presentation
+from garmrr.models.diff import review_input
 from garmrr.services import batch_review, pull_request
 from garmrr.api.jobs import route
 from garmrr.settings import policy
@@ -53,6 +54,31 @@ class Tests(unittest.TestCase):
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
         self.assertIn("2 skipped", json.loads(post.content)["body"])
 
+    def test_batches_share_one_overview(self):
+        limited = policy().model_copy(deep=True)
+        limited.worker.patch_chars = 1
+        many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py", "d.py")]
+        reports = [dict(summary="Adds a.", diagram="first", labels=["bug"], comments=[]),
+                   dict(summary="Adds a and b.", diagram="second", labels=[], comments=[]),
+                   dict(summary="Adds a, b and c.", diagram=None, labels=[], comments=[]),
+                   dict(summary="Stopped at max_tokens before finishing.", stopped="max_tokens", comments=[])]
+        seen = []
+
+        async def review(pr, batch, sandbox=None, seconds=None):
+            seen.append(review_input(pr, batch)[0].get("so_far"))
+            return reports[len(seen) - 1]
+
+        with patch("garmrr.services.batch_review.policy", return_value=limited), patch(__name__ + ".files", many):
+            post, = self.simulate("abc", True, review=review)
+        body = json.loads(post.content)["body"]
+        self.assertEqual(seen, [None, dict(summary="Adds a.", diagram="first", labels=["bug"]),
+                                dict(summary="Adds a and b.", diagram="second", labels=["bug"]),
+                                dict(summary="Adds a, b and c.", diagram="second", labels=["bug"])])
+        self.assertEqual(body.count("```mermaid"), 1)
+        self.assertIn("\n\nAdds a, b and c.\n\n```mermaid\nsecond\n", body)
+        self.assertNotIn("Adds a.", body)
+        self.assertIn("stopped at max_tokens", body)
+
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
         self.assertEqual(len(json.loads(posts[0].content)["comments"]), 17)
@@ -66,7 +92,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((sent["rules"], sent["guidance"]), (["Py."], {}))
         self.assertEqual(sent["min_severity"], "high")
 
-    def simulate(self, sha, publish, config=None, found=1, comments=None):
+    def simulate(self, sha, publish, config=None, found=1, comments=None, review=None):
         posts = []
 
         def handle(req):
@@ -94,6 +120,7 @@ class Tests(unittest.TestCase):
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
                 "garmrr.services.batch_review.review",
+                side_effect=review,
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):

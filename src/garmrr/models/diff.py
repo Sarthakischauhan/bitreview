@@ -53,4 +53,6 @@ def review_input(pr, files):
     )
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
+    if pr.get("so_far"):
+        data["so_far"] = pr["so_far"]
     return data, anchors

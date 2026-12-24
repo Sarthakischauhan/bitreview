@@ -134,7 +134,7 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 
 ## Review limits
 
-- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Missing patches are skipped. Model context limits still apply.
+- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, diagram and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.

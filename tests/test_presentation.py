@@ -20,10 +20,10 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(presentation.plain("Says **High** · here"), "Says **High** · here")
 
     def test_overview(self):
-        def show(findings=(), reviewed=2, partial=False, diagrams=()):
-            return presentation.overview("<!-- m -->", findings, ["Adds x."], diagrams, reviewed, partial, ["2 files sniffed"])
+        def show(findings=(), reviewed=2, partial=False, diagram=None):
+            return presentation.overview("<!-- m -->", findings, "Adds x.", diagram, reviewed, partial, ["2 files sniffed"])
 
-        text = show([BUG], diagrams=["flowchart LR"])
+        text = show([BUG], diagram="flowchart LR")
         self.assertTrue(text.startswith("<!-- m -->\n## 🐾 Garmr dug up 1 bug\n\nAdds x."))
         self.assertIn("```mermaid\nflowchart LR\n```", text)
         self.assertIn("| **High**<br>🎾&nbsp;Reproduced<br>🦴&nbsp;Fix&nbsp;tested |", text)
