@@ -48,7 +48,9 @@ class GitHub:
             return httpx.Response(403)
         if path == "/graphql":
             return ok({"data": {"repository": {"pullRequest": {"reviewThreads": {
-                "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.threads}}}}})
+                "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                    dict(t, finding={"nodes": t["comments"]["nodes"][:1]}, replies={"nodes": t["comments"]["nodes"][-100:]})
+                    for t in self.threads]}}}}})
         if path == PULL + "/reviews" and request.method == "POST":
             if body["event"] == "APPROVE" and "approve" in self.broken:
                 return httpx.Response(422)
@@ -227,6 +229,10 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(after(react("stranger")), "CHANGES_REQUESTED")
         self.assertEqual(after(reply("MEMBER")), "APPROVED")
         self.assertEqual(after(reply("NONE")), "CHANGES_REQUESTED")
+        # The finding and the latest replies are both seen in a long thread.
+        chat = dict(author={"login": "x", "__typename": "User"}, authorAssociation="NONE", body="Hm")
+        self.assertEqual(after(lambda t, nodes: (nodes.extend([chat] * 150), reply("MEMBER")(t, nodes))), "APPROVED")
+        self.assertEqual(after(lambda t, nodes: nodes.extend([chat] * 150)), "CHANGES_REQUESTED")
         self.assertEqual(after(resolve("author")), "APPROVED")
         self.assertEqual(after(resolve("author"), "NONE"), "CHANGES_REQUESTED")
         self.assertNotIn(after(resolve("dev"), "NONE"), ("APPROVED", "CHANGES_REQUESTED"))

@@ -100,7 +100,8 @@ class Prover:
         async with self.lock:
             out = await self.shell(script("head", proof.command, proof.path, proof.content or "", fix))
         code = exit_code(out)
-        return (None, "") if code in (None, 125) else (code == 0, out[-SHOWN:].strip())
+        # A timeout or a killed sandbox says nothing about the fix.
+        return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())
 
     def describe(self, command, content):
         """Markdown for the comment. Fenced text cannot mention, link or render HTML."""

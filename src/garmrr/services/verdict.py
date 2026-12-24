@@ -20,10 +20,13 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 50, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved resolvedBy { login } comments(first: 50) { nodes {
-        author { login __typename } authorAssociation body
-        reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
-      } } }
+      nodes { isResolved resolvedBy { login }
+        finding: comments(first: 1) { nodes {
+          author { login __typename } body
+          reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
+        } }
+        replies: comments(last: 100) { nodes { authorAssociation body } }
+      }
     }
   } }
 }"""
@@ -74,11 +77,11 @@ def still_open(api, path, pr):
             return []
         found = []
         for thread in threads(api, root.removeprefix("/repos/"), number):
-            first, *replies = thread["comments"]["nodes"] or [None]
+            first = next(iter(thread["finding"]["nodes"]), None)
             writer = (first or {}).get("author") or {}
             if (writer.get("login"), writer.get("__typename")) != (bot, "Bot"):
                 continue
-            if not handled(thread, first, replies):
+            if not handled(thread, first, thread["replies"]["nodes"]):
                 found.append(severity(first["body"]))
         return found
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:

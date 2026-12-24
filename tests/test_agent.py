@@ -93,6 +93,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         works, _ = await prover.fixes(Proof("", "true", None, None), Fix("no/such.py", 1, 1, ""))
         self.assertIsNone(works)
 
+    async def test_a_fix_test_that_never_finished_is_inconclusive(self):
+        for code, expected in ((0, True), (1, False), (124, None), (137, None), (125, None)):
+            async def shell(command):
+                return f"exit={code}"
+            works, _ = await Prover(shell).fixes(Proof("", "true", None, None), Fix("a.py", 1, 1, "x"))
+            self.assertIs(works, expected, code)
+
     async def test_draws_one_diagram(self):
         steps = [dict(zip(("from", "to", "label", "changed"), s)) for s in (
             ("report.py", "total()", "passes []", False), ("total()", "report.py", 'raises "error"; <b>', True))]
