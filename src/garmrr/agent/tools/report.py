@@ -4,6 +4,7 @@ from garmrr.agent.tools.prove import Fix
 from garmrr.models.comment import comment, heading
 
 NEARBY = 2
+OPTIONAL = {"side", "start_line", "suggestion", "proof"}
 
 
 def squash(text):
@@ -62,6 +63,8 @@ class Reporter:
                                  + (f". It reads: {shown.strip()}" if shown is not None else ""))
 
     async def report(self, **finding):
+        # Some models fill in every field. A blank one means omitted, and a blank suggestion would delete code.
+        finding = {k: v for k, v in finding.items() if v or k not in OPTIONAL}
         try:
             result = await self.check(finding)
         except (ValueError, KeyError, TypeError, AttributeError) as error:

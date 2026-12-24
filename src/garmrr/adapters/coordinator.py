@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -19,6 +20,12 @@ active = ContextVar("review_lease", default=None)
 LEASE = 90
 MARGIN = 15
 RETRY = 3
+
+
+def trusted(url):
+    """HTTPS, or plain HTTP to a bare name such as edge, as between containers."""
+    parts = urlsplit(url)
+    return parts.scheme == "https" or bool(parts.scheme == "http" and re.fullmatch(r"[a-z][a-z0-9_-]*", parts.hostname or ""))
 
 
 def transient(exc):
@@ -39,7 +46,7 @@ class Lease:
     async def send(self, action):
         started = time.monotonic()
         url = os.environ["COORDINATOR_URL"].rstrip("/")
-        if urlsplit(url).scheme != "https":
+        if not trusted(url):
             raise ValueError("HTTPS coordinator required")
         data = json.dumps(dict(self.fields, timestamp=int(time.time()), action=action)).encode()
         sig = hmac.new(os.environ["QUEUE_SECRET"].encode(), b"lease:" + data, hashlib.sha256)

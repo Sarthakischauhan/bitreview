@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from garmrr import agent
 from garmrr.adapters.github.content import base_context
-from garmrr.adapters.tracing import span
+from garmrr.adapters.tracing import annotate, span
 from garmrr.models.diff import review_input
 from garmrr.services.batching import batch_rules
 from garmrr.settings import Settings, policy
@@ -28,8 +28,11 @@ class Results:
 
 
 async def review(pr, files, sandbox=None, seconds=None):
-    with span("garmrr.review", review_id=pr.get("review_id", "")):
-        return await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+    with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
+        annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
+        report = await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+        annotate(observation, output=report)
+        return report
 
 
 async def review_batches(api, root, path, pr, batches, config, sandbox, started, reports):

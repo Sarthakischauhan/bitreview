@@ -11,11 +11,14 @@
 <style>
 :root{color-scheme:dark;
 --bg:#000;--ink:#fff;--mute:#a1a1a1;
---soft:#121212;--line:#262626;
+--soft:#121212;--line:#262626;--shadow:0 24px 60px rgba(0,0,0,.6);
 --p:#fff;--pl:#CDBBFF;--pd:#000;--pink:#FF8FC2;--pt:#fff;
 --gh:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;
 --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 
+:root[data-mode=light]{color-scheme:light;--bg:#fff;--ink:#0a0a0a;--mute:#5f5f5f;--soft:#f3f3f3;--line:#e4e4e4;--p:#0a0a0a;--pt:#0a0a0a;--shadow:0 18px 44px rgba(0,0,0,.14)}
+:root[data-mode=light] .win{outline:1px solid #e4e4e4}
+body,header,.band,.galband,.end,.where .art{transition:background-color .25s,color .25s}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:80px;scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -37,6 +40,9 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
 .btn:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--p);outline-offset:3px}
 .btn .dog{width:22px;height:22px}
 
+/* mode toggle */
+.mode{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+.mode svg{width:18px;height:18px}
 /* nav */
 header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px)}
 header .wrap{display:flex;align-items:center;gap:18px;height:68px}
@@ -61,16 +67,23 @@ nav .btn{min-height:40px;padding:0 18px;font-size:15px}
 .fine{font-size:14px;color:var(--mute)}
 
 /* scenes */
-.band{position:relative;margin:0 auto;max-width:1300px;border-radius:28px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.band{position:relative;margin:0 auto;max-width:1300px;border-radius:28px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
 .scene{position:absolute;inset:0}
 .scene svg{width:100%;height:100%;display:block}
-.stage{position:relative;padding:72px 28px 0}
-@media(max-width:600px){.band{border-radius:18px;margin:0 10px}.stage{padding:64px 10px 0}}
+.stage{position:relative;z-index:2;padding:72px 28px 150px}
+.hero-band .win{border-radius:14px}
+.hero-band .bar{cursor:grab;touch-action:none;user-select:none}
+.hero-band .bar:active{cursor:grabbing}
+.hide-sm{}@media(max-width:600px){.hide-sm{display:none}}
+.hint{position:absolute;top:24px;left:28px;z-index:3;margin:0;font-size:12px;color:var(--ink);opacity:.75}
+.walker{position:absolute;z-index:1;bottom:14px;left:0;width:120px;height:120px;will-change:transform}
+.walker svg{transition:none}
+@media(max-width:600px){.band{border-radius:18px;margin:0 10px}.stage{padding:58px 10px 96px}.walker{width:76px;height:76px;bottom:8px}.hint{left:16px;top:18px}}
 
 /* browser + github */
 .shot{position:relative;max-width:100%}.hero-shot{max-width:1040px;margin:0 auto}
 .shot>.win{transform-origin:top left}
-.win{position:relative;margin:0 auto;background:#fff;color:#1f2328;border-radius:14px 14px 0 0;box-shadow:0 24px 60px rgba(0,0,0,.6);font:14px/1.5 var(--gh);text-align:left}
+.win{position:relative;margin:0 auto;background:#fff;color:#1f2328;border-radius:14px 14px 0 0;box-shadow:var(--shadow);font:14px/1.5 var(--gh);text-align:left}
 .win.full{border-radius:14px}
 .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#f1eff5;border-radius:14px 14px 0 0;border-bottom:1px solid #e1dde9}
 .bar i{width:12px;height:12px;border-radius:50%;background:#ff5f57;flex:none}.bar i+i{background:#febc2e}.bar i+i+i{background:#28c840}
@@ -162,7 +175,7 @@ section,section.wrap{padding-top:104px}
 .vf{display:grid;gap:8px}
 .vf div{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 .vf em{font-style:normal;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;flex:none}
-.vf .ok{background:#fff;color:#000}.vf .no{background:var(--line);color:var(--mute)}
+.vf .ok{background:var(--ink);color:var(--bg)}.vf .no{background:var(--line);color:var(--mute)}
 .vf .x span{text-decoration:line-through;color:var(--mute)}
 .sample{font-size:13px;color:var(--mute);margin-top:14px}
 
@@ -170,17 +183,31 @@ section,section.wrap{padding-top:104px}
 .gal{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;padding:30px max(20px,calc((100vw - 1140px)/2)) 40px;scroll-padding-inline:max(20px,calc((100vw - 1140px)/2));scrollbar-width:thin}
 .galdog{position:absolute;width:64px;height:64px;right:max(20px,calc((100vw - 1140px)/2));bottom:0;z-index:1}
 .gal>.slide{flex:0 0 min(900px,88vw);scroll-snap-align:start}
-.galband{position:relative;margin-top:40px;background:#000;overflow:hidden;border-block:1px solid var(--line)}
+.galband{position:relative;background:var(--bg);overflow:hidden;border-block:1px solid var(--line)}
 .galband .scene{opacity:1}
 .galband .gal{position:relative}
 .slide .win{border-radius:14px}
-.slide figcaption{color:#cfcfcf;font-size:14px;margin:14px 4px 0}
-.slide figcaption b{color:#fff;font-weight:600}
+.slide figcaption{color:var(--mute);font-size:14px;margin:14px 4px 0}
+.slide figcaption b{color:var(--ink);font-weight:600}
 .galnav{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap}
 .galnav div{display:flex;gap:10px}
 .round{width:48px;height:48px;border-radius:50%;border:0;background:var(--soft);color:var(--ink);font-size:20px;cursor:pointer}
 .galnav p{color:var(--mute);font-size:14px;max-width:560px}
 
+/* pinned review gallery */
+.rvpin{position:relative;margin-top:36px}
+.rvsticky{position:sticky;top:0;height:100vh;height:100svh;display:flex;flex-direction:column;justify-content:center;padding-top:68px;overflow:hidden}
+.track{position:relative;display:flex;gap:32px;align-items:flex-start;padding:34px max(20px,calc((100vw - 1140px)/2)) 46px;will-change:transform}
+.track>.slide{flex:none;margin:0;transform-origin:center top}
+.rvnote{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-top:16px;color:var(--mute);font-size:14px}
+.dots{display:flex;gap:8px}.dots i{width:8px;height:8px;background:var(--line);display:block}.dots i.on{background:var(--ink)}
+.rvpin.static .rvsticky{position:static;height:auto;padding-top:0}
+.rvpin.static .track{overflow-x:auto;scroll-snap-type:x mandatory}.rvpin.static .slide{scroll-snap-align:start}
+/* quiet section */
+.quiet .two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;max-width:1000px}
+.quiet h3{font-size:24px}
+.quiet p{color:var(--mute);margin-top:10px;font-size:15px;max-width:440px}
+@media(max-width:900px){.quiet .two{grid-template-columns:minmax(0,1fr)}}
 /* two col */
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px;align-items:center;margin-top:10px}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
@@ -210,7 +237,7 @@ section,section.wrap{padding-top:104px}
 .where{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:40px}
 @media(max-width:800px){.where{grid-template-columns:minmax(0,1fr)}}
 .where .card{padding:0;overflow:hidden}
-.where .art{height:190px;position:relative;background:#000;border-bottom:1px solid var(--line)}
+.where .art{height:190px;position:relative;background:var(--bg);border-bottom:1px solid var(--line)}
 .where .art .dog{position:absolute;width:84px;height:84px;bottom:0;left:50%;transform:translateX(-50%)}
 .where .txt{padding:22px 24px 26px;display:grid;gap:10px}
 .where .txt p{color:var(--mute)}
@@ -224,13 +251,11 @@ section,section.wrap{padding-top:104px}
 .wont div span{display:block;color:var(--mute);font:400 14px Inter,sans-serif;letter-spacing:0;margin-top:6px}
 
 /* end */
-.end{margin-top:110px;position:relative;background:#000;border-top:1px solid var(--line);color:#fff;text-align:center;overflow:hidden}
+.end{margin-top:110px;position:relative;background:var(--bg);border-top:1px solid var(--line);color:var(--ink);text-align:center;overflow:hidden}
 .end .in{position:relative;padding:90px 20px 300px}
 .end h2{font-size:clamp(40px,7vw,78px)}
-.end p{color:#bdbdbd;margin-top:14px;font-size:18px}
-.end .btn.dark{background:#fff;color:#000}
-.end .btn.lite{background:rgba(255,255,255,.14);color:#fff}
-.zz{position:absolute;bottom:126px;left:50%;margin-left:72px;color:#fff;font-size:20px}
+.end p{color:var(--mute);margin-top:14px;font-size:18px}
+.zz{position:absolute;bottom:126px;left:50%;margin-left:72px;color:var(--ink);font-size:20px}
 .zz span{display:inline-block;animation:z 2.4s infinite}
 .zz span:nth-child(2){animation-delay:.4s;font-size:16px}.zz span:nth-child(3){animation-delay:.8s;font-size:13px}
 @keyframes z{0%,100%{opacity:.2;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
@@ -255,6 +280,7 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
     <a class="hide" href="#reviews">reviews</a>
     <a class="hide" href="#commands">commands</a>
     <a class="hide" href="#host">self-host</a>
+    <button class="mode" id="mode" type="button" aria-label="switch to light mode"></button>
     <a class="btn dark" href="https://github.com/Sarthakischauhan/garmrr">github</a>
   </nav>
 </div></header>
@@ -271,12 +297,12 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
   <p class="fine">self-hosted and open source. it never approves, merges or runs your code.</p>
 </div>
 
-<div class="band">
+<div class="band hero-band" id="heroband">
   <div class="scene" data-scene="hero"></div>
+  <span class="dog walker" id="walker" data-dog="full"></span>
+  <p class="hint px">psst. drag the window<span class="hide-sm"> by its top bar</span>.</p>
   <div class="stage">
-    <div class="shot hero-shot" data-w="1040">
-      <span class="bubble px">3 found. 3 survived.</span>
-      <span class="dog peek" data-dog="peek"></span>
+    <div class="shot hero-shot" data-w="1040" id="heroshot">
       <div class="win" id="herowin"></div>
     </div>
   </div>
@@ -325,27 +351,28 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
       <h3>tries to prove itself wrong</h3>
       <p>a fresh session checks guards, intent and base behaviour. findings without evidence from files it actually read get dropped.</p>
       <div class="fig">
-        <div class="t"><span>before posting</span><span>3 kept</span></div>
+        <div class="t"><span>before posting</span><span>kept or dropped</span></div>
         <div class="vf" id="verdicts"></div>
       </div>
     </article>
   </div>
-  <p class="sample">the plan, tool calls and dropped hunch above are an illustration. the three kept findings are real, below.</p>
+  <p class="sample">the plan, tool calls and dropped hunch above are an illustration. the kept findings are real, below.</p>
 </section>
 
 <section id="reviews">
   <div class="wrap"><div class="intro">
     <h2>real reviews, real prs.</h2>
-    <p>this is garmrr on <b>symphony #270</b>, a small web ui refactor opened just to test it. it found <b>three real bugs</b> in 21 changed lines.</p>
+    <p>this is garmrr on <b>symphony #270</b>, a small web ui refactor opened to try it out. every comment below is what it actually posted.</p>
   </div></div>
-  <div class="galband">
-    <div class="scene" data-scene="gal"></div>
-    <div class="gal" id="gal" tabindex="0" aria-label="real garmrr reviews"></div>
-    <span class="dog galdog flip" data-dog="full"></span>
-  </div>
-  <div class="wrap galnav">
-    <p>review text is copied word for word from the pr. scroll sideways for the next one.</p>
-    <div><button class="round" id="prev" aria-label="previous review">←</button><button class="round" id="next" aria-label="next review">→</button></div>
+  <div class="rvpin" id="rvpin">
+    <div class="rvsticky">
+      <div class="galband">
+        <div class="scene" data-scene="gal"></div>
+        <div class="track" id="gal" aria-label="real garmrr reviews"></div>
+        <span class="dog galdog flip" data-dog="full"></span>
+      </div>
+      <div class="wrap rvnote"><span>keep scrolling to see each review.</span><span class="dots" id="dots"></span></div>
+    </div>
   </div>
 </section>
 
@@ -360,18 +387,14 @@ footer .about p{color:var(--mute);margin-top:10px;max-width:300px}
   </div>
 </section>
 
-<section class="wrap">
+<section class="wrap quiet">
   <div class="two">
-    <div><div class="shot rxdemo" data-w="560"><div class="win full" id="rxwin"></div></div><p class="sample">an illustration of how feedback looks.</p></div>
     <div>
-      <h2>👎 means no treat.</h2>
-      <div class="facts">
-        <div><span class="paw" data-paw></span><p><b>react to any comment.</b> 👍 ❤️ 🎉 mark it useful. 👎 😕 mark it wrong.</p></div>
-        <div><span class="paw" data-paw></span><p><b>or just reply.</b> "not an issue", "false positive", "won't fix" or "ignore" counts as a no.</p></div>
-        <div><span class="paw" data-paw></span><p><b>it remembers.</b> the last 15 rejected findings go into every review in that repo, so it stops barking at the same tree.</p></div>
-        <div><span class="paw" data-paw></span><p><b>ask it why.</b> reply with a question and it answers in the thread, and says plainly when its comment was wrong.</p></div>
-      </div>
+      <h3>it learns from your reactions.</h3>
+      <p>a 👍 or ❤️ on a comment tells garmrr the finding helped. a 👎, a 😕 or a reply like "not an issue" tells it to drop that kind of finding. it keeps the last 15 rejections per repo in mind.</p>
+      <p>reply with a question and it answers in the same thread.</p>
     </div>
+    <div><div class="shot" data-w="560"><div class="win full" id="rxwin"></div></div><p class="sample">an illustration of how feedback looks.</p></div>
   </div>
 </section>
 
@@ -489,15 +512,22 @@ const DOG=`................................
 ..WWWWWWWWWWWWWWWWWWW...........
 ..WWWWWWWWWWWWWWWWWWW...........`.split("\n");
 const sleep=DOG.map((r,y)=>y===12?r.replace("KK","WW"):y===13?r.replace("WKKW","KKKK"):y===19||y===20||y===21?r.replace(/P/g,c=>"."):r);
-function svg(rows,{x0=0,y0=0,w=32,h=32,bg=""}={}){
+function svg(rows,{x0=0,y0=0,w=32,h=32,bg="",m=C}={}){
   let out="";
   for(let y=y0;y<y0+h;y++){const r=rows[y];let x=x0;
-    while(x<x0+w){const c=r[x];let e=x;while(e<x0+w&&r[e]===c)e++;if(C[c])out+=`<rect x="${x-x0}" y="${y-y0}" width="${e-x}" height="1" fill="${C[c]}"/>`;x=e}}
+    while(x<x0+w){const c=r[x];let e=x;while(e<x0+w&&r[e]===c)e++;if(m[c])out+=`<rect x="${x-x0}" y="${y-y0}" width="${e-x}" height="1" fill="${m[c]}"/>`;x=e}}
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true">${bg?`<rect width="${w}" height="${h}" fill="${bg}"/>`:""}${out}</svg>`;
 }
-const INK=DOG.map(r=>r.replace(/W/g,"I").replace(/S/g,"L"));C.I="#6D3FD9";C.L="#CDBBFF";
-const V={tile:svg(DOG,{bg:"#6D3FD9"}),full:svg(DOG,{x0:1,y0:2,w:30,h:30}),ink:svg(INK,{x0:1,y0:2,w:30,h:30}),peek:svg(DOG,{x0:3,y0:2,w:28,h:20}),peekink:svg(INK,{x0:3,y0:2,w:28,h:20}),sleep:svg(sleep,{x0:1,y0:2,w:30,h:30})};
-document.querySelectorAll("[data-dog]").forEach(e=>e.innerHTML=V[e.dataset.dog]);
+const blink=DOG.map((r,y)=>y===12?r.replace("KK","WW"):r);
+/* the dog is always white; a thin dark outline keeps it visible on the light theme */
+const outline=rows=>rows.map((r,y)=>[...r].map((c,x)=>c!=="."?c:[[0,1],[0,-1],[1,0],[-1,0]].some(([dx,dy])=>{const q=(rows[y+dy]||"")[x+dx];return q&&q!=="."})?"O":".").join(""));
+const set=(m)=>({full:svg(outline(DOG),{x0:1,y0:2,w:30,h:30,m}),blink:svg(outline(blink),{x0:1,y0:2,w:30,h:30,m}),peek:svg(outline(DOG),{x0:3,y0:2,w:28,h:20,m}),sleep:svg(outline(sleep),{x0:1,y0:2,w:30,h:30,m})});
+const WHITEC={...C,O:"#111111"};
+const WHITE=set(WHITEC);const SETS={dark:WHITE,light:WHITE};
+const V={tile:svg(DOG,{bg:"#6D3FD9"}),...SETS.dark};
+let MODE="dark";
+const paintDogs=()=>document.querySelectorAll("[data-dog]").forEach(e=>e.innerHTML=e.dataset.dog==="tile"?V.tile:SETS[MODE][e.dataset.blink?"blink":e.dataset.dog]);
+paintDogs();
 
 const PAW=[".x.x.","x...x",".xxx.","xxxxx",".xxx."];
 const paw=`<svg viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%;display:block">${PAW.flatMap((r,y)=>[...r].map((c,x)=>c==="x"?`<rect x="${x}" y="${y}" width="1" height="1" fill="currentColor"/>`:"")).join("")}</svg>`;
@@ -505,46 +535,51 @@ document.querySelectorAll("[data-paw]").forEach(e=>e.innerHTML=paw);
 
 /* pixel night scenes */
 function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+const PAL={
+ dark:{sky:["#000","#030303","#070707","#0b0b0b","#101010","#161616"],home:["#000","#060606","#0c0c0c"],star:["#ffffff","#9a9a9a"],moon:["#f5f5f5","#cfcfcf"],h:["#2a2a2a","#1f1f1f","#1c1c1c"],cloud:["#3a3a3a","#555"],house:["#2a2a2a","#ffffff"],gate:["${P.gate[0]}","${P.gate[1]}"],lamp:"#ffffff"},
+ light:{sky:["#ffffff","#fcfcfc","#f8f8f8","#f4f4f4","#efefef","#eaeaea"],home:["#ffffff","#f8f8f8","#f1f1f1"],star:["#b5b5b5","#d6d6d6"],moon:["#111111","#3a3a3a"],h:["#dadada","#cbcbcb","#bdbdbd"],cloud:["#e2e2e2","#f0f0f0"],house:["#c9c9c9","#111111"],gate:["#9a9a9a","#7a7a7a"],lamp:"#111111"}};
 function scene(kind){
+  const P=PAL[MODE];
   const W=kind==="hero"||kind==="end"||kind==="gal"?360:120,H=kind==="hero"?150:kind==="end"?130:kind==="gal"?120:48;
   const r=rnd({hero:7,end:21,gal:5,cloud:3,home:9}[kind]);
-  const sky=kind==="home"?["#000","#060606","#0c0c0c"]:["#000","#030303","#070707","#0b0b0b","#101010","#161616"];
+  const sky=kind==="home"?P.home:P.sky;
   let o="";const band=Math.ceil(H/sky.length);
   sky.forEach((c,i)=>o+=`<rect x="0" y="${i*band}" width="${W}" height="${band+1}" fill="${c}"/>`);
   const n=Math.round(W*H/(kind==="end"?380:140));
-  for(let i=0;i<n;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H*.7),c=r()>.7?"#9a9a9a":"#ffffff",op=(.35+r()*.65).toFixed(2);
+  for(let i=0;i<n;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H*.7),c=r()>.7?P.star[1]:P.star[0],op=(.35+r()*.65).toFixed(2);
     o+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${c}" opacity="${op}"/>`;
     if(r()>.93)o+=`<rect x="${x-1}" y="${y}" width="3" height="1" fill="${c}" opacity=".5"/><rect x="${x}" y="${y-1}" width="1" height="3" fill="${c}" opacity=".5"/>`}
   if(kind!=="gal"&&kind!=="home"){const mx=kind==="cloud"?92:Math.round(W*.16),my=kind==="cloud"?10:14,R=kind==="cloud"?5:8;
-    for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)if(x*x+y*y<=R*R)o+=`<rect x="${mx+x}" y="${my+y}" width="1" height="1" fill="${(x-2)*(x-2)+(y+1)*(y+1)<4||(x+3)*(x+3)+(y-3)*(y-3)<3?"#cfcfcf":"#f5f5f5"}"/>`}
+    for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)if(x*x+y*y<=R*R)o+=`<rect x="${mx+x}" y="${my+y}" width="1" height="1" fill="${(x-2)*(x-2)+(y+1)*(y+1)<4||(x+3)*(x+3)+(y-3)*(y-3)<3?P.moon[1]:P.moon[0]}"/>`}
   const hill=(base,amp,col,f,ph)=>{let s="";for(let x=0;x<W;x++){const h=Math.round(base+amp*Math.sin(x*f+ph)+amp*.5*Math.sin(x*f*2.7+ph*2));s+=`<rect x="${x}" y="${H-h}" width="1" height="${h}" fill="${col}"/>`}return s};
   if(kind==="cloud"){
-    [[18,30,26],[70,34,22]].forEach(([cx,cy,w])=>{o+=`<rect x="${cx}" y="${cy}" width="${w}" height="5" fill="#3a3a3a"/><rect x="${cx+4}" y="${cy-3}" width="${w-10}" height="3" fill="#3a3a3a"/><rect x="${cx+8}" y="${cy-5}" width="${w-18}" height="2" fill="#555"/>`});
-    o+=hill(6,1,"#1c1c1c",.11,1);
+    [[18,30,26],[70,34,22]].forEach(([cx,cy,w])=>{o+=`<rect x="${cx}" y="${cy}" width="${w}" height="5" fill="${P.cloud[0]}"/><rect x="${cx+4}" y="${cy-3}" width="${w-10}" height="3" fill="${P.cloud[0]}"/><rect x="${cx+8}" y="${cy-5}" width="${w-18}" height="2" fill="${P.cloud[1]}"/>`});
+    o+=hill(6,1,P.h[2],.11,1);
   } else if(kind==="home"){
-    o+=hill(10,2,"#1c1c1c",.07,2);
-    const hx=78;o+=`<rect x="${hx}" y="${H-26}" width="22" height="16" fill="#2a2a2a"/><rect x="${hx+8}" y="${H-18}" width="6" height="8" fill="#ffffff"/>`;
-    for(let i=0;i<8;i++)o+=`<rect x="${hx-3+i}" y="${H-27-i}" width="${28-2*i}" height="1" fill="#ffffff"/>`;
-    o+=`<rect x="${hx+17}" y="${H-23}" width="3" height="3" fill="#ffffff"/>`;
+    o+=hill(10,2,P.h[2],.07,2);
+    const hx=78;o+=`<rect x="${hx}" y="${H-26}" width="22" height="16" fill="${P.house[0]}"/><rect x="${hx+8}" y="${H-18}" width="6" height="8" fill="${P.house[1]}"/>`;
+    for(let i=0;i<8;i++)o+=`<rect x="${hx-3+i}" y="${H-27-i}" width="${28-2*i}" height="1" fill="${P.house[1]}"/>`;
+    o+=`<rect x="${hx+17}" y="${H-23}" width="3" height="3" fill="${P.house[1]}"/>`;
   } else {
-    o+=hill(H*.36,H*.05,"#2a2a2a",.045,0.5)+hill(H*.22,H*.04,"#1f1f1f",.07,2.1)+hill(H*.1,H*.02,"#1c1c1c",.11,4);
+    o+=hill(H*.36,H*.05,P.h[0],.045,0.5)+hill(H*.22,H*.04,P.h[1],.07,2.1)+hill(H*.1,H*.02,P.h[2],.11,4);
     if(kind==="end"){
       const gx=Math.round(W/2)-22,gy=H-Math.round(H*.1)-30;
-      o+=`<rect x="${gx}" y="${gy}" width="6" height="32" fill="#4a4a4a"/><rect x="${gx+38}" y="${gy}" width="6" height="32" fill="#4a4a4a"/><rect x="${gx-3}" y="${gy-5}" width="50" height="5" fill="#6e6e6e"/><rect x="${gx}" y="${gy-8}" width="44" height="3" fill="#4a4a4a"/>`;
-      o+=`<rect x="${gx+1}" y="${gy+2}" width="1" height="28" fill="#6e6e6e"/><rect x="${gx+39}" y="${gy+2}" width="1" height="28" fill="#6e6e6e"/>`;
-      o+=`<rect x="${gx+20}" y="${gy-12}" width="4" height="4" fill="#ffffff"/><rect x="${gx+21}" y="${gy-13}" width="2" height="1" fill="#ffffff"/>`;
+      o+=`<rect x="${gx}" y="${gy}" width="6" height="32" fill="${P.gate[0]}"/><rect x="${gx+38}" y="${gy}" width="6" height="32" fill="${P.gate[0]}"/><rect x="${gx-3}" y="${gy-5}" width="50" height="5" fill="${P.gate[1]}"/><rect x="${gx}" y="${gy-8}" width="44" height="3" fill="${P.gate[0]}"/>`;
+      o+=`<rect x="${gx+1}" y="${gy+2}" width="1" height="28" fill="${P.gate[1]}"/><rect x="${gx+39}" y="${gy+2}" width="1" height="28" fill="${P.gate[1]}"/>`;
+      o+=`<rect x="${gx+20}" y="${gy-12}" width="4" height="4" fill="${P.lamp}"/><rect x="${gx+21}" y="${gy-13}" width="2" height="1" fill="${P.lamp}"/>`;
     }
   }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" shape-rendering="crispEdges" aria-hidden="true">${o}</svg>`;
 }
-document.querySelectorAll("[data-scene]").forEach(e=>e.innerHTML=scene(e.dataset.scene));
-const end=document.querySelector(".end");const sd=document.createElement("span");sd.className="dog";sd.innerHTML=V.sleep;
+const paintScenes=()=>document.querySelectorAll("[data-scene]").forEach(e=>e.innerHTML=scene(e.dataset.scene));
+paintScenes();
+const end=document.querySelector(".end");const sd=document.createElement("span");sd.className="dog";sd.dataset.dog="sleep";sd.innerHTML=SETS[MODE].sleep;
 Object.assign(sd.style,{position:"absolute",width:"120px",height:"120px",bottom:"8px",left:"50%",transform:"translateX(-50%)"});end.appendChild(sd);
 
 /* doghouse for config */
-const HC={P:"#ffffff",S:"#3a3a3a",K:"#000000"};
+const HCS={dark:{P:"#ffffff",S:"#3a3a3a",K:"#000000"},light:{P:"#111111",S:"#cfcfcf",K:"#ffffff"}};
 const HOUSE=["......PPPPPPPP......",".....PPPPPPPPPP.....","....PPPPPPPPPPPP....","...PPPPPPPPPPPPPP...","..PPPPPPPPPPPPPPPP..",".PPPPPPPPPPPPPPPPPP.","PPPPPPPPPPPPPPPPPPPP","..SSSSSSSSSSSSSSSS..","..SSSSSSKKKKSSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS..","..SSSSSKKKKKKSSSSS.."];
-document.querySelectorAll("[data-house]").forEach(e=>{e.innerHTML=`<svg viewBox="0 0 20 14" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%">${HOUSE.flatMap((r,y)=>[...r].map((c,x)=>HC[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${HC[c]}"/>`:"")).join("")}</svg>`});
+const paintHouse=()=>{const HC=HCS[MODE];document.querySelectorAll("[data-house]").forEach(e=>{e.innerHTML=`<svg viewBox="0 0 20 14" shape-rendering="crispEdges" aria-hidden="true" style="width:100%;height:100%">${HOUSE.flatMap((r,y)=>[...r].map((c,x)=>HC[c]?`<rect x="${x}" y="${y}" width="1" height="1" fill="${HC[c]}"/>`:"")).join("")}</svg>`})};paintHouse();
 
 /* github rendering */
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -583,9 +618,6 @@ const slides=[
 ];
 document.getElementById("gal").innerHTML=slides.map(s=>`<figure class="slide" style="margin:0"><div class="shot" data-w="900"><div class="win">${chrome(s.url,s.head,s.body)}</div></div><figcaption>${s.cap}</figcaption></figure>`).join("");
 const gal=document.getElementById("gal");
-const go=d=>{const w=gal.querySelector(".slide").getBoundingClientRect().width+22;gal.scrollBy({left:d*w,behavior:"smooth"})};
-document.getElementById("prev").onclick=()=>go(-1);document.getElementById("next").onclick=()=>go(1);
-gal.addEventListener("keydown",e=>{if(e.key==="ArrowRight"){e.preventDefault();go(1)}if(e.key==="ArrowLeft"){e.preventDefault();go(-1)}});
 
 /* help window */
 const HELP=`<p>Garmr commands, posted as a whole top-level PR comment:</p><ul><li><code>/garmrr</code> or <code>/garmrr review</code>: review commits added since the last review now</li><li><code>/garmrr full</code>: review the whole PR diff now</li><li><code>/garmrr pause</code> and <code>/garmrr resume</code>: stop or restart automatic reviews</li><li><code>/garmrr help</code>: show this list</li></ul><p><code>/garmr</code> works as a shorter alias.</p>`;
@@ -623,13 +655,72 @@ const cb=document.getElementById("copy");
 cb.onclick=async()=>{try{await navigator.clipboard.writeText(CFG);cb.textContent="copied"}catch{cb.textContent="select and copy"}setTimeout(()=>cb.textContent="copy",1800)};
 
 /* keep github windows at desktop size, scaled like a screenshot */
-const fit=()=>document.querySelectorAll(".shot").forEach(sh=>{const w=+sh.dataset.w,win=sh.querySelector(".win"),k=Math.min(1,sh.clientWidth/w);win.style.width=w+"px";win.style.transform=`scale(${k})`;sh.style.height=win.offsetHeight*k+"px";sh.style.setProperty("--k",k)});
-const fro=new ResizeObserver(fit);document.querySelectorAll(".shot").forEach(e=>fro.observe(e));fit();
-document.fonts?.ready.then(fit);
+const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const fit=()=>document.querySelectorAll(".shot").forEach(sh=>{
+  const w=+sh.dataset.w,win=sh.querySelector(".win");win.style.width=w+"px";
+  let k;
+  if(sh.closest(".track")){const availH=innerHeight-68-34-46-90,maxW=Math.min(innerWidth*.86,900);k=Math.min(1,maxW/w,Math.max(.3,availH/win.offsetHeight));sh.style.width=w*k+"px";sh.parentElement.style.width=w*k+"px"}
+  else k=Math.min(1,sh.clientWidth/w);
+  win.style.transform=`scale(${k})`;sh.style.height=win.offsetHeight*k+"px"});
+const fro=new ResizeObserver(()=>{fit();pin()});[...document.querySelectorAll(".shot")].filter(e=>!e.closest(".track")).forEach(e=>fro.observe(e));
+
+/* reviews slide past as you scroll */
+const rv=document.getElementById("rvpin"),slidesEl=[...gal.querySelectorAll(".slide")],dots=document.getElementById("dots");
+dots.innerHTML=slidesEl.map(()=>"<i></i>").join("");
+let dist=0;
+function pin(){
+  if(RM){rv.classList.add("static");return}
+  dist=Math.max(0,gal.scrollWidth-innerWidth);
+  rv.style.height=(innerHeight+dist*1.15)+"px";move();
+}
+function move(){
+  if(RM)return;
+  const top=rv.getBoundingClientRect().top,span=rv.offsetHeight-innerHeight,p=Math.min(1,Math.max(0,-top/(span||1)));
+  gal.style.transform=`translateX(${-p*dist}px)`;
+  const mid=innerWidth/2;let best=0,bd=1e9;
+  slidesEl.forEach((el,i)=>{const r=el.getBoundingClientRect(),c=r.left+r.width/2,d=Math.abs(c-mid);el.style.transform=`scale(${(1-Math.min(.08,d/innerWidth*.12)).toFixed(3)})`;if(d<bd){bd=d;best=i}});
+  [...dots.children].forEach((d,i)=>d.classList.toggle("on",i===best));
+}
+addEventListener("scroll",move,{passive:true});
+addEventListener("resize",()=>{fit();pin()});
+fit();pin();document.fonts?.ready.then(()=>{fit();pin()});
+
+/* drag the hero window */
+const hs=document.getElementById("heroshot"),hb=document.getElementById("heroband"),bar=hs.querySelector(".bar");
+let dx=0,dy=0,start=null;
+bar.addEventListener("pointerdown",e=>{start={x:e.clientX-dx,y:e.clientY-dy};bar.setPointerCapture(e.pointerId)});
+bar.addEventListener("pointermove",e=>{if(!start)return;const W=hb.clientWidth,H=hb.clientHeight;
+  dx=Math.max(-W*.7,Math.min(W*.7,e.clientX-start.x));dy=Math.max(-60,Math.min(H*.6,e.clientY-start.y));hs.style.transform=`translate(${dx}px,${dy}px)`});
+const drop=()=>{start=null};bar.addEventListener("pointerup",drop);bar.addEventListener("pointercancel",drop);
+bar.addEventListener("dblclick",()=>{dx=dy=0;hs.animate([{transform:hs.style.transform},{transform:"translate(0,0)"}],{duration:300,easing:"ease-out"});hs.style.transform=""});
+
+/* the dog walks and blinks behind the window */
+const wk=document.getElementById("walker"),hdog=document.getElementById("hdog");
+const blinkOnce=el=>{el.dataset.blink=1;el.innerHTML=SETS[MODE].blink;setTimeout(()=>{delete el.dataset.blink;el.innerHTML=SETS[MODE][el.dataset.dog]},150)};
+(function blinker(){[wk,hdog].forEach(blinkOnce);setTimeout(blinker,2200+Math.random()*2600)})();
+let wx=40,dir=1,pause=0,step=0;
+if(!RM)setInterval(()=>{
+  const max=hb.clientWidth-wk.clientWidth-10;
+  if(pause>0){pause--;return}
+  wx+=dir*8;step^=1;
+  if(wx>max){wx=max;dir=-1;pause=8}else if(wx<10){wx=10;dir=1;pause=8}
+  if(Math.random()<.01)pause=18;
+  wk.style.transform=`translateX(${wx}px) translateY(${step?-3:0}px) scaleX(${dir})`;
+},120);
+else wk.style.transform="translateX(40px)";
+
+/* light and dark */
+const SUN=`<svg viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M4 0h1v2H4zM4 7h1v2H4zM0 4h2v1H0zM7 4h2v1H7zM1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1zM7 7h1v1H7zM3 2h3v1H3zM2 3h5v3H2zM3 6h3v1H3z"/></svg>`;
+const MOON=`<svg viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h3v1H3zM2 1h2v1H2zM1 2h2v1H1zM1 3h2v3H1zM1 6h2v1H1zM2 7h2v1H2zM3 8h4v1H3zM4 7h4v1H4zM6 6h2v1H6z"/></svg>`;
+const mb=document.getElementById("mode");
+function setMode(m,save){MODE=m;document.documentElement.dataset.mode=m;mb.innerHTML=m==="dark"?SUN:MOON;mb.setAttribute("aria-label",m==="dark"?"switch to light mode":"switch to dark mode");paintDogs();paintScenes();paintHouse();if(save)try{localStorage.setItem("garmrr-mode",m)}catch{}}
+let saved=null;try{saved=localStorage.getItem("garmrr-mode")}catch{}
+setMode(saved==="light"?"light":"dark");
+mb.addEventListener("click",()=>setMode(MODE==="dark"?"light":"dark",true));
 
 /* the hero dog wags */
 const hd=document.getElementById("hdog");let wag=0;
-hd.addEventListener("click",()=>{hd.animate([{transform:"rotate(0)"},{transform:"rotate(-10deg)"},{transform:"rotate(8deg)"},{transform:"rotate(0)"}],{duration:420});const b=document.querySelector(".bubble");b.textContent=["woof.","3 found. 3 survived.","good pr. mostly.","i read the callers."][++wag%4]});
+hd.addEventListener("click",()=>{hd.animate([{transform:"rotate(0)"},{transform:"rotate(-10deg)"},{transform:"rotate(8deg)"},{transform:"rotate(0)"}],{duration:420})});
 }
 </script>
 </body>

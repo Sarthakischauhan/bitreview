@@ -15,7 +15,7 @@ KEEP = 30
 
 
 def prepare(api, repo_root, full_name, base_sha, head_sha, changed_paths, exclude,
-            root=Path(os.getenv("SNAPSHOT_ROOT", "/snapshots"))):
+            root=None):
     """Download base and head once each; return snapshot ids relative to root, or None on any failure."""
     try:
         repo = full_name.replace("/", "__")
@@ -23,7 +23,7 @@ def prepare(api, repo_root, full_name, base_sha, head_sha, changed_paths, exclud
             raise ValueError("repository name")
         if not all(re.fullmatch(r"[0-9a-f]{7,64}", s or "") for s in (base_sha, head_sha)):
             raise ValueError("commit sha")
-        folder = Path(root) / repo
+        folder = Path(root or os.getenv("SNAPSHOT_ROOT", "/snapshots")) / repo
         folder.mkdir(parents=True, exist_ok=True)
         for sha in dict.fromkeys((base_sha, head_sha)):
             fetch(api, repo_root, sha, folder / sha, exclude)

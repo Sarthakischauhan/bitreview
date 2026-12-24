@@ -138,12 +138,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ):
                 self.assertIn(reason, await call("report", **{**FINDING, **change}))
             self.assertIn("refused: malformed", await call("report", path="cart.py", evidence=FINDING["evidence"]))
-            self.assertEqual(await call("report", **FINDING), "accepted")
+            self.assertEqual(await call(
+                "report", **FINDING, start_line=FINDING["line"], proof="", suggestion=""), "accepted")
             self.assertEqual(await call("report", **dict(FINDING, line=3)), "refused: already reported")
 
         result = await self.run_agent(script, shell=False)
         self.assertEqual(len(result["comments"]), 1)
         self.assertFalse(result["comments"][0]["proven"])
+        self.assertNotIn("suggestion", result["comments"][0]["body"])
         self.assertEqual(len(result["rejected"]), 11)
         self.assertNotIn("prove", self.names)
 

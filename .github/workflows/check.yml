@@ -30,6 +30,19 @@ jobs:
           docker run -d --name hosted -e WEBHOOK_SECRET=fixture -p 127.0.0.1:18080:8080 garmrr-hosted
           trap 'docker logs hosted; docker rm -f hosted' EXIT
           curl --fail --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/readyz
+      - name: Run the Compose setup
+        env:
+          APP_ID: "1"
+          BOT_LOGIN: garmrr[bot]
+          INSTALLATION_ID: "1"
+          WEBHOOK_SECRET: fixture-webhook-secret
+          QUEUE_SECRET: fixture-queue-secret-with-32-characters
+          SPRITES_TOKEN: fixture
+        run: |
+          openssl genrsa -out app.pem 2048
+          trap 'docker compose logs edge garmrr; docker compose down --volumes' EXIT
+          docker compose up --detach --build --wait edge garmrr
+          python deploy/check_compose.py
       - uses: actions/upload-artifact@v4
         with:
           name: distributions

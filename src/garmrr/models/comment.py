@@ -30,6 +30,8 @@ def comment(finding, anchors, proof=None):
         text[name] = sanitize(value.strip())
     result = dict(path=path, line=line, side=side, severity=finding["severity"], proven=proof is not None)
     start = finding.get("start_line")
+    if start == line:
+        start = None  # Models often spell a one-line comment as a range.
     if start is not None:
         if side == "LEFT" or type(start) is not int or not anchors[path, line, side] <= start < line:
             raise ValueError("start_line must be earlier than line in the same head hunk")
