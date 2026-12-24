@@ -68,7 +68,7 @@ class GitHub:
         if path == "/repos/o/r/issues/1/labels":
             self.labels += body["labels"]
             return ok([])
-        if path == "/repos/o/r/git/trees/" + "c" * 40:
+        if path == "/repos/o/r/git/trees/" + "e" * 40:  # Where the branch started, not the newest base.
             return ok({"tree": [dict(path="old.py", sha="s1")]})
         if path == "/repos/o/r/labels":  # Two pages.
             if request.url.params["page"] == "1":
@@ -81,7 +81,7 @@ class GitHub:
             text = json.dumps(self.config).encode()
             return ok(dict(size=len(text), content=base64.b64encode(text).decode()))
         if "/compare/" in path:
-            return ok({"status": "ahead", "files": [{"filename": "a.py"}]})
+            return ok({"status": "ahead", "files": [{"filename": "a.py"}], "merge_base_commit": {"sha": "e" * 40}})
         if path == PULL + "/comments" and request.method == "POST":
             self.threads.append(dict(isResolved=False, resolvedBy=None, path=body["path"], line=None, subject_type=body["subject_type"],
                                      comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, body=body["body"],

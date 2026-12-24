@@ -196,6 +196,14 @@ class Tests(unittest.TestCase):
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
 
+    def test_a_command_inside_a_thread_starts_a_review(self):
+        db = self.state()
+        self.bot(db)
+        reply = dict(id=9, path="a.py", body="/garmrr I pushed the fix", in_reply_to_id=1, author_association="OWNER")
+        self.assertEqual(len(self.bot(db)), 0)
+        self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], ["/pulls/1/reviews"])
+        self.assertEqual(self.bot(db, inline=[reply]), [])
+
     def test_outsiders_need_a_collaborator(self):
         db = self.state()
         with patch.dict(pr, author_association="CONTRIBUTOR"):
@@ -310,6 +318,9 @@ class ChatTests(unittest.TestCase):
         posts = []
 
         def handle(req):
+            if req.method == "GET":
+                self.read = str(req.url)
+                return httpx.Response(200, json=dict(encode(b"\n".join(b"row %d" % n for n in range(1, 201))), type="file", encoding="base64"))
             posts.append(req)
             return httpx.Response(201, json={})
 
@@ -333,6 +344,15 @@ class ChatTests(unittest.TestCase):
         self.assertEqual((sent["question"], sent["diff_hunk"]), ("Why?", "@@ x"))
         self.assertEqual([m["role"] for m in sent["thread"]], ["reviewer", "user"])
         self.assertEqual(self.ask.call_count, 1)
+        self.assertTrue(self.read.endswith("/r/contents/a.py?ref=abc"), self.read)
+        self.assertTrue(sent["current_code"].startswith("1 row 1\n"))
+
+    def test_answers_see_the_code_around_an_outdated_comment(self):
+        comments = self.thread(({"login": "dev"}, "MEMBER", "Fixed?"))
+        comments[0].update(line=None, original_line=100)
+        self.run_chat(comments)
+        rows = self.ask.call_args.args[0]["current_code"].split("\n")
+        self.assertEqual((rows[0], rows[-1]), ("40 row 40", "159 row 159"))
 
     def test_ignored(self):
         dev, bot = {"login": "dev"}, {"login": "app[bot]"}
@@ -340,6 +360,7 @@ class ChatTests(unittest.TestCase):
             [({"login": "x"}, "NONE", "Why?")],
             [(dev, "OWNER", "Why?"), (bot, "NONE", "Because.")],
             [(dev, "OWNER", "False positive.")],
+            [(dev, "OWNER", "/garmrr update the verdict")],
             [({"login": "ci[bot]", "type": "Bot"}, "MEMBER", "Why?")],
         ]:
             with self.subTest(replies=replies):
@@ -489,7 +510,14 @@ class PolicyTests(unittest.TestCase):
             commands(said("/garmrr", "/garmrr pause", who="CONTRIBUTOR")),
             (0, False, False, []),
         )
-        self.assertEqual(commands(said("/garmrr x", "/garmrrx"))[0], 0)
+        self.assertEqual(commands(said("/garmrrx", "see /garmrr"))[0], 0)
+        self.assertEqual(commands(said("/garmrr update the verdict"))[:2], (1, False))
+        self.assertEqual(commands(said("/garmrr full review the PR"))[:2], (1, True))
+        self.assertTrue(commands(said("/garmrr pause, please"))[2])
+        # Replies and PR comments are numbered separately, so the newest one is found by time.
+        first, second = said("/garmrr full", "/garmrr")
+        first["created_at"], second["created_at"] = "2026-12-24T12:00:01Z", "2026-12-24T12:00:00Z"
+        self.assertEqual(commands([first, second])[:2], (1, True))
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
@@ -570,4 +598,6 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(route("pull_request_review_comment", reply)[3], "chat")
         bot = dict(chatter, user={"type": "Bot"})
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=bot)))
-        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=comment)))
+        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=dict(chatter, in_reply_to_id=None))))
+        self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(chatter, body="/garmrr now")))[3], "review")
+        self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(outsider, in_reply_to_id=3)))[3], "chat")

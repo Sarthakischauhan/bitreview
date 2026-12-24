@@ -53,6 +53,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr` or `/garmrr review` reviews now. On an already reviewed commit it reviews the whole PR again.
 - `/garmrr full` reviews the whole PR diff now.
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
+- Commands work at the start of a PR comment or of a reply to a finding. Words after them are ignored.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 - Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).
 

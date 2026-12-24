@@ -15,7 +15,7 @@ VERDICTS = {
     "unsure": "🔍 **Can't say if it is safe to merge.** Part of this pull request could not be checked.",
 }
 
-HELP = """Garmr knows these tricks. Post one as a whole top-level PR comment:
+HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding with one:
 
 | Command | Trick | What it does |
 | --- | --- | --- |

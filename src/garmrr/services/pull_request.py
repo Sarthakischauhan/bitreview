@@ -82,7 +82,7 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     root, number = path.rsplit("/pulls/", 1)
     thread = f"{root}/issues/{number}/comments"
     comments = list(pages(api, thread))
-    request, full, paused, helps = commands(comments)
+    request, full, paused, helps = commands(comments + replies(api, path))
     # GitHub is the durable record. The local database can vanish when a host restarts.
     markers = []
     if publish:
@@ -112,6 +112,15 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         annotate(observation, output={k: record.get(k) for k in ("status", "published", "verdict", "event", "labels", "comments")})
 
 
+def replies(api, path):
+    """Comments on the diff, which may hold commands too. A review can go ahead without them."""
+    try:
+        return list(pages(api, path + "/comments"))
+    except httpx.HTTPError as error:
+        print(path, "replies not read", type(error).__name__, flush=True)
+        return []
+
+
 async def own_reviews(api, path, sha):
     """garmrr's earlier reviews. An approval covers one commit, so older ones are taken back
     before anything can stop the next review."""
@@ -127,7 +136,7 @@ async def run_review(pull, config, record, since, full):
     started = time.monotonic()
     api, path = pull.api, pull.path
     files = list(pages(api, path + "/files"))
-    describe_renames(api, pull.root, pull.base, files)
+    describe_renames(api, pull.root, pull.base, pull.sha, files)
     scope, since = incremental(api, pull.root, pull.store.last_sha(pull.state) or since, pull.sha, files, full)
     batches, skipped, excluded = select(scope, config)
     pr = agent_input(pull, config, record["id"], batches, since)

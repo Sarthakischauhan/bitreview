@@ -100,16 +100,18 @@ def read(api, root, sha, path):
     return base64.b64decode(item["content"]).decode(errors="replace")
 
 
-def describe_renames(api, root, sha, files):
+def describe_renames(api, root, base, head, files):
     """Give pure renames a patch that says so, because GitHub sends none. The agent can then check what used the old path.
 
-    An edited binary looks the same in GitHub's list, so the content must match the base commit.
+    An edited binary looks the same in GitHub's list, so the content must match the commit
+    the pull request started from. The base branch may have moved on since.
     """
     moved = [f for f in files if f.get("status") == "renamed" and not f.get("changes") and not f.get("patch")]
     if not moved:
         return
     try:
-        tree = api.get(f"{root}/git/trees/{sha}", params={"recursive": 1}).raise_for_status().json()["tree"]
+        start = api.get(f"{root}/compare/{base}...{head}").raise_for_status().json()["merge_base_commit"]["sha"]
+        tree = api.get(f"{root}/git/trees/{start}", params={"recursive": 1}).raise_for_status().json()["tree"]
     except httpx.HTTPError as error:
         print(root, "renames not checked", type(error).__name__, flush=True)
         return

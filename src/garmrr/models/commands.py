@@ -16,21 +16,27 @@ TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 DISMISS = ("not an issue", "false positive", "won't fix", "wont fix", "ignore")
 
 
+def is_command(body):
+    return (body or "").split()[:1] in [[name] for name in COMMANDS]
+
+
 def commands(comments):
-    """Latest review request id, full flag, pause state and help comment ids."""
+    """Latest review request id, full flag, pause state and help comment ids.
+
+    Words after a command are ignored, and /garmrr followed by anything else asks for a review.
+    """
     request, full, paused, helps = 0, False, False, []
-    for c in sorted(comments, key=lambda c: c["id"]):
-        words = (c.get("body") or "").split()
-        if c.get("author_association") not in TRUSTED or (not words or words[0] not in COMMANDS):
+    for c in sorted(comments, key=lambda c: (c.get("created_at") or "", c["id"])):
+        if c.get("author_association") not in TRUSTED or not is_command(c.get("body")):
             continue
-        kind = " ".join(words[1:]) or "review"
-        kind = TRICKS.get(kind, kind)
-        if kind in ("review", "full"):
-            request, full = c["id"], kind == "full"
-        elif kind in ("pause", "resume"):
+        word = " ".join(c["body"].split()[1:2]).lower().strip(".,!?:")
+        kind = TRICKS.get(word, word)
+        if kind in ("pause", "resume"):
             paused = kind == "pause"
         elif kind == "help":
             helps.append(c["id"])
+        else:
+            request, full = c["id"], kind == "full"
     return request, full, paused, helps
 
 
