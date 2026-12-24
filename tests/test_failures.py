@@ -80,7 +80,8 @@ class Reports(unittest.TestCase):
 
 class Quota(unittest.IsolatedAsyncioTestCase):
     def test_provider_messages(self):
-        for text in (SPENT, "You exceeded your current quota, please check your plan and billing details.",
+        for text in (SPENT, "You have no credits remaining. Add credits to continue using the API.",
+                     "You exceeded your current quota, please check your plan and billing details.",
                      "Your credit balance is too low to access the Anthropic API."):
             self.assertTrue(out_of_quota(text), text)
         for text in ("Rate limit reached for gpt-6.1-terra. Try again in 2s.", "disk quota", "Review lease lost"):
