@@ -10,7 +10,7 @@
 | `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
 | `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
 | `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`, `draw`) |
+| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `explain`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
@@ -135,12 +135,13 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 
 ## Review limits
 
-- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, diagram and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
+- The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, explanation and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts, then Garmr comments that it gave up. If the model account is out of quota, it gives up after one. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
 - Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the 🦴 Fix tested tag.
-- The review summary lists every finding with its tags. PRs that change how parts work together also get one Mermaid diagram. The agent supplies plain steps and `models/diagram.py` writes the Mermaid.
+- Garmr keeps one overview comment per PR and edits it after every review. It holds the verdict, what the PR changes, how behavior differs before and after, what to check first and every open finding with its tags. A new review appears only for new findings, an approval or a block. GitHub does not notify anyone about the edit, so the small print names the commit it covers.
+- How the agent explains a change is written down in `src/garmrr/agent/skills/report-changes/SKILL.md`.
 - All wording and emoji live in `models/presentation.py`.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

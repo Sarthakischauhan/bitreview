@@ -2,6 +2,10 @@
 
 import re
 
+from garmrr.models.explanation import cell
+
+# The part of an overview that describes the pull request, so that a later review can keep it.
+ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
 TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
 TAG_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, TAGS.values()))})(?: · |$))+$\n?", re.M)
 FIELDS = ("path", "line", "side", "start_line", "start_side")
@@ -51,10 +55,13 @@ def plain(body):
     return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", body or "")).strip()
 
 
-def severity(body):
-    """The severity a posted comment shows, or None if it is from before tags existed."""
-    line = TAG_LINE.search(body or "")
-    return next((level for level in ("high", "medium") if line and TAGS[level] in line[0]), None)
+def posted(path, line, body):
+    """A finding as read back from its comment. Severity is None for comments from before tags existed."""
+    line_of_tags = TAG_LINE.search(body or "")
+    shown = line_of_tags[0] if line_of_tags else ""
+    return dict(path=path, line=line, body=plain(body),
+                severity=next((level for level in ("high", "medium") if TAGS[level] in shown), None),
+                proven=TAGS["reproduced"] in shown, tested=TAGS["fix-tested"] in shown)
 
 
 def inline(finding):
@@ -66,10 +73,10 @@ def inline(finding):
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
 
 
-def headline(findings, reviewed, partial, verdict=None):
+def headline(findings, reviewed, partial, known):
     if findings:
-        return f"## 🐾 Garmr dug up {len(findings)} bug{'s' * (len(findings) != 1)}"
-    if verdict in ("call", "block"):  # Earlier findings are still open.
+        return f"## 🐾 Garmr dug up {len(findings)} open bug{'s' * (len(findings) != 1)}"
+    if not known:
         return "## 🐾 Garmr found no new bugs"
     if reviewed and partial:
         return "## 🐾 Garmr found no bugs in the part it got to sniff"
@@ -78,23 +85,27 @@ def headline(findings, reviewed, partial, verdict=None):
     return "## 🐾 Garmr had nothing to sniff"
 
 
-def cell(text):
-    return text.replace("|", "\\|")
-
-
 def table(findings):
     rows = [f"| {tags(f).replace(' · ', '<br>').replace(' ', '&nbsp;')} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
             f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 
 
-def drawing(diagram):
-    return f"```mermaid\n{diagram}\n```\n<sub>Thick or solid arrows are what this PR changes.</sub>"
+def about(body):
+    """The summary and explanation shown in an overview, or two Nones."""
+    found = re.search(f"{re.escape(ABOUT[0])}\n(.*?)\n{re.escape(ABOUT[1])}", body or "", re.S)
+    summary, _, explanation = found[1].partition("\n\n") if found else ("", "", "")
+    return summary or None, explanation or None
 
 
-def overview(marker, findings, summary, diagram, reviewed, partial, coverage, verdict=None):
-    """The review body: what changed, what was found, then the small print."""
-    parts = [f"{marker}\n{headline(findings, reviewed, partial, verdict)}", VERDICTS.get(verdict), summary, diagram and drawing(diagram)]
+def overview(marker, findings, summary, explanation, reviewed, partial, coverage, verdict=None, known=True):
+    """The one comment that is kept up to date: the verdict, what changes, every open finding, the small print.
+
+    known is False when GitHub could not say which earlier findings are still open.
+    """
+    parts = [f"{marker}\n{headline(findings, reviewed, partial, known)}", VERDICTS.get(verdict)]
+    if summary:
+        parts.append("\n".join([ABOUT[0], "\n\n".join(filter(None, (summary, explanation))), ABOUT[1]]))
     if findings:
         parts += [table(findings), FEEDBACK]
     return "\n\n".join(filter(None, [*parts, f"<sub>{' · '.join(coverage)}</sub>"]))

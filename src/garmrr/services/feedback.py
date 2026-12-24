@@ -9,7 +9,7 @@ import httpx
 from garmrr.adapters.github.auth import pages
 from garmrr.adapters.github.reviews import can_write, review_threads
 from garmrr.models.commands import DISMISS, TRUSTED
-from garmrr.models.presentation import plain, severity
+from garmrr.models.presentation import plain, posted
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -64,7 +64,7 @@ def learn(api, store, root, path, prior=None):
 
 
 def still_open(api, path, pr):
-    """Severities of earlier findings nobody has dealt with, or None if GitHub could not say.
+    """Earlier findings nobody has dealt with, or None if GitHub could not say.
 
     Anyone can react on a public repository and authors can resolve threads on their own pull request,
     so only people who can write to the repository count.
@@ -92,7 +92,7 @@ def still_open(api, path, pr):
             if (writer.get("login"), writer.get("__typename")) != (bot, "Bot"):
                 continue
             if not handled(thread, first, thread["replies"]["nodes"]):
-                found.append(severity(first["body"]))
+                found.append(posted(thread["path"], thread["line"], first["body"]))
         return found
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
         print(path, "open findings unknown", type(error).__name__, flush=True)
