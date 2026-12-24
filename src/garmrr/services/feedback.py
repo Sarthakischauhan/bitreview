@@ -33,9 +33,9 @@ def learn(api, store, root, path, prior=None):
         mine = {c["id"]: c for c in comments if (c.get("user") or {}).get("login") == bot}
         if prior is not None:
             prior.extend(
-                dict(path=c["path"], line=c["line"], body=plain(c["body"])[:500])
+                dict(path=c["path"], line=c.get("line"), body=plain(c["body"])[:500])
                 for c in mine.values()
-                if c.get("line") and c.get("body") and not c.get("in_reply_to_id")
+                if (c.get("line") or c.get("subject_type") == "file") and c.get("body") and not c.get("in_reply_to_id")
             )
         for c in comments:
             if (

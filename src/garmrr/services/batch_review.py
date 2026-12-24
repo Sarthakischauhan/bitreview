@@ -19,8 +19,8 @@ SO_FAR = "showing what was found so far"
 class Results:
     reports: list
     comments: list = field(default_factory=list)
-    summaries: list = field(default_factory=list)
-    diagrams: list = field(default_factory=list)
+    summary: str | None = None
+    diagram: str | None = None
     labels: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
@@ -93,7 +93,8 @@ async def review_batches(api, root, path, pr, batches, config, sandbox, started,
         if results.reviewed and api.get(path).raise_for_status().json()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        pr = dict(pr, rules=batch_rules(config, batch), base_context=base_context(api, root, pr["base"]["sha"], batch))
+        so_far = dict(summary=results.summary, diagram=results.diagram, labels=results.labels) if results.reviewed else None
+        pr = dict(pr, so_far=so_far, rules=batch_rules(config, batch), base_context=base_context(api, root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
             if len(batch) == 1:
                 results.skipped += 1
@@ -113,10 +114,11 @@ def add(results, batch, report):
           "output", usage.get("completion_tokens"), flush=True)
     results.reviewed += len(batch)
     results.reports.append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
-    results.summaries.append(report["summary"])
-    if report.get("diagram"):
-        results.diagrams.append(report["diagram"])
-    results.labels += [name for name in report.get("labels") or () if name not in results.labels]
+    # Each batch saw these and updated them for the whole pull request, so the newest replaces the rest.
+    if not report.get("stopped"):
+        results.summary = report["summary"]
+    results.diagram = report.get("diagram") or results.diagram
+    results.labels = report.get("labels") or results.labels
     results.comments.extend(report["comments"])
     if warning := (report.get("coverage") or {}).get("warning"):
         results.warnings.add(warning)

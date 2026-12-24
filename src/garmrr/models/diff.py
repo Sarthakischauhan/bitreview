@@ -4,7 +4,10 @@ import re
 
 
 def changes(files):
-    """Number every diff row. Anchors map (path, line, side) of a changed line to its hunk's first line."""
+    """Number every diff row. Anchors map (path, line, side) of a changed line to its hunk's first line.
+
+    A file that was only renamed has no lines, so its one anchor has line None and stands for the whole file.
+    """
     patches, anchors = [], {}
     for file in files:
         path, lines, old, new = file["filename"], [], None, None
@@ -25,6 +28,8 @@ def changes(files):
                 row = f"{new} {row}"
                 new += 1
             lines.append(row)
+        if new is None:
+            anchors[path, None, "RIGHT"] = None
         patches.append([path, lines])
     return patches, anchors
 
@@ -53,4 +58,6 @@ def review_input(pr, files):
     )
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
+    if pr.get("so_far"):
+        data["so_far"] = pr["so_far"]
     return data, anchors

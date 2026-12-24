@@ -12,7 +12,7 @@ import httpx
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import GUIDANCE, available_labels, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, available_labels, describe_renames, guidance, load_config
 from garmrr.adapters.github.reviews import apply_labels, post, withdraw
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.adapters.tracing import annotate, span
@@ -82,7 +82,7 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     root, number = path.rsplit("/pulls/", 1)
     thread = f"{root}/issues/{number}/comments"
     comments = list(pages(api, thread))
-    request, full, paused, helps = commands(comments)
+    request, full, paused, helps = commands(comments + replies(api, path))
     # GitHub is the durable record. The local database can vanish when a host restarts.
     markers = []
     if publish:
@@ -112,6 +112,15 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         annotate(observation, output={k: record.get(k) for k in ("status", "published", "verdict", "event", "labels", "comments")})
 
 
+def replies(api, path):
+    """Comments on the diff, which may hold commands too. A review can go ahead without them."""
+    try:
+        return list(pages(api, path + "/comments"))
+    except httpx.HTTPError as error:
+        print(path, "replies not read", type(error).__name__, flush=True)
+        return []
+
+
 async def own_reviews(api, path, sha):
     """garmrr's earlier reviews. An approval covers one commit, so older ones are taken back
     before anything can stop the next review."""
@@ -127,6 +136,7 @@ async def run_review(pull, config, record, since, full):
     started = time.monotonic()
     api, path = pull.api, pull.path
     files = list(pages(api, path + "/files"))
+    describe_renames(api, pull.root, pull.base, pull.sha, files)
     scope, since = incremental(api, pull.root, pull.store.last_sha(pull.state) or since, pull.sha, files, full)
     batches, skipped, excluded = select(scope, config)
     pr = agent_input(pull, config, record["id"], batches, since)
@@ -170,7 +180,7 @@ async def run_review(pull, config, record, since, full):
         print("dry run verdict", json.dumps(dict(verdict=decision, event=event, labels=labels)), flush=True)
     elif batches or skipped:
         body = presentation.overview(
-            pull.marker + verdict.COMPLETE * complete, comments, results.summaries, results.diagrams, results.reviewed,
+            pull.marker + verdict.COMPLETE * complete, comments, results.summary, results.diagram, results.reviewed,
             incomplete, coverage, decision)
         await coordinator.guard()
         event = post(
@@ -237,7 +247,7 @@ def incremental(api, root, since, sha, files, full):
 
 def unseen(api, path, comments):
     posted = {
-        (c["path"], c.get("line"), presentation.plain(c["body"]))
+        (c["path"], None if c.get("subject_type") == "file" else c.get("line"), presentation.plain(c["body"]))
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }

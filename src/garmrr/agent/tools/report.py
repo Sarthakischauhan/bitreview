@@ -88,7 +88,7 @@ class Reporter:
             "required": ["path", "line", "severity", "title", "explanation", "fix", "evidence"],
             "properties": {
                 "path": text("Changed file to comment on"),
-                "line": number("Changed line, as numbered in the patches"),
+                "line": number("Changed line, as numbered in the patches. Use 1 for a file that was only renamed"),
                 "side": dict(revision, description="head for an added line (default), base for a removed line"),
                 "start_line": number("First line of the range, in the same head hunk. Omit for one line"),
                 "severity": {"type": "string", "enum": ["high", "medium"]},

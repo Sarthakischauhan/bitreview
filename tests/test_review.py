@@ -12,6 +12,7 @@ from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
 from garmrr.models import presentation
+from garmrr.models.diff import review_input
 from garmrr.services import batch_review, pull_request
 from garmrr.api.jobs import route
 from garmrr.settings import policy
@@ -53,6 +54,31 @@ class Tests(unittest.TestCase):
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
         self.assertIn("2 skipped", json.loads(post.content)["body"])
 
+    def test_batches_share_one_overview(self):
+        limited = policy().model_copy(deep=True)
+        limited.worker.patch_chars = 1
+        many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py", "d.py")]
+        reports = [dict(summary="Adds a.", diagram="first", labels=["bug"], comments=[]),
+                   dict(summary="Adds a and b.", diagram="second", labels=[], comments=[]),
+                   dict(summary="Adds a, b and c.", diagram=None, labels=[], comments=[]),
+                   dict(summary="Stopped at max_tokens before finishing.", stopped="max_tokens", comments=[])]
+        seen = []
+
+        async def review(pr, batch, sandbox=None, seconds=None):
+            seen.append(review_input(pr, batch)[0].get("so_far"))
+            return reports[len(seen) - 1]
+
+        with patch("garmrr.services.batch_review.policy", return_value=limited), patch(__name__ + ".files", many):
+            post, = self.simulate("abc", True, review=review)
+        body = json.loads(post.content)["body"]
+        self.assertEqual(seen, [None, dict(summary="Adds a.", diagram="first", labels=["bug"]),
+                                dict(summary="Adds a and b.", diagram="second", labels=["bug"]),
+                                dict(summary="Adds a, b and c.", diagram="second", labels=["bug"])])
+        self.assertEqual(body.count("```mermaid"), 1)
+        self.assertIn("\n\nAdds a, b and c.\n\n```mermaid\nsecond\n", body)
+        self.assertNotIn("Adds a.", body)
+        self.assertIn("stopped at max_tokens", body)
+
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
         self.assertEqual(len(json.loads(posts[0].content)["comments"]), 17)
@@ -66,7 +92,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((sent["rules"], sent["guidance"]), (["Py."], {}))
         self.assertEqual(sent["min_severity"], "high")
 
-    def simulate(self, sha, publish, config=None, found=1, comments=None):
+    def simulate(self, sha, publish, config=None, found=1, comments=None, review=None):
         posts = []
 
         def handle(req):
@@ -94,6 +120,7 @@ class Tests(unittest.TestCase):
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
                 "garmrr.services.batch_review.review",
+                side_effect=review,
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
         ):
@@ -168,6 +195,14 @@ class Tests(unittest.TestCase):
         said.append(dict(id=2, body="/garmrr", author_association="MEMBER"))
         self.assertEqual([p for p, _ in self.bot(db, issue=said)], ["/pulls/1/reviews"])
         self.assertEqual(self.bot(db, head="def", issue=said), [])
+
+    def test_a_command_inside_a_thread_starts_a_review(self):
+        db = self.state()
+        self.bot(db)
+        reply = dict(id=9, path="a.py", body="/garmrr I pushed the fix", in_reply_to_id=1, author_association="OWNER")
+        self.assertEqual(len(self.bot(db)), 0)
+        self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], ["/pulls/1/reviews"])
+        self.assertEqual(self.bot(db, inline=[reply]), [])
 
     def test_outsiders_need_a_collaborator(self):
         db = self.state()
@@ -279,10 +314,15 @@ class ChatTests(unittest.TestCase):
             for i, (u, a, b) in enumerate(replies, 1)
         ]
 
-    def run_chat(self, comments, publish=True, answers=({"answer": "It returns None."},)):
+    def run_chat(self, comments, publish=True, answers=({"answer": "It returns None."},), broken=False):
         posts = []
 
         def handle(req):
+            if req.method == "GET":
+                self.read = str(req.url)
+                if broken:
+                    return httpx.Response(502)
+                return httpx.Response(200, json=dict(encode(b"\n".join(b"row %d" % n for n in range(1, 201))), type="file", encoding="base64"))
             posts.append(req)
             return httpx.Response(201, json={})
 
@@ -306,6 +346,20 @@ class ChatTests(unittest.TestCase):
         self.assertEqual((sent["question"], sent["diff_hunk"]), ("Why?", "@@ x"))
         self.assertEqual([m["role"] for m in sent["thread"]], ["reviewer", "user"])
         self.assertEqual(self.ask.call_count, 1)
+        self.assertTrue(self.read.endswith("/r/contents/a.py?ref=abc"), self.read)
+        self.assertTrue(sent["current_code"].startswith("1 row 1\n"))
+
+    def test_answers_without_the_current_code(self):
+        posts = self.run_chat(self.thread(({"login": "dev"}, "MEMBER", "Why?")), broken=True)
+        self.assertEqual(len(posts), 1)
+        self.assertIsNone(self.ask.call_args.args[0]["current_code"])
+
+    def test_answers_see_the_code_around_an_outdated_comment(self):
+        comments = self.thread(({"login": "dev"}, "MEMBER", "Fixed?"))
+        comments[0].update(line=None, original_line=100)
+        self.run_chat(comments)
+        rows = self.ask.call_args.args[0]["current_code"].split("\n")
+        self.assertEqual((rows[0], rows[-1]), ("40 row 40", "159 row 159"))
 
     def test_ignored(self):
         dev, bot = {"login": "dev"}, {"login": "app[bot]"}
@@ -313,6 +367,7 @@ class ChatTests(unittest.TestCase):
             [({"login": "x"}, "NONE", "Why?")],
             [(dev, "OWNER", "Why?"), (bot, "NONE", "Because.")],
             [(dev, "OWNER", "False positive.")],
+            [(dev, "OWNER", "/garmrr update the verdict")],
             [({"login": "ci[bot]", "type": "Bot"}, "MEMBER", "Why?")],
         ]:
             with self.subTest(replies=replies):
@@ -462,7 +517,14 @@ class PolicyTests(unittest.TestCase):
             commands(said("/garmrr", "/garmrr pause", who="CONTRIBUTOR")),
             (0, False, False, []),
         )
-        self.assertEqual(commands(said("/garmrr x", "/garmrrx"))[0], 0)
+        self.assertEqual(commands(said("/garmrrx", "see /garmrr"))[0], 0)
+        self.assertEqual(commands(said("/garmrr update the verdict"))[:2], (1, False))
+        self.assertEqual(commands(said("/garmrr full review the PR"))[:2], (1, True))
+        self.assertTrue(commands(said("/garmrr pause, please"))[2])
+        # Replies and PR comments are numbered separately, so the newest one is found by time.
+        first, second = said("/garmrr full", "/garmrr")
+        first["created_at"], second["created_at"] = "2026-12-24T12:00:01Z", "2026-12-24T12:00:00Z"
+        self.assertEqual(commands([first, second])[:2], (1, True))
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
@@ -543,4 +605,6 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(route("pull_request_review_comment", reply)[3], "chat")
         bot = dict(chatter, user={"type": "Bot"})
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=bot)))
-        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=comment)))
+        self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=dict(chatter, in_reply_to_id=None))))
+        self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(chatter, body="/garmrr now")))[3], "review")
+        self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(outsider, in_reply_to_id=3)))[3], "chat")

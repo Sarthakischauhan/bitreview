@@ -42,10 +42,16 @@ def can_write(api, root, login):
 
 
 def post(api, path, review, old):
-    """Post a review. An approval or block replaces the old ones, a comment does not, so they go first.
+    """Post a review with its comments.
+
+    Comments on a whole file have their own endpoint. They go first, so a retry after a crash sees them.
+    An approval or block replaces old reviews, a comment does not, so then they are withdrawn before it.
 
     GitHub refuses some approvals, such as on the app's own pull request. The findings still matter.
     """
+    for comment in (c for c in review["comments"] if c.get("subject_type") == "file"):
+        api.post(path + "/comments", json=dict(comment, commit_id=review["commit_id"])).raise_for_status()
+    review = dict(review, comments=[c for c in review["comments"] if c.get("subject_type") != "file"])
     if review["event"] == "COMMENT":
         withdraw(api, path, old, "Replaced by a newer review.")
     response = api.post(path + "/reviews", json=review)

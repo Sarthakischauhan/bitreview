@@ -14,11 +14,15 @@ def summarize(summary):
 
 
 def comment(finding, anchors, proof=None):
-    """Build one inline comment. ValueError explains what the author of the finding must change."""
+    """Build one comment. ValueError explains what the author of the finding must change."""
     path, line, side = finding["path"], finding["line"], SIDES.get(finding.get("side") or "head")
     if side is None:
         raise ValueError('side must be "head" for an added line or "base" for a removed line')
-    if type(line) is not int or (path, line, side) not in anchors:
+    if (path, None, "RIGHT") in anchors:  # Only renamed, so the comment is about the whole file.
+        if finding.get("suggestion") is not None:
+            raise ValueError(f"{path} was only renamed, so describe the fix and omit suggestion")
+        line, side, finding = None, "RIGHT", dict(finding, start_line=None)
+    elif type(line) is not int or (path, line, side) not in anchors:
         raise ValueError(f"{path}:{line} is not a changed line. Use an added line, or a removed line with side base")
     if finding["severity"] not in ("high", "medium"):
         raise ValueError("severity must be high or medium")

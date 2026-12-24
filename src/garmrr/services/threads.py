@@ -3,14 +3,31 @@
 import os
 import re
 
+import httpx
+
 from garmrr import agent
 from garmrr.adapters.coordinator import guard
+from garmrr.adapters.github.content import read
 from garmrr.models.text import redact
-from garmrr.models.commands import DISMISS, TRUSTED
+from garmrr.models.commands import DISMISS, TRUSTED, is_command
 from garmrr.models.presentation import plain
 from garmrr.settings import Settings
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
+
+
+def current_code(api, root, sha, comment):
+    """The commented part of the file as it is now. The comment itself only carries the diff from back then."""
+    try:
+        text = read(api, root, sha, comment["path"])
+    except httpx.HTTPError as error:  # The diff alone can still answer most questions.
+        print(root, "current code unavailable", type(error).__name__, flush=True)
+        return None
+    if text is None:
+        return None
+    start = max(0, (comment.get("line") or comment.get("original_line") or 1) - 61)
+    rows = text.splitlines()[start:start + 120]
+    return "\n".join(f"{n} {row}" for n, row in enumerate(rows, start + 1))[:8000]
 
 
 async def ask(payload):
@@ -34,6 +51,7 @@ def pending(comments, bot):
             and user.get("type") != "Bot"
             and text
             and text not in DISMISS
+            and not is_command(last["body"])
         ):
             yield root, thread
 
@@ -64,6 +82,7 @@ async def answer(api, store, path, pr, publish, comments):
                     ],
                     path=root.get("path"),
                     diff_hunk=(root.get("diff_hunk") or "")[:4000],
+                    current_code=current_code(api, path.rsplit("/pulls/", 1)[0], pr["head"]["sha"], root),
                     title=pr["title"],
                 )
             )

@@ -10,7 +10,7 @@ import time
 from fastapi import APIRouter, Request, Response
 
 from garmrr.adapters.github.auth import allowed
-from garmrr.models.commands import COMMANDS, TRUSTED
+from garmrr.models.commands import TRUSTED, is_command
 from garmrr.services import jobs
 from garmrr.services.pull_request import handle
 
@@ -29,6 +29,7 @@ def route(event, payload):
     action = payload.get("action")
     comment = payload.get("comment") or {}
     human = (comment.get("user") or {}).get("type") != "Bot"
+    command = comment.get("author_association") in TRUSTED and is_command(comment.get("body"))
     if not installation or not repo:
         return None
     if event == "pull_request" and action in ACTIONS:
@@ -38,17 +39,16 @@ def route(event, payload):
         and action == "created"
         and human
         and "pull_request" in (payload.get("issue") or {})
-        and comment.get("author_association") in TRUSTED
-        and (comment.get("body") or "").strip().startswith(COMMANDS)
+        and command
     ):
         return installation, repo, payload["issue"]["number"], "review"
     if (
         event == "pull_request_review_comment"
         and action == "created"
         and human
-        and comment.get("in_reply_to_id")
+        and (command or comment.get("in_reply_to_id"))
     ):
-        return installation, repo, payload["pull_request"]["number"], "chat"
+        return installation, repo, payload["pull_request"]["number"], "review" if command else "chat"
     return None
 
 
