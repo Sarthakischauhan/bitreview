@@ -7,7 +7,7 @@ import uuid
 from contextlib import aclosing
 from contextvars import ContextVar
 
-from garmrr.adapters.tracing import span
+from garmrr.adapters.tracing import annotate, span
 from garmrr.settings import Settings, policy
 
 # Lets evals record or replay a session instead of running it.
@@ -18,6 +18,7 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
     from core_ai import build_default_registry
     from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded, PersistenceAddon
 
+    from garmrr.adapters.session_trace import RefusalLimit, SessionTrace
     from garmrr.adapters.symphony_journal import CheckpointJournal
 
     directory = Settings.load().session_dir
@@ -31,7 +32,8 @@ async def live(model, system, data, tools, limits, *, reasoning_effort=None):
             config=HarnessConfig(**limits),
             tools=list(tools),
             session_id=uuid.uuid4().hex,
-            addons=[PersistenceAddon(CheckpointJournal(directory))] if directory else [],
+            addons=[SessionTrace(model, reasoning_effort), RefusalLimit(),
+                    *([PersistenceAddon(CheckpointJournal(directory))] if directory else [])],
         )
         # Give Symphony time to return its own budget result before enforcing cancellation.
         runtime = limits.get("max_runtime_seconds")
@@ -68,7 +70,8 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
     effort = policy().effort(stage)
 
     async def run():
-        with span("garmrr.session", stage=stage, **{"gen_ai.request.model": model}) as observation:
+        with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as observation:
+            annotate(observation, input=data)
             options = {} if effort is None else {"reasoning_effort": effort}
             try:
                 record = await live(model, system, data, tools, dict(limits), **options)
@@ -80,9 +83,13 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
                 record["outcome"] = outcome()
             if observation is not None:
                 usage = record.get("usage", {})
-                observation.set_attribute("gen_ai.usage.input_tokens", usage.get("prompt_tokens", 0))
-                observation.set_attribute("gen_ai.usage.output_tokens", usage.get("completion_tokens", 0))
+                # Each turn reports its own usage to Langfuse. These totals are metadata, so cost is counted once.
+                observation.set_attribute("garmrr.input_tokens", usage.get("prompt_tokens", 0))
+                observation.set_attribute("garmrr.output_tokens", usage.get("completion_tokens", 0))
                 observation.set_attribute("garmrr.tool_calls", len(record.get("tool_calls", [])))
+                stopped = record.get("stopped")
+                annotate(observation, output={k: record.get(k) for k in ("output_text", "outcome", "stopped")},
+                         level="WARNING" if stopped else None, message=stopped)
             return record
 
     if intercept := interceptor.get():

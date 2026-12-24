@@ -12,6 +12,7 @@ from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
 from garmrr.adapters.github.content import GUIDANCE, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
+from garmrr.adapters.tracing import annotate, span
 from garmrr.models.comment import rank
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import threads
@@ -54,11 +55,16 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     if (sha, request) in markers:
         store.mark_done(key)
         return
-    with store.run(path, sha) as record:
+    name = path.removeprefix("/repos/").replace("/pulls/", "#")
+    with store.run(path, sha) as record, span(
+        "garmrr.pull_request", "chain", session=name, review_id=record["id"]
+    ) as observation:
+        annotate(observation, input={"pull_request": name, "sha": sha, "title": pr.get("title"), "publish": publish})
         await run_review(
             api, store, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record,
             markers[-1][0] if markers else None, token,
         )
+        annotate(observation, output={k: record.get(k) for k in ("status", "published", "comments")})
 
 
 async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record,

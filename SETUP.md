@@ -27,6 +27,29 @@ Point the app webhook at the tunnel URL followed by `/webhook`. Install the app 
 
 The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. It has no queue. To run the same pieces as production, use Docker (step 3b).
 
+## Test each part locally
+
+Install the command once. It includes the Symphony harness. Run it from the folder that holds `.env` and `app.pem`.
+
+```sh
+uv tool install '.[sprites,tracing]'
+garmrr review https://github.com/owner/name/pull/7
+```
+
+That reviews the pull request in one process, with no server, queue or webhook, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository.
+
+| Part | Command |
+| --- | --- |
+| Settings | `garmrr doctor` |
+| Review and harness | `garmrr review <PR link>` |
+| Fly Sprites | `garmrr sandbox-check` |
+| Langfuse | `garmrr trace-check` |
+| Worker and queue logic | `node --test edge/queue.test.mjs` |
+| Webhook, without keys | `./local.sh` |
+| Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
+
+`send` signs the event GitHub would send, so it needs no tunnel and no change to the app. The containers post only with `PUBLISH=true`. A commit that was already reviewed is skipped. `./local.sh` and the containers both use port 8787, so stop one before starting the other.
+
 ## 1. Register the GitHub App
 
 1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=read&issues=read&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.

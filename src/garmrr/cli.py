@@ -96,13 +96,21 @@ def main():
     cmds.add_parser("dev").add_argument("--real", action="store_true")
     cmds.add_parser("logs").add_argument("--follow", action="store_true")
     cmds.add_parser("replay").add_argument("review_id")
+    cmds.add_parser("trace-check")
+    sending = cmds.add_parser("send")
+    sending.add_argument("link")
+    sending.add_argument("--url", default="http://127.0.0.1:8787/webhook")
     cmds.add_parser("sandbox-check").add_argument("--repo", default="Sarthakischauhan/garmrr")
     manual = cmds.add_parser("review")
     target = manual.add_mutually_exclusive_group(required=True)
+    target.add_argument("link", nargs="?", help="review this pull request here and now")
     target.add_argument("--local", action="store_true")
     target.add_argument("--repo")
     manual.add_argument("--pr", type=int)
     manual.add_argument("--base", default="HEAD")
+    manual.add_argument("--publish", action="store_true", help="with a link, post the review to GitHub")
+    manual.add_argument("--sandbox", choices=("snapshot", "docker", "sprites"), help="with a link, where tests run")
+    manual.add_argument("--model", help="with a link, such as openai:gpt-5.4-mini")
     args, rest = parser.parse_known_args()
     cmd = args.command
     if rest and cmd != "eval":
@@ -137,12 +145,24 @@ def main():
                 check=True,
             )
         os.execv(sys.executable, [sys.executable, "edge/local.py"] + (["--real"] if args.real else []))
-    if cmd in ("doctor", "review", "eval", "logs", "replay", "sandbox-check"):
+    if cmd in ("doctor", "review", "eval", "logs", "replay", "sandbox-check", "trace-check", "send"):
         load_dotenv(".env", interpolate=False)
     if Path("app.pem").is_file():
         os.environ.setdefault("APP_PRIVATE_KEY_PATH", "app.pem")
     if cmd == "doctor":
         doctor()
+    elif cmd == "trace-check":
+        from garmrr.adapters.tracing import check as trace_check
+
+        if not trace_check():
+            raise SystemExit("Langfuse did not accept the test trace. Check the LANGFUSE_ settings")
+        print("Langfuse accepted a test trace named garmrr.check")
+    elif cmd == "send":
+        from garmrr.services.local import send
+
+        if not os.getenv("WEBHOOK_SECRET"):
+            parser.error("Set WEBHOOK_SECRET in .env")
+        print("Queued", send(args.link, args.url), "- follow it with: docker compose logs -f garmrr")
     elif cmd == "sandbox-check":
         from importlib.resources import files
 
@@ -164,7 +184,14 @@ def main():
             parser.error("Run eval from the Garmrr checkout")
         os.execv(sys.executable, [sys.executable, "-m", "evals.replay", *rest])
     elif cmd == "review":
-        if args.local:
+        if args.link:
+            from garmrr.services.local import review as review_link
+
+            report = asyncio.run(review_link(args.link, args.publish, args.sandbox, args.model))
+            if report is None:
+                raise SystemExit("Nothing to review. It is a draft, paused, from outside the team or already reviewed")
+            print("Review", report["status"], "with", len(report.get("comments", ())), "findings")
+        elif args.local:
             asyncio.run(local_review(args.base))
         else:
             import re
