@@ -37,7 +37,7 @@ if __name__ == "__main__":
     assert send("wrong") == 401
     assert send(os.environ["WEBHOOK_SECRET"]) == 202
     until = time.monotonic() + 90
-    while f"Hosted review interrupted for {DELIVERY} by HTTPStatusError" not in logs():
+    while f"Review interrupted for {DELIVERY} by HTTPStatusError" not in logs():
         if time.monotonic() > until:
             raise SystemExit("garmrr never claimed the event")
         time.sleep(2)

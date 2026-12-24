@@ -1,11 +1,13 @@
+"""Answer replies to garmrr's review comments."""
+
 import os
 import re
 
 from garmrr import agent
 from garmrr.adapters.coordinator import guard
 from garmrr.models.text import redact
-from garmrr.services.commands import DISMISS, TRUSTED
-from garmrr.services.presentation import plain
+from garmrr.models.commands import DISMISS, TRUSTED
+from garmrr.models.presentation import plain
 from garmrr.settings import Settings
 
 FALLBACK = "I couldn't produce a safe answer for this thread."

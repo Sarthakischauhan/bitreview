@@ -1,10 +1,15 @@
+"""Read how people responded to earlier findings: what they rejected and what is still open."""
+
 import os
 import re
+from functools import cache, partial
 
 import httpx
 
-from garmrr.services.commands import DISMISS, TRUSTED
-from garmrr.services.presentation import plain
+from garmrr.adapters.github.auth import pages
+from garmrr.adapters.github.reviews import can_write, review_threads
+from garmrr.models.commands import DISMISS, TRUSTED
+from garmrr.models.presentation import plain, severity
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -17,7 +22,7 @@ def clean(body):
     return body.strip()[:400]
 
 
-def learn(api, store, root, path, pages, prior=None):
+def learn(api, store, root, path, prior=None):
     """Record team feedback on the bot's inline comments; return recent rejected bodies."""
     repo = root.removeprefix("/repos/")
     bot = os.getenv("BOT_LOGIN")
@@ -56,3 +61,39 @@ def learn(api, store, root, path, pages, prior=None):
     counts = store.feedback_counts(repo)
     print(path, "feedback", counts.get("accepted", 0), "accepted", counts.get("rejected", 0), "rejected", flush=True)
     return store.rejected(repo)
+
+
+def still_open(api, path, pr):
+    """Severities of earlier findings nobody has dealt with, or None if GitHub could not say.
+
+    Anyone can react on a public repository and authors can resolve threads on their own pull request,
+    so only people who can write to the repository count.
+    """
+    root, number = path.rsplit("/pulls/", 1)
+    bot = os.environ["BOT_LOGIN"].removesuffix("[bot]")
+    author = (pr.get("user") or {}).get("login") if pr.get("author_association") in TRUSTED else None
+    writes = cache(partial(can_write, api, root))
+
+    def handled(thread, first, replies):
+        resolver = (thread["resolvedBy"] or {}).get("login")
+        if thread["isResolved"] and resolver and (resolver == author or writes(resolver)):
+            return True
+        if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
+            return True
+        return any(writes(r["user"]["login"]) for r in first["reactions"]["nodes"] if r["user"])
+
+    try:
+        if not any((c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"] for c in pages(api, path + "/comments")):
+            return []
+        found = []
+        for thread in review_threads(api, root.removeprefix("/repos/"), number):
+            first = next(iter(thread["finding"]["nodes"]), None)
+            writer = (first or {}).get("author") or {}
+            if (writer.get("login"), writer.get("__typename")) != (bot, "Bot"):
+                continue
+            if not handled(thread, first, thread["replies"]["nodes"]):
+                found.append(severity(first["body"]))
+        return found
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        print(path, "open findings unknown", type(error).__name__, flush=True)
+        return None

@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from garmrr.services import hosted
+from garmrr.services import jobs
 from garmrr.adapters import coordinator as lease
 
 
-class Hosted(unittest.IsolatedAsyncioTestCase):
+class JobRunner(unittest.IsolatedAsyncioTestCase):
     async def test_claim_and_guard(self):
         tasks = set()
         job = (1, "org/repo", 2, "review")
@@ -25,13 +25,13 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload, job)
                 await lease.guard()
 
-            with patch.object(hosted.Lease, "send", send):
-                self.assertEqual(await hosted.dispatch(tasks, job, msg, handle), "pending")
-                self.assertEqual(await hosted.dispatch(tasks, job, msg, handle), "pending")
+            with patch.object(jobs.Lease, "send", send):
+                self.assertEqual(await jobs.dispatch(tasks, job, msg, handle), "pending")
+                self.assertEqual(await jobs.dispatch(tasks, job, msg, handle), "pending")
                 await asyncio.gather(*tasks)
             self.assertEqual(calls, ["claim","renew","finish"])
 
-    async def test_signed_delivery_reaches_dispatch_without_sqlite_queue(self):
+    async def test_signed_delivery_reaches_dispatch(self):
         import hmac
         import time
         from fastapi.testclient import TestClient
@@ -45,19 +45,18 @@ class Hosted(unittest.IsolatedAsyncioTestCase):
                                     pull_request=dict(number=2, head=dict(sha="a"*40))))
         data = json.dumps(message).encode()
         sig = hmac.digest(env["QUEUE_SECRET"].encode(), data, "sha256").hex()
-        with patch.dict(os.environ, env), patch("garmrr.app.pool") as pool, \
+        with patch.dict(os.environ, env), \
                 patch("garmrr.services.sandbox.reap", new_callable=AsyncMock), \
-                patch.object(hosted, "dispatch", side_effect=["pending","done"]) as start, TestClient(create_app()) as client:
+                patch.object(jobs, "dispatch", side_effect=["pending","done"]) as start, TestClient(create_app()) as client:
             for code in (202, 200):
                 res = client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig})
                 self.assertEqual(res.status_code, code)
-            pool.assert_not_called()
             self.assertEqual(start.await_args.args[1], (1,"org/repo",2,"review"))
             os.environ["INSTALLATION_ID"] = "7"
             self.assertEqual(client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig}).status_code, 200)
             self.assertEqual(start.await_count, 2)
 
-    def test_hosted_mode_requires_an_installation_list(self):
+    def test_startup_requires_an_installation_list(self):
         from fastapi.testclient import TestClient
         from garmrr.app import create_app
         from tests.test_render import render_env

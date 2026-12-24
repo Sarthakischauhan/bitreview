@@ -1,6 +1,6 @@
 # Garmrr on Render Free
 
-**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. garmrr runs the Symphony agent in that same process. A SQLite-backed Durable Object coordinates each PR. Each pull request gets one Fly Sprite. It clones the pinned commits from GitHub itself, then serves the file tools and runs tests. No local tunnel, Fly Machine deployment or paid database is needed.
+**Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. garmrr runs the Symphony agent in that same process. A SQLite-backed Durable Object coordinates each PR. Each pull request gets one Fly Sprite. It clones the pinned commits from GitHub itself, then serves the file tools and runs tests. No tunnel or paid database is needed.
 
 ## Cost estimate
 
@@ -91,7 +91,7 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 
 ## 4. Cut over and verify
 
-1. Stop the old local receiver. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
+1. Stop any local containers. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
 2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and a finished dry run in the Render logs. Dry runs use model credits. Each finding appears in the logs as a `dry run finding` line. No GitHub comment should appear.
 3. Use a change that a short test can catch, so the agent has a reason to call `prove`. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite can reach only github.com while cloning and nothing afterwards. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
 4. Wait until the queue drains. Set PUBLISH=true in Render, apply and wait for readiness. Keep the Blueprint in sync before a future resync. Comment `/garmrr full` on the test PR. Check that one review appears against the current commit, then redeliver the event to check deduplication. Check another event after 15 minutes of inactivity to test waking.
@@ -105,8 +105,6 @@ Render Free sleeps after idle time and can restart unexpectedly. Local SQLite ca
 
 ## Coordination and isolation
 
-With COORDINATOR_URL set, Cloudflare Queues is the only pending job queue. Render calls the Worker’s signed /lease endpoint to acquire a 90-second lease per installation, repository and PR. The current generation renews every 20 seconds and before publication, and retries brief coordinator outages while its lease is still safe. Automatic PR jobs skip obsolete heads and cancel on a changed head. Completion receipts last seven days. A lease check and a GitHub POST cannot form one transaction, so keep marker reconciliation enabled.
+Cloudflare Queues holds all pending jobs. Render calls the Worker’s signed /lease endpoint to acquire a 90-second lease per installation, repository and PR. The current generation renews every 20 seconds and before publication, and retries brief coordinator outages while its lease is still safe. Automatic PR jobs skip obsolete heads and cancel on a changed head. Completion receipts last seven days. A lease check and a GitHub POST cannot form one transaction, so keep marker reconciliation enabled.
 
 The agent dispatches repository calls to a Python 3 guest through the Fly API. A fresh workspace lasts up to sandbox.workspace_seconds. PR code can use sudo in the Sprite, so nothing it touched is trusted. A checkpoint saved right after the clone is restored before the next file read. Shell output still comes from PR code, so it never counts as evidence alone. If a workspace stops early the review says findings may be missing. No package downloads, credentials or Linear tools are provided. Private context must stay out of public review sessions. Treat all guest output as untrusted. The publisher masks its own credentials and common secret formats, shows mentions and URLs as code, escapes HTML, then still posts the finding. It cannot detect every disclosure. Test the network policy with synthetic data before allowing private repositories.
-
-To run without Cloudflare, leave COORDINATOR_URL unset. The original snapshot and optional sandbox backends remain available.

@@ -1,19 +1,23 @@
-"""Try a real pull request from this machine: the review alone, or a running edge and queue."""
+"""Try garmrr from this machine: review a pull request or a local diff, or send an event to a running edge."""
 
 import hashlib
 import hmac
 import json
 import os
 import re
+import subprocess
 import tempfile
 import uuid
 
 import httpx
 
+from garmrr import agent
 from garmrr.adapters.github.auth import app_token, client, installation_client
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
+from garmrr.services.batch_review import select
+from garmrr.settings import Settings
 
 LINK = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)([1-9]\d*)(?:[/?#].*)?")
 
@@ -77,3 +81,26 @@ def send(link, url):
     if status != 202:
         raise SystemExit(f"The edge answered {status}" + (". Check WEBHOOK_SECRET" if status == 401 else ""))
     return delivery
+
+
+async def review_diff(base):
+    """Review tracked changes since base from their patches alone. Nothing is posted."""
+
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    ref = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}").decode().strip()
+    names = git("diff", "--name-only", "--no-renames", "-z", ref, "--").decode().split("\0")
+    files = []
+    for path in filter(None, names):
+        patch = git(
+            "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", ref, "--", path
+        ).decode(errors="replace")
+        i = patch.find("\n@@ ")
+        files.append({"filename": path, "patch": patch[i + 1 :] if i >= 0 else ""})
+    batches, skipped, _ = select(files, {})
+    results = [
+        await agent.review(Settings.load().model, {"title": "Local diff against " + ref}, batch)
+        for batch in batches
+    ]
+    return {"reports": results, "skipped": skipped}

@@ -9,7 +9,6 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.agent import prompts, review
-from garmrr.adapters.github import auth as app
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
 from garmrr.services.feedback import learn
@@ -69,7 +68,7 @@ class LearningTests(unittest.TestCase):
 
     def test_harvest(self):
         with github() as api:
-            rejected = learn(api, Reviews(self.db), "/repos/o/r", "/repos/o/r/pulls/1", app.pages)
+            rejected = learn(api, Reviews(self.db), "/repos/o/r", "/repos/o/r/pulls/1")
         rows = self.db.execute("select * from feedback order by comment_id").fetchall()
         self.assertEqual(
             rows,

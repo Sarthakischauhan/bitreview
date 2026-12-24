@@ -47,7 +47,7 @@ def modules():
 
 
 def targets(target, alias):
-    """`from garmrr.services import hosted` imports garmrr.services.hosted."""
+    """`from garmrr.services import jobs` imports garmrr.services.jobs."""
     if alias:
         path = SRC.joinpath(*target.split("."), alias)
         if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
@@ -72,7 +72,7 @@ class Boundaries(unittest.TestCase):
 
     def test_scanner_sees_imports(self):
         imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
-        self.assertLessEqual({"garmrr.services.batching", "garmrr.services.sandbox"}, imported)
+        self.assertLessEqual({"garmrr.services.batch_review", "garmrr.services.sandbox"}, imported)
 
     def test_every_package_has_a_layer(self):
         packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
@@ -91,6 +91,12 @@ class Boundaries(unittest.TestCase):
         bad = [name for name, imports in self.modules.items() if area(name) == "agent"
                for t, a, _ in imports if targets(t, a).startswith(("garmrr.adapters.github", "garmrr.adapters.coordinator"))]
         self.assertEqual(bad, [])
+
+    def test_services_do_real_work(self):
+        # Wording, parsing and rules touch nothing outside the process, so they belong in models.
+        for name, imports in self.modules.items():
+            if name.startswith("garmrr.services."):
+                self.assertTrue({area(targets(t, a)) for t, a, _ in imports} & {"adapters", "agent", "repositories"}, name)
 
     def test_only_repositories_write_sql(self):
         for path in (SRC / "garmrr").rglob("*.py"):

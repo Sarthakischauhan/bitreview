@@ -1,13 +1,46 @@
-"""Try the hosted sandbox against real Fly before trusting it with a review."""
+"""Checks to run before trusting an installation: local settings, then a real Fly sandbox."""
 
+import os
 import time
+from importlib.util import find_spec
+from pathlib import Path
 
 import httpx
 
+from garmrr.adapters.github.auth import app_token
 from garmrr.services.sandbox import HOME, Sandbox
+from garmrr.settings import STAGES, Settings, provider_key_name
 
 
-async def check(repository, tools_source):
+def doctor():
+    cfg = Settings.load()
+    providers = {cfg.stage_model(stage, cfg.model).partition(":")[0].upper()
+                 for stage in STAGES}
+    required = ["APP_ID", "BOT_LOGIN", "WEBHOOK_SECRET", "QUEUE_SECRET", "INSTALLATION_ID"]
+    required.extend(provider_key_name(provider, os.environ) for provider in sorted(providers))
+    if cfg.backend == "sprites":
+        required.append("SPRITES_TOKEN")
+    missing = [name for name in required if not os.getenv(name)]
+    if not os.getenv("APP_PRIVATE_KEY") and not Path(os.getenv("APP_PRIVATE_KEY_PATH", "app.pem")).is_file():
+        missing.append("app.pem")
+    for module, enabled in (
+        ("core_harness", True),
+        ("jwt", True),
+        ("sprites", cfg.backend == "sprites"),
+        ("opentelemetry", os.getenv("LANGFUSE_PUBLIC_KEY")),
+    ):
+        if enabled and not find_spec(module):
+            missing.append(module)
+    if missing:
+        raise SystemExit("Missing: " + ", ".join(missing))
+    try:
+        app_token()
+    except Exception:
+        raise SystemExit("Invalid GitHub App signing configuration") from None
+    print("Local configuration OK. Credentials have not been sent to providers.")
+
+
+async def sandbox_check(repository, tools_source):
     """Clone the last two commits of a public repository, attack the copy and confirm it recovers."""
     api = f"https://api.github.com/repos/{repository}/commits"
     head, base = (c["sha"] for c in httpx.get(api, params={"per_page": 2}, timeout=30).raise_for_status().json())

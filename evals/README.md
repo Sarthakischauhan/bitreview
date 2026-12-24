@@ -1,6 +1,6 @@
 # Evaluation
 
-Replay labeled pull requests through the reviewer, score its findings against known defects and compare runs. This is milestone 1 of the [roadmap](../PLAN.md).
+Replay labeled pull requests through the reviewer, score its findings against known defects and compare runs.
 
 Run these from the repository root with `src` importable (`pip install -e .` or `PYTHONPATH=src`).
 
