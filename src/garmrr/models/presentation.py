@@ -48,6 +48,8 @@ def inline(finding):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
     body = "\n\n".join(filter(None, (title, tags(finding), rest)))
+    if finding["line"] is None:
+        return dict(path=finding["path"], subject_type="file", body=body)
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
 
 
@@ -69,7 +71,7 @@ def cell(text):
 
 def table(findings):
     rows = [f"| {tags(f).replace(' · ', '<br>').replace(' ', '&nbsp;')} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
-            f"| `{cell(f['path'].replace('`', ''))}:{f['line']}` |" for f in findings]
+            f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 
 

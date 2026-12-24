@@ -238,7 +238,7 @@ def incremental(api, root, since, sha, files, full):
 
 def unseen(api, path, comments):
     posted = {
-        (c["path"], c.get("line"), presentation.plain(c["body"]))
+        (c["path"], None if c.get("subject_type") == "file" else c.get("line"), presentation.plain(c["body"]))
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }

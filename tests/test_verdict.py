@@ -82,8 +82,13 @@ class GitHub:
             return ok(dict(size=len(text), content=base64.b64encode(text).decode()))
         if "/compare/" in path:
             return ok({"status": "ahead", "files": [{"filename": "a.py"}]})
+        if path == PULL + "/comments" and request.method == "POST":
+            self.threads.append(dict(isResolved=False, resolvedBy=None, path=body["path"], line=None, subject_type=body["subject_type"],
+                                     comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, body=body["body"],
+                                                              reactions={"nodes": []})]}))
+            return ok({})
         if path == PULL + "/comments":
-            return ok([dict(id=i, user=BOT, path=t["path"], line=t["line"], body=t["comments"]["nodes"][0]["body"])
+            return ok([dict(id=i, user=BOT, path=t["path"], line=t["line"], subject_type=t.get("subject_type", "line"), body=t["comments"]["nodes"][0]["body"])
                        for i, t in enumerate(self.threads)])
         simple = {PULL: self.pr(), PULL + "/reviews": self.reviews, PULL + "/files": self.files,
                   "/repos/o/r/issues/1/comments": self.said}
@@ -162,6 +167,21 @@ class VerdictTests(unittest.TestCase):
         github.files, github.broken = [*GitHub().files, {k: v for k, v in moved.items() if k != "patch"}], {"git/trees"}
         self.setUp()
         self.assertEqual(self.review(github), ["COMMENTED"])
+
+    def test_a_rename_that_breaks_something_blocks(self):
+        moved = dict(filename="new.py", previous_filename="old.py", status="renamed", changes=0, sha="s1")
+        broken = dict(bug(), path="new.py", line=None)
+        github = GitHub()
+        github.files = [moved]
+        github.broken = {"/reviews"}
+        with self.assertRaises(httpx.HTTPStatusError):
+            self.review(github, broken)
+        github.broken = set()
+        self.setUp()
+        github.files = [dict(moved)]
+        self.review(github, broken)
+        self.assertEqual(github.states()[-1], "CHANGES_REQUESTED")
+        self.assertEqual([(t["path"], t["line"]) for t in github.threads], [("new.py", None)])
 
     def test_approval_is_withdrawn_by_the_next_push(self):
         github = GitHub()

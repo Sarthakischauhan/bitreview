@@ -13,6 +13,7 @@ from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.tools.files import snapshot_from_files
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
+from garmrr.models import presentation
 from garmrr.models.diagram import SKETCH
 from garmrr.models.diff import patch_lines, changes
 
@@ -99,6 +100,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 return f"exit={code}"
             works, _ = await Prover(shell).fixes(Proof("", "true", None, None), Fix("a.py", 1, 1, "x"))
             self.assertIs(works, expected, code)
+
+    async def test_reports_on_a_file_that_was_only_renamed(self):
+        moved = [{"filename": "cart.py", "patch": "renamed from basket.py, content unchanged"}]
+
+        async def script(call):
+            self.assertIn("only renamed", await call("report", **dict(FINDING, line=1), suggestion="x"))
+            self.assertEqual(await call("report", **dict(FINDING, line=1)), "accepted")
+            self.assertIn("already reported", await call("report", **dict(FINDING, line=2)))
+
+        with patch(__name__ + ".FILES", moved):
+            found, = (await self.run_agent(script))["comments"]
+        self.assertEqual((found["path"], found["line"]), ("cart.py", None))
+        self.assertEqual(set(presentation.inline(found)), {"path", "subject_type", "body"})
+        self.assertIn("| `cart.py` |", presentation.table([found]))
 
     async def test_draws_one_diagram(self):
         steps = [dict(zip(("from", "to", "label", "changed"), s)) for s in (
