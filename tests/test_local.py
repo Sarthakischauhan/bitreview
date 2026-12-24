@@ -8,7 +8,7 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import local
+from garmrr import local
 
 
 class Local(unittest.IsolatedAsyncioTestCase):

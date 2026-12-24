@@ -1,7 +1,5 @@
 import asyncio
 import base64
-import hashlib
-import hmac
 import json
 import os
 import sqlite3
@@ -9,15 +7,13 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-from fastapi.testclient import TestClient
 
 from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batch_review, presentation, pull_request
-from garmrr.api.events import route
-from garmrr.app import create_app
-from garmrr.repositories.jobs import enqueue
+from garmrr.models import presentation
+from garmrr.services import batch_review, pull_request
+from garmrr.api.jobs import route
 from garmrr.settings import policy
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -50,7 +46,7 @@ class Tests(unittest.TestCase):
         budget = RunPolicy(request_chars=700)
         changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
                    for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
-        with patch("garmrr.services.batching.policy", return_value=budget), patch.object(
+        with patch("garmrr.services.batch_review.policy", return_value=budget), patch.object(
             batch_review, "policy", return_value=budget
         ), patch(__name__ + ".files", changed):
             post, = self.simulate("abc", True)
@@ -189,7 +185,7 @@ class Tests(unittest.TestCase):
         limited.worker.patch_chars, limited.worker.review_seconds = 1, 60
         two = files + [dict(files[0], filename="b.py")]
         with patch("garmrr.services.batch_review.policy", return_value=limited), \
-                patch("garmrr.services.batching.policy", return_value=limited), \
+                patch("garmrr.services.batch_review.policy", return_value=limited), \
                 patch("garmrr.services.pull_request.time") as start, \
                 patch("garmrr.services.batch_review.time") as now:
             start.monotonic.return_value, now.monotonic.side_effect = 0, [10, 70]
@@ -395,7 +391,7 @@ class PolicyTests(unittest.TestCase):
                 load(bad)
 
     def test_path_rules(self):
-        from garmrr.services.batching import batch_rules
+        from garmrr.services.batch_review import batch_rules
 
         config = {
             "rules": ["Base."],
@@ -447,7 +443,7 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_commands(self):
-        from garmrr.services.commands import commands
+        from garmrr.models.commands import commands
 
         said = lambda *bodies, who="OWNER": [
             dict(id=i, body=b, author_association=who) for i, b in enumerate(bodies, 1)
@@ -470,7 +466,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
 
     def test_exclusions_and_budget(self):
-        from garmrr.services.batching import select
+        from garmrr.services.batch_review import select
 
         batch, skipped, excluded = select(
             [
@@ -528,25 +524,8 @@ class PolicyTests(unittest.TestCase):
             ("x", 3, "LEFT"): 3, ("x", 4, "RIGHT"): 3, ("x", 20, "LEFT"): 20, ("x", 20, "RIGHT"): 20})
 
 
-class WebhookTests(unittest.TestCase):
+class RouteTests(unittest.TestCase):
     base = {"installation": {"id": 1}, "repository": {"full_name": "o/r"}}
-
-    def post(self, event, payload, secret="s", sign="s"):
-        body = json.dumps(payload).encode()
-        digest = hmac.new(sign.encode(), body, hashlib.sha256).hexdigest()
-        headers = {"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + digest}
-        with (
-            patch.dict(os.environ, WEBHOOK_SECRET=secret),
-            patch("garmrr.api.webhook.enqueue") as enqueue,
-        ):
-            response = TestClient(create_app()).post("/webhook", content=body, headers=headers)
-        return response.status_code, [c.args[0] for c in enqueue.call_args_list]
-
-    def test_signature(self):
-        opened = dict(self.base, action="opened", pull_request={"number": 7})
-        self.assertEqual(self.post("pull_request", opened), (202, [(1, "o/r", 7, "review")]))
-        self.assertEqual(self.post("pull_request", opened, sign="x"), (401, []))
-        self.assertEqual(self.post("ping", {"zen": "hi"}), (202, []))
 
     def test_route(self):
         pr_event = lambda action: dict(self.base, action=action, pull_request={"number": 7})
@@ -565,14 +544,3 @@ class WebhookTests(unittest.TestCase):
         bot = dict(chatter, user={"type": "Bot"})
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=bot)))
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=comment)))
-
-    def test_coalesce(self):
-        job = (1, "o/r", 7, "review")
-        import tempfile
-        from garmrr.repositories.database import connect
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,STATE_DB=folder+"/state.db"):
-            enqueue(job)
-            enqueue(job)
-            with connect() as db:
-                self.assertEqual(db.execute("select count(*) from jobs").fetchone()[0],1)
-

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from garmrr.services import hosted
+from garmrr.services import jobs
 from garmrr.adapters.coordinator import Lease, active, guard
 
 
@@ -49,7 +49,7 @@ class LeaseTests(unittest.IsolatedAsyncioTestCase):
                 patch("garmrr.adapters.coordinator.asyncio.sleep", lambda _: sleep(0.001)):
             await lease.send("claim")
             vars(lease).update(state)
-            await hosted.execute((1, "o/r", 2, "review"), lease, handle)
+            await jobs.execute((1, "o/r", 2, "review"), lease, handle)
         return calls
 
     async def test_coordinator_blips_do_not_cancel_a_review(self):

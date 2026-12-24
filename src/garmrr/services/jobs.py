@@ -1,4 +1,4 @@
-"""Cloudflare owns pending work. Render holds only live tasks and review history."""
+"""Run one queued job under its pull request's lease. Cloudflare owns pending work, this process only live tasks."""
 
 import asyncio
 import logging
@@ -10,11 +10,6 @@ from garmrr.adapters.coordinator import Lease, active
 from garmrr.repositories.database import connect
 
 log = logging.getLogger(__name__)
-
-
-def enabled():
-    """Setting COORDINATOR_URL means a Cloudflare Worker and Durable Object sit in front."""
-    return bool(os.getenv("COORDINATOR_URL"))
 
 
 async def execute(job, lease, handle):
@@ -48,7 +43,7 @@ async def execute(job, lease, handle):
             await asyncio.gather(run, return_exceptions=True)
         await lease.confirm("finish")
     except Exception as exc:
-        log.warning("Hosted review interrupted for %s by %s", lease.fields["delivery"], type(exc).__name__)
+        log.warning("Review interrupted for %s by %s", lease.fields["delivery"], type(exc).__name__)
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
         try:

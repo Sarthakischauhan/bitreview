@@ -7,27 +7,28 @@
 | Path | What it holds |
 | --- | --- |
 | `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
-| `src/garmrr/api/` | `jobs.py` receives Cloudflare Queue deliveries. `webhook.py` receives GitHub directly when there is no Worker. `events.py` checks signatures and picks the job |
-| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs, own the sandbox |
+| `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
+| `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
+| `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
 | `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`, `draw`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
-| `src/garmrr/models/` | The data everything passes around: diffs, comments and safe text. No I/O |
+| `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
-| `edge/` | Cloudflare Worker, Durable Object and local demo |
+| `edge/` | Cloudflare Worker, Queue consumer and Durable Object |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
 Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It approves or requests changes only where you turn that on, and never merges.
 
-Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
+Follow [Setup](SETUP.md) to run it with your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow. Working on the code? Start with [AGENTS.md](AGENTS.md).
 
 Choose a provider, model and reasoning effort globally or per stage (`review`, `answer`) in [runs.yaml](src/garmrr/runs.yaml). See [local setup and examples](SETUP.md).
 
-## Hosted trial
+## Hosting
 
-[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process receives signed jobs and runs the agent. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests. The direct webhook path below remains available for local and always-on deployments.
+[Deploy on Render Free with a Cloudflare Worker, Queue and Fly Sprites](docs/render.md). One Render process receives signed jobs and runs the agent. A Durable Object coordinates each PR. Each pull request gets one Fly Sprite that clones the code, serves the file tools and runs tests.
 
 ## How it works
 
@@ -43,7 +44,7 @@ flowchart TD
     P --> GH
 ```
 
-Without Cloudflare, GitHub calls `/webhook` on the same process and SQLite holds the queue.
+`docker compose up` runs the same pieces on one machine.
 
 ## Use it
 
@@ -86,7 +87,6 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
 - min_severity set to high drops medium findings after verification.
 - approve, block and labels are off by default. See [Verdicts and labels](#verdicts-and-labels).
-- Existing `max_comments` settings are ignored. Reviews have no finding count limit.
 
 ## Verdicts and labels
 
@@ -124,25 +124,23 @@ The agent runs in one loop and decides what to read, when to test and when to st
 
 ## Run it
 
-Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then deploy to Fly.io with one command or run everything locally with `docker compose up`. Start with `PUBLISH=false` and switch to `true` once the logs look right.
+Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then run everything with `docker compose up` or deploy to Render. Start with `PUBLISH=false` and switch to `true` once the logs look right.
 
 **Data and cost**. Dry runs suppress GitHub writes but still send titles, descriptions, patches, rules, guidance files and nearby base code to the model provider. Check data policies before installation. PRs from outside contributors cost nothing until a collaborator asks for a review. Set a spending limit at the provider. One process holds the GitHub key and the model key. The agent only gets read, test and report tools, and code from a pull request runs only inside the sandbox.
 
 ## Run configuration
 
-[Three-hour deployment checklist](docs/tonight.md) · [Operator YAML](src/garmrr/runs.yaml)
-
-Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/runs.yaml) before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
 
 ## Review limits
 
 - The worker targets 42,000 patch characters per batch. A larger patch gets a separate batch. Missing patches are skipped. Model context limits still apply.
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
-- SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
+- Each event gets three attempts. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
 - Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the 🦴 Fix tested tag.
 - The review summary lists every finding with its tags. PRs that change how parts work together also get one Mermaid diagram. The agent supplies plain steps and `models/diagram.py` writes the Mermaid.
-- All wording and emoji live in `services/presentation.py`.
+- All wording and emoji live in `models/presentation.py`.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation

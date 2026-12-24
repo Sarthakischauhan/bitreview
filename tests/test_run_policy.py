@@ -7,7 +7,7 @@ from unittest.mock import patch
 from core_harness import HarnessConfig
 from pydantic import ValidationError
 
-from garmrr.services.batching import select
+from garmrr.services.batch_review import select
 from garmrr.settings import STAGES, RunPolicy, policy
 from garmrr.agent.tools.files import RepoTools
 

@@ -24,7 +24,7 @@ from garmrr import agent
 from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
-from garmrr.services.batching import batch_rules, select
+from garmrr.services.batch_review import batch_rules, select
 from garmrr.settings import Settings, policy
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}

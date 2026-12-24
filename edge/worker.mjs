@@ -55,40 +55,24 @@ export default {
     if (!await crypto.subtle.verify("HMAC", key, mac, body)) return reply(401);
     const event = request.headers.get("X-GitHub-Event");
     if (!events.has(event)) return reply(204);
-    if (env.REVIEWS) {
-      if (!env.QUEUE_SECRET || env.QUEUE_SECRET === env.WEBHOOK_SECRET) return reply(503);
-      const delivery = request.headers.get("X-GitHub-Delivery");
-      if (!delivery) return reply(400);
-      let data;
-      try { data = JSON.parse(new TextDecoder().decode(body)); } catch { return reply(400); }
-      if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
-      const c = data.comment;
-      if (c?.user?.type === "Bot") return reply(204);
-      // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
-      const payload = {
-        action: data.action, repository: {full_name: data.repository.full_name},
-        installation: {id: data.installation.id},
-        pull_request: data.pull_request && {number: data.pull_request.number, head: {sha: data.pull_request.head?.sha}},
-        issue: data.issue && {number: data.issue.number, ...(data.issue.pull_request ? {pull_request: {}} : {})},
-        comment: c && {user: {type: c.user?.type}, author_association: c.author_association,
-          in_reply_to_id: c.in_reply_to_id, body: (c.body || "").trim().slice(0, 24)}
-      };
-      await env.REVIEWS.send({delivery, event, payload}, {delaySeconds: event === "pull_request" ? 10 : 0});
-      return reply(202);
-    }
-    try {
-      const response = await fetch(new URL("/webhook", env.BACKEND_URL), {
-        method: "POST", redirect: "manual", body,
-        headers: {
-          "Content-Type": "application/json",
-          "X-GitHub-Event": event,
-          "X-GitHub-Delivery": request.headers.get("X-GitHub-Delivery") || "",
-          "X-Hub-Signature-256": signature,
-        },
-      });
-      return reply(response.status >= 300 && response.status < 400 ? 502 : response.status);
-    } catch {
-      return reply(502);
-    }
+    if (!env.QUEUE_SECRET || env.QUEUE_SECRET === env.WEBHOOK_SECRET) return reply(503);
+    const delivery = request.headers.get("X-GitHub-Delivery");
+    if (!delivery) return reply(400);
+    let data;
+    try { data = JSON.parse(new TextDecoder().decode(body)); } catch { return reply(400); }
+    if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
+    const c = data.comment;
+    if (c?.user?.type === "Bot") return reply(204);
+    // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
+    const payload = {
+      action: data.action, repository: {full_name: data.repository.full_name},
+      installation: {id: data.installation.id},
+      pull_request: data.pull_request && {number: data.pull_request.number, head: {sha: data.pull_request.head?.sha}},
+      issue: data.issue && {number: data.issue.number, ...(data.issue.pull_request ? {pull_request: {}} : {})},
+      comment: c && {user: {type: c.user?.type}, author_association: c.author_association,
+        in_reply_to_id: c.in_reply_to_id, body: (c.body || "").trim().slice(0, 24)}
+    };
+    await env.REVIEWS.send({delivery, event, payload}, {delaySeconds: event === "pull_request" ? 10 : 0});
+    return reply(202);
   },
 };

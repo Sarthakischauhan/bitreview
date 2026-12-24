@@ -1,15 +1,15 @@
-"""Send a pull request to the agent one batch at a time, within the limits in runs.yaml."""
+"""Split a pull request into batches and send them to the agent, within the limits in runs.yaml."""
 
 import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 
 from garmrr import agent
 from garmrr.adapters.github.content import base_context
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.diff import review_input
-from garmrr.services.batching import batch_rules
 from garmrr.settings import Settings, policy
 
 SO_FAR = "showing what was found so far"
@@ -26,6 +26,42 @@ class Results:
     reviewed: int = 0
     skipped: int = 0
     stale: bool = False
+
+
+def batch_rules(config, batch):
+    names = [file["filename"] for file in batch]
+    return config.get("rules", []) + [
+        rule
+        for scoped in config.get("path_rules", [])
+        if any(fnmatchcase(name, scoped["path"]) for name in names)
+        for rule in scoped["rules"]
+    ]
+
+
+def select(files, config):
+    config_policy = policy()
+    budget = config_policy.worker
+    batches = []
+    size = 0
+    skipped = 0
+    excluded = 0
+    for file in files:
+        if any(fnmatchcase(file["filename"], p) for p in config.get("exclude", [])):
+            excluded += 1
+            continue
+        patch = file.get("patch")
+        if not patch or (config_policy.request_chars and len(patch) > config_policy.request_chars):
+            skipped += 1
+            continue
+        if not batches or (budget.patch_chars and size + len(patch) > budget.patch_chars):
+            if len(batches) == budget.batches:
+                skipped += 1
+                continue
+            batches.append([])
+            size = 0
+        batches[-1].append({"filename": file["filename"], "patch": patch})
+        size += len(patch)
+    return batches, skipped, excluded
 
 
 async def review(pr, files, sandbox=None, seconds=None):

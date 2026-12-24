@@ -13,7 +13,8 @@ import httpx
 from garmrr.adapters.github.content import validate
 from garmrr.agent.tools.label import Labeler
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batch_review, presentation, pull_request, verdict
+from garmrr.models import presentation, verdict
+from garmrr.services import batch_review, pull_request
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}

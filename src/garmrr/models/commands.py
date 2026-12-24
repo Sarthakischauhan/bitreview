@@ -2,13 +2,13 @@
 
 import re
 
-# GitHub author associations whose commands, thread replies and dismissals count.
-# Slash commands start with the app slug; /garmr is accepted as a typo-friendly alias.
+# /garmr is a typo-friendly alias, /bitreview the old name.
 COMMANDS = ("/garmrr", "/garmr", "/bitreview")
 
 # The same commands, as you would say them to a dog.
 TRICKS = {"fetch": "review", "sniff": "full", "sit": "pause", "walk": "resume", "speak": "help"}
 
+# GitHub author associations whose commands, thread replies and dismissals count.
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 # Replies that dismiss a Garmr finding. A thread reply that is exactly one of these

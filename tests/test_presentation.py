@@ -2,8 +2,8 @@ import unittest
 
 from garmrr.models.comment import heading
 from garmrr.models.diagram import SKETCH, mermaid
-from garmrr.services import presentation
-from garmrr.services.commands import TRICKS, commands
+from garmrr.models import presentation
+from garmrr.models.commands import TRICKS, commands
 
 BODY = "**Fails when `a|b` is empty**\n\nIt breaks.\n\nCheck it."
 BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, tested=True, body=BODY)

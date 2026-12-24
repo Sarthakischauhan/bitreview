@@ -1,4 +1,4 @@
-# The hosted setup on one machine. Only the sandboxes run elsewhere, on Fly.
+# Everything on one machine. Only the sandboxes run elsewhere, on Fly.
 #   GitHub -> tunnel -> edge (Worker, Queue, Durable Object) <-> garmrr -> Fly Sprites
 services:
   edge:

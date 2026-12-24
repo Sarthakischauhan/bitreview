@@ -1,5 +1,7 @@
 """POST /jobs: the Cloudflare Queue delivers events here and keeps asking until one is done."""
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -8,11 +10,46 @@ import time
 from fastapi import APIRouter, Request, Response
 
 from garmrr.adapters.github.auth import allowed
-from garmrr.api.events import route, signed
-from garmrr.services import hosted
+from garmrr.models.commands import COMMANDS, TRUSTED
+from garmrr.services import jobs
 from garmrr.services.pull_request import handle
 
 router = APIRouter()
+ACTIONS = {"opened", "reopened", "synchronize", "ready_for_review"}
+
+
+def signed(secret, body, signature):
+    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest("sha256=" + digest, signature or "")
+
+
+def route(event, payload):
+    installation = (payload.get("installation") or {}).get("id")
+    repo = (payload.get("repository") or {}).get("full_name")
+    action = payload.get("action")
+    comment = payload.get("comment") or {}
+    human = (comment.get("user") or {}).get("type") != "Bot"
+    if not installation or not repo:
+        return None
+    if event == "pull_request" and action in ACTIONS:
+        return installation, repo, payload["pull_request"]["number"], "review"
+    if (
+        event == "issue_comment"
+        and action == "created"
+        and human
+        and "pull_request" in (payload.get("issue") or {})
+        and comment.get("author_association") in TRUSTED
+        and (comment.get("body") or "").strip().startswith(COMMANDS)
+    ):
+        return installation, repo, payload["issue"]["number"], "review"
+    if (
+        event == "pull_request_review_comment"
+        and action == "created"
+        and human
+        and comment.get("in_reply_to_id")
+    ):
+        return installation, repo, payload["pull_request"]["number"], "chat"
+    return None
 
 
 @router.post("/jobs")
@@ -39,7 +76,7 @@ async def deliver(request: Request):
         return Response(status_code=400)
     state = "done"  # Nothing to do for this event or installation.
     if job and allowed(job[0]):
-        state = await hosted.dispatch(request.app.state.active_jobs, job, message, handle)
+        state = await jobs.dispatch(request.app.state.active_jobs, job, message, handle)
     if state == "done":
         return Response(status_code=200, headers={"X-Garmrr-Done": delivery})
     if state == "failed":

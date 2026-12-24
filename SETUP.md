@@ -1,54 +1,6 @@
 # Setup
 
-For the hosted free-tier trial follow [Render, Cloudflare and Fly Sprites](docs/render.md). The Docker and Fly Machine steps below are separate alternatives.
-
-## Start locally
-
-Install Python 3.12+, uv, ripgrep and npm. From the checkout run `./local.sh`. The demo starts workerd and garmrr, sends a signed fixture, prints the captured review and exits. GitHub and model calls are simulated.
-
-For an existing app such as Garmrr, keep your current secrets. On a fresh checkout run:
-
-```sh
-uv sync --locked --all-extras
-source .venv/bin/activate
-garmrr init
-```
-
-Set `APP_ID`, `BOT_LOGIN`, the matching `WEBHOOK_SECRET` and a model API key in `.env`. Save the app key as `app.pem` in the checkout root. No user OAuth login is needed. Use `.env.example` for optional settings. Keep `PUBLISH=false` for a dry run.
-
-```sh
-garmrr doctor
-./local.sh --real
-# In another terminal
-cloudflared tunnel --url http://127.0.0.1:8787
-```
-
-Point the app webhook at the tunnel URL followed by `/webhook`. Install the app on the target repositories and open a non-draft PR. Check `.venv/bin/garmrr logs --follow`. To post, set `PUBLISH=true`, restart the launcher and comment `/garmrr review`. Dry runs still use model credits. Stop with Ctrl+C.
-
-The local launcher reads `.env` and keeps `reviews.sqlite3` in the checkout. It has no queue. To run the same pieces as production, use Docker (step 3b).
-
-## Test each part locally
-
-Install the command once. It includes the Symphony harness. Run it from the folder that holds `.env` and `app.pem`.
-
-```sh
-uv tool install '.[sprites,tracing]'
-garmrr review https://github.com/owner/name/pull/7
-```
-
-That reviews the pull request in one process, with no server, queue or webhook, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository. Do not use `--publish` while a running garmrr is reviewing the same pull request, or both may post.
-
-| Part | Command |
-| --- | --- |
-| Settings | `garmrr doctor` |
-| Review and harness | `garmrr review <PR link>` |
-| Fly Sprites | `garmrr sandbox-check` |
-| Langfuse | `garmrr trace-check` |
-| Worker and queue logic | `node --test edge/queue.test.mjs` |
-| Webhook, without keys | `./local.sh` |
-| Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
-
-`send` signs the event GitHub would send, so it needs no tunnel and no change to the app. The containers post only with `PUBLISH=true`. A commit that was already reviewed is skipped. `./local.sh` and the containers both use port 8787, so stop one before starting the other.
+Run everything on your machine with Docker (step 3), or on free hosting with [Render, Cloudflare and Fly Sprites](docs/render.md). Both use the same code.
 
 ## 1. Register the GitHub App
 
@@ -88,8 +40,6 @@ stages:
 
 This example needs both keys. Omit a stage field to inherit its default. Use `null` to leave effort to the provider. Symphony receives the selected effort directly, so choose a level your model supports. Model precedence is stage environment variable (e.g. `REVIEW_MODEL_REVIEW`), stage YAML, `REVIEW_MODEL`, then YAML defaults. Environment model values use `provider:model`.
 
-After `./local.sh`, run a real patch-only review with `.venv/bin/garmrr review --local --base origin/main`. The agent sees only the diff and nothing is posted. To let it read the repository, use `./local.sh --real` with `REPO_TOOLS=true` and your GitHub App settings. Set `EXECUTION_BACKEND=docker` to let it run tests in disposable containers, or keep the read-only snapshot default.
-
 | Model | Key |
 | --- | --- |
 | `openai:gpt-5.4-mini` (default) | `OPENAI_API_KEY` |
@@ -109,13 +59,9 @@ defaults:
 
 Use the gateway's vendor/model ID. For just one stage, set `REVIEW_MODEL_REVIEW=vercel:openai/gpt-5.4-mini`. Only stages using direct providers need their respective keys.
 
-## 3a. Run on Fly.io (always on)
+## 3. Run on your machine with Docker
 
-Follow the [three-hour rollout](docs/tonight.md) to stage secrets, deploy one persistent machine and test before publishing.
-
-## 3b. Run on your machine with Docker
-
-This runs the hosted setup on one machine. Only the sandboxes run elsewhere, on Fly.
+Only the sandboxes run elsewhere, on Fly.
 
 | Container | Stands in for | What it does |
 | --- | --- | --- |
@@ -141,34 +87,46 @@ docker compose logs tunnel | grep trycloudflare.com
 
 Your webhook URL is that address plus `/webhook`. It changes whenever the tunnel restarts, so update the app each time. Follow a review with `docker compose logs -f garmrr`, and stop with `docker compose down`.
 
-The queue lives in memory, so events still waiting are lost when `edge` restarts. Comment `/garmrr` to run them again. Leases and finished events are kept in a volume. Do not run this and the Render setup for the same GitHub App at once, because the app has only one webhook URL.
+The queue lives in memory, so events still waiting are lost when `edge` restarts. Comment `/garmrr` to run them again. Leases and finished events are kept in a volume. Do not run this and Render for the same GitHub App at once, because the app has only one webhook URL.
 
 ## 4. Connect the webhook
 
-In the app settings set **Webhook URL** to the address from step 3 and save. Under **Advanced**, the ping delivery should show `204` with Docker and `202` with Fly.io.
+In the app settings set **Webhook URL** to the address from step 3 and save. Under **Advanced**, the ping delivery should show `204`.
 
 ## 5. First review
 
 1. Open or push to a PR on an installed repository.
-2. Check the logs for `queued` and then `findings dry run`.
-3. Set `PUBLISH=true` (`fly secrets set PUBLISH=true` or edit `.env` and `docker compose up -d`) and push again, or comment `/garmrr`.
+2. Check the logs for `findings dry run`. The queue is polled about once a minute.
+3. Set `PUBLISH=true` in `.env`, run `docker compose up -d` and comment `/garmrr`.
 
-```mermaid
-sequenceDiagram
-    participant G as GitHub
-    participant B as Garmr
-    G->>B: webhook (signed)
-    B-->>G: 202
-    B->>G: read PR, files, snapshots
-    B->>B: review with tools
-    B->>G: COMMENT review when PUBLISH=true
+## Test each part
+
+Install the command once, then run it from the folder that holds `.env` and `app.pem`.
+
+```sh
+uv tool install '.[sprites,tracing]'
+garmrr review https://github.com/owner/name/pull/7
 ```
+
+That reviews the pull request in one process, with no server or queue, and prints the findings. Add `--publish` to post them, `--sandbox docker` or `--sandbox sprites` to choose where tests run, or `--model openai:gpt-5.4-mini`. The app must be installed on the repository. Do not use `--publish` while a running garmrr is reviewing the same pull request, or both may post.
+
+| Part | Command |
+| --- | --- |
+| Settings | `garmrr doctor` |
+| Review and harness | `garmrr review <PR link>` |
+| A local diff, patches only | `garmrr review --local --base origin/main` |
+| Fly Sprites | `garmrr sandbox-check` |
+| Langfuse | `garmrr trace-check` |
+| Worker and queue logic | `node --test edge/queue.test.mjs` |
+| Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
+
+`send` signs the event GitHub would send, so it needs no tunnel and no change to the app. A commit that was already reviewed is skipped.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
 | Deliveries show `401` | `WEBHOOK_SECRET` differs from the app's secret |
-| `queued` but no review | Logs for `HTTPStatusError`: app not installed on the repo, or missing permission |
+| Event accepted but no review | Logs for `HTTPStatusError`: app not installed on the repo, or missing permission |
 | Review says patch-only | `REPO_TOOLS=true` and Contents read permission |
 | Agent errors | Model key and `REVIEW_MODEL` match |

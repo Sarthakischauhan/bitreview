@@ -1,4 +1,4 @@
-"""One local SQLite database shared by the webhook and the job threads."""
+"""One local SQLite database. It may vanish on restart, so GitHub stays the durable record."""
 
 import os
 import sqlite3
@@ -7,13 +7,6 @@ from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS done(id TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, received REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS jobs(
-    id INTEGER PRIMARY KEY, installation INTEGER, repo TEXT, number INTEGER, kind TEXT,
-    state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, due REAL DEFAULT 0,
-    lease TEXT, expires REAL, error TEXT);
-CREATE INDEX IF NOT EXISTS ready ON jobs(state,due);
-CREATE INDEX IF NOT EXISTS scope ON jobs(installation,repo,number,state);
 CREATE TABLE IF NOT EXISTS runs(
     id TEXT PRIMARY KEY, path TEXT, sha TEXT, status TEXT, created REAL,
     report TEXT, published INTEGER DEFAULT 0);

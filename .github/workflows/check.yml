@@ -22,13 +22,14 @@ jobs:
       - run: uv sync --locked --all-extras
       - run: .venv/bin/python -m unittest -q
       - run: node --test edge/queue.test.mjs
-      - run: ./local.sh
+      - run: uvx ruff@0.14.9 check --select F,E9 src tests evals deploy
       - run: uv build
-      - name: Smoke test the hosted image
+      - name: Smoke test the image
         run: |
-          docker build -t garmrr-hosted .
-          docker run -d --name hosted -e WEBHOOK_SECRET=fixture -p 127.0.0.1:18080:8080 garmrr-hosted
-          trap 'docker logs hosted; docker rm -f hosted' EXIT
+          docker build -t garmrr .
+          docker run -d --name garmrr -e COORDINATOR_URL=https://worker.invalid \
+            -e QUEUE_SECRET=fixture-queue-secret-with-32-characters -e INSTALLATION_ID=1 -p 127.0.0.1:18080:8080 garmrr
+          trap 'docker logs garmrr; docker rm -f garmrr' EXIT
           curl --fail --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:18080/readyz
       - name: Run the Compose setup
         env:
