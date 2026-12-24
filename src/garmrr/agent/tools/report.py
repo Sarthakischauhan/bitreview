@@ -1,5 +1,6 @@
 """The only way a finding gets out. Refusals tell the agent what to fix."""
 
+from garmrr.agent.tools.prove import Fix
 from garmrr.models.comment import comment, heading
 
 NEARBY = 2
@@ -18,19 +19,33 @@ class Reporter:
         self.comments, self.rejected = [], []
 
     async def check(self, finding):
-        proof = finding.get("proof")
+        key = finding.get("proof")
         proofs = self.prover.proofs if self.prover else {}
-        if proof is not None and proof not in proofs:
-            raise ValueError(f"proof {proof!r} does not exist. Use an id that prove returned, or omit it")
+        if key is not None and key not in proofs:
+            raise ValueError(f"proof {key!r} does not exist. Use an id that prove returned, or omit it")
         if self.min_severity == "high" and finding.get("severity") != "high":
             raise ValueError("this repository only wants high severity findings")
         await self.check_evidence(finding.get("evidence"))
-        result = comment(finding, self.anchors, proofs.get(proof))
-        key = finding["path"], heading(result["body"])
-        if key in self.known:
+        proof = proofs.get(key)
+        result = comment(finding, self.anchors, proof and proof.text)
+        name = finding["path"], heading(result["body"])
+        if name in self.known:
             raise ValueError("already reported")
-        self.known.add(key)
+        result["tested"] = await self.check_fix(finding, proof)
+        self.known.add(name)
         return result
+
+    async def check_fix(self, finding, proof):
+        """A suggestion for a reproduced bug has to make its test pass."""
+        if proof is None or finding.get("suggestion") is None:
+            return False
+        last = finding["line"]
+        fix = Fix(finding["path"], finding.get("start_line") or last, last, finding["suggestion"])
+        works, output = await self.prover.fixes(proof, fix)
+        if works is False:
+            raise ValueError("the test still fails with your suggestion applied. Correct it or leave it out."
+                             f"\n\n{output}")
+        return bool(works)
 
     async def check_evidence(self, evidence):
         if not isinstance(evidence, list) or not evidence:
@@ -80,7 +95,8 @@ class Reporter:
                 "title": text("What breaks, in one short sentence"),
                 "explanation": text("When it happens, what goes wrong and who is affected, in plain sentences"),
                 "fix": text("The smallest change that solves it"),
-                "suggestion": text("Exact replacement for the added lines in the range, only if small and certain"),
+                "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
+                                   "include them all with their indentation"),
                 "proof": text("Id returned by prove"),
                 "evidence": {"type": "array", "minItems": 1, "items": {
                     "type": "object", "required": ["path", "revision", "line", "code"], "properties": {

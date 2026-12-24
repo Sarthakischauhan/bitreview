@@ -5,6 +5,9 @@ import json
 import re
 from urllib.parse import quote
 
+import httpx
+
+from garmrr.adapters.github.auth import pages
 from garmrr.settings import policy
 
 GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
@@ -16,6 +19,9 @@ KEYS = {
     "guidance",
     "min_severity",
     "max_comments",
+    "approve",
+    "block",
+    "labels",
 }
 
 
@@ -39,6 +45,11 @@ def validate(config):
         raise ValueError("path_rules")
     if type(config.get("automatic", True)) is not bool:
         raise ValueError("automatic")
+    for name in ("approve", "block"):
+        if type(config.get(name, False)) is not bool:
+            raise ValueError(name)
+    if type(config.get("labels", False)) is not bool and not strings(config["labels"]):
+        raise ValueError("labels")
     if config.get("min_severity", "medium") not in ("medium", "high"):
         raise ValueError("min_severity")
     # Old base-branch policies must continue to load without truncating reviews.
@@ -61,6 +72,20 @@ def load_config(api, root, sha):
         raise ValueError("Oversized policy")
     config = json.loads(base64.b64decode(content["content"]))
     return validate(config)
+
+
+def available_labels(api, root, allowed, current):
+    """The repository's labels that garmrr may still add. allowed is true for any, or a list of names."""
+    if not allowed:
+        return []
+    try:
+        found = list(pages(api, root + "/labels"))
+    except httpx.HTTPError as error:
+        print(root, "labels unavailable", type(error).__name__, flush=True)
+        return []
+    skip = {label["name"] for label in current}
+    return [dict(name=label["name"], description=(label.get("description") or "")[:200]) for label in found
+            if label["name"] not in skip and (allowed is True or label["name"] in allowed)]
 
 
 def read(api, root, sha, path):

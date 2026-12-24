@@ -51,4 +51,6 @@ def review_input(pr, files):
         already_reported=pr.get("prior", []),
         rejected_feedback=pr.get("rejected", []),
     )
+    if pr.get("available_labels"):
+        data["available_labels"] = pr["available_labels"]
     return data, anchors

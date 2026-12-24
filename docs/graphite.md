@@ -18,7 +18,7 @@ flowchart LR
 | Context | "Analyzes your entire codebase" | Pinned base and head snapshots with seven read-only tools |
 | Verification | Not documented | Quoted evidence must match the source. Optional tests run on base and head, and garmrr judges the exit codes |
 | Comment types | Logic, edge cases, security, performance, accidentally committed code | High or medium severity only |
-| Fixes | Committable suggestion on every comment | Suggestion only when small and certain |
+| Fixes | Committable suggestion on every comment | Suggestion when the fix fits in the added lines, tested if the bug has a proof |
 | Size limit | Skips PRs over 200,000 characters | Configurable batch target, no default batch count limit |
 | Custom rules | UI prompts, file-based rules by glob, templates | `.garmrr.json` rules, path rules, guidance files |
 | Exclusions | By category, path, pattern, `linguist-generated`, PR filters | By path glob and `min_severity` |

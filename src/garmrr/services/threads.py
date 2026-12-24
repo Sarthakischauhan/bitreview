@@ -5,6 +5,7 @@ from garmrr import agent
 from garmrr.adapters.coordinator import guard
 from garmrr.models.text import redact
 from garmrr.services.commands import DISMISS, TRUSTED
+from garmrr.services.presentation import plain
 from garmrr.settings import Settings
 
 FALLBACK = "I couldn't produce a safe answer for this thread."
@@ -55,7 +56,7 @@ async def answer(api, store, path, pr, publish, comments):
                     thread=[
                         dict(
                             role="reviewer" if m is root else "user",
-                            body=(m.get("body") or "")[:2000],
+                            body=plain(m.get("body"))[:2000],
                         )
                         for m in messages
                     ],

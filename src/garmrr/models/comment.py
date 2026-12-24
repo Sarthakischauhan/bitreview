@@ -48,7 +48,7 @@ def comment(finding, anchors, proof=None):
             raise ValueError("suggestion must be under 2000 characters without code fences")
         if redact(suggestion) != suggestion:
             raise ValueError("suggestion must not contain credentials")
-        body += f"\n\n```suggestion\n{suggestion}\n```"
+        body += "\n\n```suggestion\n" + (suggestion + "\n" if suggestion else "") + "```"
     return dict(result, body=body)
 
 

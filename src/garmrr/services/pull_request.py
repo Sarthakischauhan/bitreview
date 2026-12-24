@@ -10,12 +10,13 @@ import httpx
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
-from garmrr.adapters.github.content import GUIDANCE, guidance, load_config
+from garmrr.adapters.github.content import GUIDANCE, available_labels, guidance, load_config
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.comment import rank
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import threads
+from garmrr.agent.tools.label import MOST as MOST_LABELS
+from garmrr.services import presentation, threads, verdict
 from garmrr.services.batch_review import review_batches
 from garmrr.services.batching import select
 from garmrr.services.commands import TRUSTED, commands, helped, review_markers
@@ -25,9 +26,18 @@ from garmrr.settings import Settings
 
 
 async def process(api, store, path, pr, publish, token=nullcontext):
+    sha = pr["head"]["sha"]
+    reviews = []
+    if publish:
+        await coordinator.guard()
+        reviews = [r for r in pages(api, path + "/reviews") if (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
+        # An approval covers one commit. Take it back before anything below can stop the next review.
+        old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
+        verdict.withdraw(api, path, old, "New commits arrived after this approval.")
+        # Keep them in the history, which says what was already reviewed.
+        reviews = [dict(r, state="DISMISSED") if r in old else r for r in reviews]
     if pr["draft"]:
         return
-    sha = pr["head"]["sha"]
     root, number = path.rsplit("/pulls/", 1)
     thread = root + "/issues/" + number + "/comments"
     comments = list(pages(api, thread))
@@ -35,9 +45,8 @@ async def process(api, store, path, pr, publish, token=nullcontext):
     # GitHub is the durable record. The local database can vanish when a host restarts.
     markers = []
     if publish:
-        await coordinator.guard()
         help_reply(api, store, thread, set(helps) - helped(ours(comments)))
-        markers = review_markers(ours(pages(api, path + "/reviews")))
+        markers = review_markers([r.get("body") or "" for r in reviews])
     key = f"{publish}:{path}:{sha}:{request}"
     if store.is_done(key):
         return
@@ -62,13 +71,13 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         annotate(observation, input={"pull_request": name, "sha": sha, "title": pr.get("title"), "publish": publish})
         await run_review(
             api, store, path, pr, publish, root, sha, config, fresh and full, marker, key, run_id, record,
-            markers[-1][0] if markers else None, token,
+            markers[-1][0] if markers else None, token, reviews,
         )
-        annotate(observation, output={k: record.get(k) for k in ("status", "published", "comments")})
+        annotate(observation, output={k: record.get(k) for k in ("status", "published", "verdict", "event", "labels", "comments")})
 
 
 async def run_review(api, store, path, pr, publish, root, sha, config, force_full, marker, key, run_id, record,
-                     last_published=None, token=nullcontext):
+                     last_published=None, token=nullcontext, reviews=()):
     started = time.monotonic()
     pr = dict(pr, review_id=record["id"])
     files = list(pages(api, path + "/files"))
@@ -78,6 +87,8 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     batches, skipped, excluded = select(scope, config)
     pr = dict(pr, min_severity=config.get("min_severity", "medium"))
     pr["exclude"] = config.get("exclude", [])
+    if not since:  # Choosing labels takes the whole pull request.
+        pr["available_labels"] = available_labels(api, root, config.get("labels"), pr.get("labels") or ())
     if batches:
         paths = config.get("guidance", GUIDANCE)
         pr["guidance"] = guidance(api, root, pr["base"]["sha"], paths)
@@ -114,27 +125,44 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
         record["status"] = "stale"
         return
     skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
-    coverage = f"{results.reviewed} files sent for review · {excluded} excluded · {skipped} skipped · {len(comments)} findings shown"
+    coverage = [f"{results.reviewed} file{'s' * (results.reviewed != 1)} sniffed", f"{excluded} excluded", f"{skipped} skipped"]
     if since:
-        coverage += f" · incremental since {since[:7]}"
+        coverage.append(f"incremental since {since[:7]}")
     if tools and not remote and not pr.get("snapshot"):
-        coverage += " · repository tools unavailable, patch-only review"
-    coverage += "".join(f" · {w}" for w in sorted(results.warnings))
-    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments)
+        coverage.append("repository tools unavailable, patch-only review")
+    coverage += sorted(results.warnings)
+    earlier = verdict.completed([r.get("body") or "" for r in reviews])
+    complete = bool(results.reviewed and (remote or pr.get("snapshot")) and not (skipped or excluded or results.warnings)
+                    and (not since or since in earlier))
+    before = verdict.still_open(api, path, pr)
+    severities = None if before is None else before + [c["severity"] for c in comments]
+    if before is None and any(c["severity"] == "high" for c in comments):
+        severities = ["high"]
+    decision = verdict.decide(severities, complete)
+    event = verdict.event(decision, config, pr)
+    offered = {label["name"] for label in pr.get("available_labels") or ()}
+    partial = bool(skipped or results.warnings)
+    labels = [] if partial else [name for name in results.labels if name in offered][:MOST_LABELS]
+    record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments,
+                  verdict=decision, event=event, labels=labels)
     if not publish:
         show(comments)
+        print("dry run verdict", json.dumps(dict(verdict=decision, event=event, labels=labels)), flush=True)
     if publish and (batches or skipped):
         await coordinator.guard()
-        api.post(
-            path + "/reviews",
-            json=dict(
+        event = verdict.post(
+            api, path, dict(
                 commit_id=sha,
-                event="COMMENT",
-                body="\n".join([marker, "## Garmr", coverage, *([] if comments else ["", *results.summaries])]),
-                comments=[{k: v for k, v in c.items() if k not in {"severity", "proven"}} for c in comments],
+                event=event,
+                body=presentation.overview(
+                    marker + verdict.COMPLETE * complete, comments, results.summaries, results.diagrams, results.reviewed,
+                    partial, coverage, decision),
+                comments=[presentation.inline(c) for c in comments],
             ),
-        ).raise_for_status()
-        record.update(status="published", published=len(comments))
+            [r for r in reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")],
+        )
+        labels = verdict.apply_labels(api, path, labels) if labels else []
+        record.update(status="published", published=len(comments), event=event, labels=labels)
     print(
         path,
         sha[:8],
@@ -149,23 +177,14 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
 def show(comments):
     """Print what a dry run would have posted. A hosted run has no other place to read it."""
     for c in comments:
-        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "body")}
+        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body")}
         print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)
-
-
-HELP = """Garmr commands, posted as a whole top-level PR comment:
-- `/garmrr` or `/garmrr review`: review commits added since the last review now
-- `/garmrr full`: review the whole PR diff now
-- `/garmrr pause` and `/garmrr resume`: stop or restart automatic reviews
-- `/garmrr help`: show this list
-
-`/garmr` works as a shorter alias."""
 
 
 def help_reply(api, store, thread, helps):
     if pending := store.unhelped(sorted(helps)):
         marker = "".join(f"<!-- garmrr-help:{i} -->\n" for i in pending)
-        api.post(thread, json={"body": marker + HELP}).raise_for_status()
+        api.post(thread, json={"body": marker + presentation.HELP}).raise_for_status()
         store.mark_helped(pending)
 
 
@@ -185,11 +204,11 @@ def incremental(api, root, since, sha, files, full):
 
 def unseen(api, path, comments):
     posted = {
-        (c["path"], c.get("line"), c["body"])
+        (c["path"], c.get("line"), presentation.plain(c["body"]))
         for c in pages(api, path + "/comments")
         if (c.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]
     }
-    return [c for c in comments if (c["path"], c["line"], c["body"]) not in posted]
+    return [c for c in comments if (c["path"], c["line"], presentation.plain(c["body"])) not in posted]
 
 
 def ours(items):

@@ -4,19 +4,47 @@ import asyncio
 import base64
 import re
 import shlex
+from dataclasses import dataclass
 
 from garmrr.models.text import redact
 
 SHOWN = 3000
 
 
-def script(revision, command, path, content):
+@dataclass
+class Proof:
+    text: str  # Markdown for the comment.
+    command: str
+    path: str | None
+    content: str | None
+
+
+@dataclass
+class Fix:
+    """Replace lines first to last of a file in the pull request."""
+
+    path: str
+    first: int
+    last: int
+    content: str
+
+
+def unpack(content):
+    return f"printf %s {base64.b64encode(content.encode()).decode()} | base64 -d"
+
+
+def script(revision, command, path, content, fix=None):
     """Every run gets a fresh copy, so one attempt cannot leave files behind for the next."""
     steps = [f"rm -rf ../proof && cp -a ../{revision} ../proof && cd ../proof"]
+    if fix:
+        name = shlex.quote("./" + fix.path)
+        lines = fix.content + "\n" * bool(fix.content)
+        # Overwriting in place keeps the file's mode, so scripts stay executable.
+        steps.append(f"{{ head -n {fix.first - 1} {name} && {unpack(lines)} && tail -n +{fix.last + 1} {name}; }} "
+                     f"> ../fixed && cat ../fixed > {name}")
     if path:
         name = shlex.quote("./" + path)
-        encoded = base64.b64encode(content.encode()).decode()
-        steps.append(f'mkdir -p "$(dirname {name})" && printf %s {encoded} | base64 -d > {name}')
+        steps.append(f'mkdir -p "$(dirname {name})" && {unpack(content)} > {name}')
     return " && ".join(steps) + " || exit 125\n" + command
 
 
@@ -62,8 +90,18 @@ class Prover:
             if not proven:
                 return text
             key = f"p{len(self.proofs) + 1}"
-            self.proofs[key] = self.describe(command, content)
+            self.proofs[key] = Proof(self.describe(command, content), command, path, content)
             return f"proof id {key}. {text}"
+
+    async def fixes(self, proof, fix):
+        """Rerun a proof with the fix applied. Return (works, output), or (None, "") if it could not run."""
+        if proof.path == fix.path:
+            return None, ""  # The test would overwrite the fix.
+        async with self.lock:
+            out = await self.shell(script("head", proof.command, proof.path, proof.content or "", fix))
+        code = exit_code(out)
+        # A timeout or a killed sandbox says nothing about the fix.
+        return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())
 
     def describe(self, command, content):
         """Markdown for the comment. Fenced text cannot mention, link or render HTML."""

@@ -9,7 +9,7 @@
 | `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
 | `src/garmrr/api/` | `jobs.py` receives Cloudflare Queue deliveries. `webhook.py` receives GitHub directly when there is no Worker. `events.py` checks signatures and picks the job |
 | `src/garmrr/services/` | What garmrr does: review a pull request, answer a thread, learn from feedback, run jobs, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`) |
+| `src/garmrr/agent/` | The review agent, its prompts and its tools (`files`, `prove`, `report`, `draw`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | The data everything passes around: diffs, comments and safe text. No I/O |
@@ -19,7 +19,7 @@
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
-Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It never approves, requests changes or merges.
+Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It approves or requests changes only where you turn that on, and never merges.
 
 Run `./local.sh` with Python 3.12+, uv and npm for a signed demo without keys. Follow [Setup](SETUP.md) for your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow.
 
@@ -53,6 +53,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr full` reviews the whole PR diff now.
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
+- Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).
 
 After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
 
@@ -72,7 +73,10 @@ Configure each repository with an optional `.garmrr.json` on its base branch.
     {"path": "migrations/*", "rules": ["Flag migrations that lock large tables."]}
   ],
   "guidance": ["AGENTS.md", "CLAUDE.md"],
-  "min_severity": "medium"
+  "min_severity": "medium",
+  "approve": true,
+  "block": true,
+  "labels": ["bug", "enhancement", "documentation"]
 }
 ```
 
@@ -81,7 +85,27 @@ Set automatic to false for command-only reviews. Exclusions use case-sensitive P
 - path_rules adds up to 30 rule sets that apply only to batches containing a matching file.
 - guidance lists up to ten base-branch files sent as review criteria, 8,000 characters in total. Missing files are skipped. It defaults to AGENTS.md and CLAUDE.md. Use an empty list to disable it.
 - min_severity set to high drops medium findings after verification.
+- approve, block and labels are off by default. See [Verdicts and labels](#verdicts-and-labels).
 - Existing `max_comments` settings are ignored. Reviews have no finding count limit.
+
+## Verdicts and labels
+
+Every review says whether the pull request looks safe to merge. Fixed rules decide from the open findings, not the model.
+
+| Verdict | When | GitHub review |
+| --- | --- | --- |
+| Looks safe to merge | Every changed file was reviewed with repository tools and no finding is open | Approves with `"approve": true` |
+| Your call | Only medium findings are open | Comment |
+| Fix before merging | A high finding is open | Requests changes with `"block": true` |
+| Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable | Comment |
+
+- Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
+- Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
+- An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.
+- After an incomplete review, `/garmrr full` checks everything again.
+- Findings still come from a model that reads the pull request, so an approval is not a security review. Keep a human approval on sensitive branches.
+
+`labels` lets Garmr add up to three existing labels when it reviews the whole pull request without skipping anything. Use a list to limit it to those names, or `true` for any label. Prefer a list if a label starts automation. It never creates or removes labels.
 
 ## Learning
 
@@ -116,7 +140,9 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit the bundled file before b
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - SQLite tracks completed heads and limits each queue job to three attempts. A new command allows another attempt. SQLite also stores the last reviewed commit per PR and answered help comments. Base-only changes do not trigger review.
-- Small, certain fixes come as GitHub suggestion blocks you can commit in one click, on one added line or a run of up to 20.
+- Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the 🦴 Fix tested tag.
+- The review summary lists every finding with its tags. PRs that change how parts work together also get one Mermaid diagram. The agent supplies plain steps and `models/diagram.py` writes the Mermaid.
+- All wording and emoji live in `services/presentation.py`.
 - The worker checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Evaluation

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from garmrr.agent import answer as answer_question
 from garmrr.services import threads
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batch_review, pull_request
+from garmrr.services import batch_review, presentation, pull_request
 from garmrr.api.events import route
 from garmrr.app import create_app
 from garmrr.repositories.jobs import enqueue
@@ -40,8 +40,10 @@ class Tests(unittest.TestCase):
             dict(other, severity="medium"), dict(block, severity="high")])
         review = json.loads(posts[0].content)
         self.assertEqual(review["commit_id"], "abc")
-        self.assertEqual(review["comments"], [{k: v for k, v in c.items() if k != "severity"} for c in (block, other)])
-        self.assertNotIn("Change", review["body"])
+        self.assertEqual(review["comments"], [
+            presentation.inline(dict(block, severity="high")), presentation.inline(dict(other, severity="medium"))])
+        self.assertIn("dug up 2 bugs\n\n⛔ **Fix before merging.**", review["body"])
+        self.assertIn("\n\nChange\n", review["body"])
 
     def test_request_budget_splits_and_skips_only_oversized_files(self):
         from garmrr.settings import RunPolicy
@@ -118,6 +120,8 @@ class Tests(unittest.TestCase):
 
         def handle(req):
             path = req.url.path
+            if path == "/graphql":  # A read, even though it is a POST.
+                return httpx.Response(404)
             if req.method == "POST":
                 posts.append((path, json.loads(req.content)))
                 return httpx.Response(201, json={})
@@ -218,7 +222,7 @@ class Tests(unittest.TestCase):
         posts = self.bot(self.state(), inline=[mine])
         self.assertEqual(posts[0][1]["comments"], [])
         posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
-        self.assertEqual(posts[0][1]["comments"], [{k: finding[k] for k in ("path", "line", "body")}])
+        self.assertEqual(posts[0][1]["comments"], [presentation.inline(finding)])
 
     def test_help(self):
         db = self.state()

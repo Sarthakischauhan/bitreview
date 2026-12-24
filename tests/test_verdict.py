@@ -1,0 +1,305 @@
+"""Approving and blocking change what can be merged, so every way to get a wrong approval is tried here."""
+
+import asyncio
+import base64
+import json
+import os
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+from garmrr.adapters.github.content import validate
+from garmrr.agent.tools.label import Labeler
+from garmrr.repositories.reviews import Reviews
+from garmrr.services import batch_review, presentation, pull_request, verdict
+
+PULL = "/repos/o/r/pulls/1"
+BOT = {"login": "app[bot]"}
+STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED"}
+ALL = {"approve": True, "block": True, "labels": True}
+
+
+def bug(severity="high", name="Breaks"):
+    return dict(path="a.py", line=1, side="RIGHT", severity=severity, body=f"**{name}**\n\nBadly.")
+
+
+class GitHub:
+    """Keeps reviews, threads and labels the way GitHub does."""
+
+    def __init__(self, config=ALL):
+        self.config, self.head, self.author = config, "a" * 40, "OWNER"
+        self.draft = False
+        self.reviews, self.threads, self.said, self.labels, self.broken = [], [], [], [], set()
+        self.files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
+
+    def pr(self):
+        return dict(title="t", draft=self.draft, state="open", author_association=self.author, user={"login": "author"},
+                    head={"sha": self.head}, base={"sha": "c" * 40}, labels=[{"name": n} for n in self.labels])
+
+    def states(self):
+        return [r["state"] for r in self.reviews]
+
+    def __call__(self, request):
+        path, body = request.url.path, json.loads(request.content or "null")
+        ok = lambda data=None: httpx.Response(200, json=data)  # noqa: E731
+        if any(part in path for part in self.broken):
+            return httpx.Response(403)
+        if path == "/graphql":
+            return ok({"data": {"repository": {"pullRequest": {"reviewThreads": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                    dict(t, finding={"nodes": t["comments"]["nodes"][:1]}, replies={"nodes": t["comments"]["nodes"][-100:]})
+                    for t in self.threads]}}}}})
+        if path == PULL + "/reviews" and request.method == "POST":
+            if body["event"] == "APPROVE" and "approve" in self.broken:
+                return httpx.Response(422)
+            self.reviews.append(dict(id=len(self.reviews), user=BOT, body=body["body"], commit_id=body["commit_id"],
+                                     state=STATES[body["event"]]))
+            for c in body["comments"]:
+                self.threads.append(dict(isResolved=False, resolvedBy=None, path=c["path"], line=c["line"], comments={"nodes": [
+                    dict(author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=c["body"],
+                         reactions={"nodes": []})]}))
+            return ok({})
+        if path.endswith("/dismissals"):
+            self.reviews[int(path.split("/")[-2])]["state"] = "DISMISSED"
+            return ok({})
+        if path == "/repos/o/r/issues/1/labels":
+            self.labels += body["labels"]
+            return ok([])
+        if path == "/repos/o/r/labels":  # Two pages.
+            if request.url.params["page"] == "1":
+                return httpx.Response(200, json=[dict(name="bug", description="Broken")],
+                                      headers={"Link": '<https://e.org/x>; rel="next"'})
+            return ok([dict(name="docs", description=None)])
+        if path.startswith("/repos/o/r/collaborators/"):
+            return ok({"permission": "write" if path.split("/")[-2] == "dev" else "read"})
+        if path.endswith(".garmrr.json"):
+            text = json.dumps(self.config).encode()
+            return ok(dict(size=len(text), content=base64.b64encode(text).decode()))
+        if "/compare/" in path:
+            return ok({"status": "ahead", "files": [{"filename": "a.py"}]})
+        if path == PULL + "/comments":
+            return ok([dict(id=i, user=BOT, path=t["path"], line=t["line"], body=t["comments"]["nodes"][0]["body"])
+                       for i, t in enumerate(self.threads)])
+        simple = {PULL: self.pr(), PULL + "/reviews": self.reviews, PULL + "/files": self.files,
+                  "/repos/o/r/issues/1/comments": self.said}
+        return ok(simple[path]) if path in simple else ok([]) if path.endswith("/reactions") else httpx.Response(404)
+
+
+class VerdictTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+
+    def review(self, github, *found, labels=(), tools=True, **extra):
+        async def review(pr, files, sandbox=None, seconds=None):
+            self.sent = pr
+            return dict(summary="Change", comments=[*found], labels=list(labels), **extra)
+
+        with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
+                patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=str(tools).lower(), EXECUTION_BACKEND="snapshot"), \
+                patch.object(pull_request, "prepare", return_value={"head": "h"}), \
+                patch.object(batch_review, "review", review):
+            asyncio.run(pull_request.process(api, Reviews(self.db), PULL, github.pr(), True))
+        return github.states()
+
+    def push(self, github, letter):
+        github.head = letter * 40
+
+    def again(self, github, word="/garmrr"):
+        github.said.append(dict(id=len(github.said) + 1, body=word, author_association="OWNER", user={"login": "dev"}))
+
+    def test_clean_pull_request_is_approved(self):
+        github = GitHub()
+        self.assertEqual(self.review(github), ["APPROVED"])
+        self.assertIn("Looks safe to merge", github.reviews[0]["body"])
+
+    def test_nothing_is_approved_or_blocked_by_default(self):
+        github = GitHub({})
+        self.assertEqual(self.review(github, labels=["bug"]), ["COMMENTED"])
+        self.assertEqual((github.labels, self.sent["available_labels"]), ([], []))
+        self.assertIn("Looks safe to merge", github.reviews[0]["body"])
+        self.setUp()
+        self.assertEqual(self.review(GitHub({"approve": True}), bug()), ["COMMENTED"])
+
+    def test_incomplete_reviews_are_never_approved(self):
+        for name, change, options in (
+            ("excluded file", dict(config=dict(ALL, exclude=["*.lock"]),
+                                   files=[*GitHub().files, {"filename": "x.lock", "patch": "@@ -1 +1 @@\n-x\n+y"}]), {}),
+            ("file without a patch", dict(files=[*GitHub().files, {"filename": "big.bin"}]), {}),
+            ("patch only", {}, dict(tools=False)),
+            ("stopped early", {}, dict(stopped="max_tokens")),
+            ("lost sandbox", {}, dict(coverage={"warning": "sandbox unavailable"})),
+            ("outside author", dict(author="CONTRIBUTOR"), {}),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                github = GitHub()
+                vars(github).update(change)
+                if github.author != "OWNER":
+                    self.again(github)
+                self.assertEqual(self.review(github, **options), ["COMMENTED"])
+
+    def test_approval_is_withdrawn_by_the_next_push(self):
+        github = GitHub()
+        self.review(github)
+        self.push(github, "b")
+        self.assertEqual(self.review(github, bug("medium")), ["DISMISSED", "COMMENTED"])
+        # Even when that push is not reviewed.
+        github = GitHub()
+        self.setUp()
+        self.review(github)
+        self.push(github, "b")
+        self.again(github, "/garmrr pause")
+        self.assertEqual(self.review(github), ["DISMISSED"])
+
+    def test_a_clean_push_is_approved_again(self):
+        github = GitHub()
+        self.review(github)
+        for letter in "bd":
+            self.setUp()  # Even on a host that lost its database.
+            self.push(github, letter)
+            self.assertEqual(self.review(github)[-2:], ["DISMISSED", "APPROVED"])
+            self.assertIn("incremental since", github.reviews[-1]["body"])
+
+    def test_approval_is_withdrawn_from_a_draft(self):
+        github = GitHub()
+        self.review(github)
+        self.push(github, "b")
+        github.draft = True
+        self.assertEqual(self.review(github), ["DISMISSED"])
+
+    def test_a_stuck_approval_fails_the_job_so_it_is_retried(self):
+        for push in (True, False):
+            self.setUp()
+            github = GitHub()
+            self.review(github)
+            if push:
+                self.push(github, "b")
+            else:
+                self.again(github)
+            github.broken = {"dismissals"}
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.review(github, bug("medium"))
+            github.broken = set()
+            self.assertEqual(self.review(github, bug("medium")), ["DISMISSED", "COMMENTED"])
+
+    def test_a_block_lasts_until_the_finding_is_handled(self):
+        github = GitHub()
+        self.assertEqual(self.review(github, bug()), ["CHANGES_REQUESTED"])
+        self.push(github, "b")
+        self.assertEqual(self.review(github)[-1], "CHANGES_REQUESTED")
+        self.assertIn("found no new bugs", github.reviews[-1]["body"])
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "author"})
+        self.push(github, "d")
+        self.assertEqual(self.review(github)[-1], "APPROVED")
+
+    def test_a_block_is_lifted_when_only_medium_findings_are_left(self):
+        github = GitHub()
+        self.review(github, bug(), bug("medium", "Slow"))
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
+        self.push(github, "b")
+        self.assertEqual(self.review(github), ["DISMISSED", "COMMENTED"])
+        self.assertIn("Your call", github.reviews[-1]["body"])
+
+    def test_only_people_who_can_write_settle_findings(self):
+        def after(change, author="OWNER"):
+            self.setUp()
+            github = GitHub()
+            github.author = author
+            self.again(github)
+            self.review(github, bug())
+            thread = github.threads[0]
+            change(thread, thread["comments"]["nodes"])
+            self.again(github)
+            return self.review(github)[-1]
+
+        def react(login):
+            return lambda thread, nodes: nodes[0]["reactions"]["nodes"].append({"user": {"login": login}})
+
+        def reply(association):
+            return lambda thread, nodes: nodes.append(dict(
+                author={"login": "x", "__typename": "User"}, authorAssociation=association, body="False positive"))
+
+        def resolve(login):
+            return lambda thread, nodes: thread.update(isResolved=True, resolvedBy={"login": login})
+
+        self.assertEqual(after(react("dev")), "APPROVED")
+        self.assertEqual(after(react("stranger")), "CHANGES_REQUESTED")
+        self.assertEqual(after(reply("MEMBER")), "APPROVED")
+        self.assertEqual(after(reply("NONE")), "CHANGES_REQUESTED")
+        # The finding and the latest replies are both seen in a long thread.
+        chat = dict(author={"login": "x", "__typename": "User"}, authorAssociation="NONE", body="Hm")
+        self.assertEqual(after(lambda t, nodes: (nodes.extend([chat] * 150), reply("MEMBER")(t, nodes))), "APPROVED")
+        self.assertEqual(after(lambda t, nodes: nodes.extend([chat] * 150)), "CHANGES_REQUESTED")
+        self.assertEqual(after(resolve("author")), "APPROVED")
+        self.assertEqual(after(resolve("author"), "NONE"), "CHANGES_REQUESTED")
+        self.assertNotIn(after(resolve("dev"), "NONE"), ("APPROVED", "CHANGES_REQUESTED"))
+        self.assertEqual(after(resolve("stranger")), "CHANGES_REQUESTED")
+
+    def test_an_incomplete_review_is_not_completed_by_a_small_push(self):
+        github = GitHub()
+        self.review(github, stopped="max_tokens")
+        self.push(github, "b")
+        self.assertEqual(self.review(github), ["COMMENTED", "COMMENTED"])
+        self.again(github, "/garmrr full")
+        self.assertEqual(self.review(github)[-1], "APPROVED")
+
+    def test_unknown_findings_are_not_approved(self):
+        github = GitHub()
+        self.review(github, bug("medium"))
+        github.broken = {"graphql"}
+        self.push(github, "b")
+        self.assertEqual(self.review(github)[-1], "COMMENTED")
+        self.assertIn("Can't say", github.reviews[-1]["body"])
+        self.push(github, "d")
+        self.assertEqual(self.review(github, bug(name="Other"))[-1], "CHANGES_REQUESTED")
+
+    def test_refused_approval_still_posts_the_review(self):
+        github = GitHub()
+        github.broken = {"approve"}
+        self.assertEqual(self.review(github), ["COMMENTED"])
+
+    def test_labels_come_from_the_repository(self):
+        github = GitHub(dict(ALL, labels=["docs"]))
+        self.review(github, labels=["docs"])
+        self.assertEqual(self.sent["available_labels"], [{"name": "docs", "description": ""}])
+        self.assertEqual(github.labels, ["docs"])
+        self.push(github, "b")  # An incremental review does not see the whole change.
+        self.review(github)
+        self.assertNotIn("available_labels", self.sent)
+        github = GitHub()
+        self.setUp()
+        self.review(github, labels=["bug"], stopped="max_tokens")
+        self.assertEqual(github.labels, [])
+        github = GitHub()
+        github.broken = {"issues/1/labels"}
+        self.setUp()
+        self.assertEqual(self.review(github, labels=["bug"]), ["APPROVED"])
+
+    def test_label_tool(self):
+        labeler = Labeler([dict(name="Bug"), dict(name="docs")])
+        for names in (None, [], ["nope"], ["bug"] * 4, [1]):
+            self.assertIn("refused", asyncio.run(labeler.label(names)))
+        self.assertEqual(asyncio.run(labeler.label(["bug", "BUG"])), "accepted")
+        self.assertEqual(labeler.picked, ["Bug"])
+        self.assertIn("refused", asyncio.run(labeler.label(["docs"])))
+
+    def test_settings(self):
+        validate(dict(ALL, labels=["bug"]))
+        for wrong in (dict(approve="yes"), dict(block=1), dict(labels="bug"), dict(labels=[1])):
+            with self.assertRaises(ValueError):
+                validate(wrong)
+
+    def test_severity_is_read_back_from_a_posted_comment(self):
+        for level in ("high", "medium"):
+            self.assertEqual(presentation.severity(presentation.inline(bug(level))["body"]), level)
+        self.assertIsNone(presentation.severity("**Old comment**\n\nText"))
+        self.assertEqual(verdict.decide([None, "medium"], True), "unsure")
+        self.assertEqual(verdict.decide([None, "high"], True), "block")
+        self.assertEqual(verdict.decide([], True), "safe")
+
+
+if __name__ == "__main__":
+    unittest.main()
