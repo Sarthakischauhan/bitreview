@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import os
+from contextlib import suppress
+from functools import partial
 
 import httpx
 
@@ -42,7 +44,7 @@ async def execute(job, lease, handle):
             run.cancel()
             await asyncio.gather(run, return_exceptions=True)
         await lease.confirm("finish")
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:
         log.warning("Review interrupted for %s by %s", lease.fields["delivery"], type(exc).__name__)
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
@@ -55,6 +57,34 @@ async def execute(job, lease, handle):
         for task in (run, beat):
             task.cancel()
         await asyncio.gather(run, beat, return_exceptions=True)
+
+
+async def in_thread(job, lease, handle):
+    """Keep slow work off the server's loop. Cancelling this cancels the review and waits until it has cleaned up."""
+    cancel = None
+
+    async def main():
+        nonlocal cancel
+        cancel = partial(asyncio.get_running_loop().call_soon_threadsafe, asyncio.current_task().cancel)
+        await execute(job, lease, handle)
+
+    thread = asyncio.ensure_future(asyncio.to_thread(lambda: asyncio.run(main())))
+    try:
+        await asyncio.shield(thread)
+    except asyncio.CancelledError:
+        if cancel:
+            with suppress(RuntimeError):  # It finished just now.
+                cancel()
+        await asyncio.gather(thread, return_exceptions=True)
+        raise
+
+
+async def stop(tasks):
+    """End running reviews when the server stops. Their leases are released, so the queue delivers them again."""
+    running = [task for task in tasks if isinstance(task, asyncio.Task)]
+    for task in running:
+        task.cancel()
+    await asyncio.gather(*running, return_exceptions=True)
 
 
 async def dispatch(tasks, job, message, handle):
@@ -70,7 +100,7 @@ async def dispatch(tasks, job, message, handle):
     try:
         state = await lease.send("claim")
         if state == "claimed":
-            task = asyncio.create_task(asyncio.to_thread(lambda: asyncio.run(execute(job, lease, handle))))
+            task = asyncio.create_task(in_thread(job, lease, handle))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
             return "pending"

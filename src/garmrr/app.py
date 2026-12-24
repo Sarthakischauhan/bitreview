@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from garmrr.adapters import coordinator
 from garmrr.api import jobs
+from garmrr.services import jobs as job_runner
 from garmrr.services import sandbox
 from garmrr.settings import Settings, policy
 
@@ -37,6 +38,7 @@ async def lifespan(app):
     try:
         yield
     finally:
+        await job_runner.stop(app.state.active_jobs)
         if cleanup:
             cleanup.cancel()
             await asyncio.gather(cleanup, return_exceptions=True)

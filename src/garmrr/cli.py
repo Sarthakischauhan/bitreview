@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import secrets
+import signal
 import sys
 from importlib.resources import files
 from pathlib import Path
@@ -133,7 +134,12 @@ def main():
         load_dotenv(".env", interpolate=False)
     if Path("app.pem").is_file():
         os.environ.setdefault("APP_PRIVATE_KEY_PATH", "app.pem")
-    args.run(args)
+    # Unwind instead of dying at once, so running work is cleaned up and its trace is complete.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    try:
+        args.run(args)
+    finally:
+        tracing.shutdown()
 
 
 if __name__ == "__main__":

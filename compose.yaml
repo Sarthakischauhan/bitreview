@@ -23,6 +23,7 @@ services:
     build: .
     init: true
     restart: unless-stopped
+    stop_grace_period: 30s  # Time to cancel a review, delete its Sprite and send its trace.
     depends_on:
       edge:
         condition: service_healthy

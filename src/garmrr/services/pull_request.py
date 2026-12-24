@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 import httpx
 
-from garmrr.adapters import coordinator
+from garmrr.adapters import coordinator, tracing
 from garmrr.adapters.github.auth import allowed, clone_token, installation_client, pages
 from garmrr.adapters.github.content import GUIDANCE, available_labels, describe_renames, guidance, load_config
 from garmrr.adapters.github.reviews import apply_labels, post, withdraw
@@ -105,7 +105,7 @@ async def process(api, store, path, pr, publish, token=nullcontext):
         return
     name = f"{pull.repo}#{number}"
     with store.run(path, pull.sha) as record, span(
-        "garmrr.pull_request", "chain", session=name, review_id=record["id"]
+        "garmrr.pull_request", "chain", **tracing.pull_request(path, pr, publish), review_id=record["id"]
     ) as observation:
         annotate(observation, input={"pull_request": name, "sha": pull.sha, "title": pr.get("title"), "publish": publish})
         await run_review(pull, config, record, since=markers[-1][0] if markers else None, full=fresh and full)

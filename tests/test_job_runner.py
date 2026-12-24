@@ -31,6 +31,29 @@ class JobRunner(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(*tasks)
             self.assertEqual(calls, ["claim","renew","finish"])
 
+    async def test_stopping_the_server_unwinds_a_running_review(self):
+        tasks, calls, started = set(), [], asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        async def send(self_, action):
+            calls.append(action)
+            return {"claim": "claimed", "renew": "renewed", "release": "released"}[action]
+
+        async def handle(db, payload):
+            loop.call_soon_threadsafe(started.set)
+            try:
+                await asyncio.sleep(30)
+            finally:
+                await asyncio.sleep(0.05)
+                calls.append("cleaned up")
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, STATE_DB=root + "/db", REVIEW_WORKERS="1"), \
+                patch.object(jobs.Lease, "send", send):
+            await jobs.dispatch(tasks, (1, "org/repo", 2, "review"), dict(delivery="abc", event="issue_comment"), handle)
+            await asyncio.wait_for(started.wait(), 5)
+            await asyncio.wait_for(jobs.stop(tasks), 5)
+        self.assertEqual(calls, ["claim", "cleaned up", "release"])
+
     async def test_signed_delivery_reaches_dispatch(self):
         import hmac
         import time

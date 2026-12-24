@@ -24,17 +24,17 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                 reopened.path("../escape")
 
     def test_langfuse_v4_exporter_headers(self):
-        from garmrr.adapters.tracing import tracer
+        from garmrr.adapters.tracing import provider, tracer
 
         with patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "public", "LANGFUSE_SECRET_KEY": "secret",
                                      "LANGFUSE_PROJECT_ID": "project", "LANGFUSE_BASE_URL": "https://example.com"}, clear=True), \
                 patch("opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter") as exporter:
-            tracer.cache_clear()
+            provider.cache_clear()
             tracer()
             self.assertEqual(exporter.call_args.kwargs["headers"], {
                 "Authorization": "Bearer secret", "langfuse-project-id": "project",
                 "x-langfuse-ingestion-version": "4"})
-            tracer.cache_clear()
+            provider.cache_clear()
 
     @patch("garmrr.adapters.tracing.tracer")
     def test_no_exception_content(self, tracer):
@@ -51,7 +51,8 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
             raise ValueError("private text")
         (record,) = exporter.get_finished_spans()
         self.assertNotIn("private text", record.to_json())
-        self.assertTrue(record.attributes["error"])
+        self.assertEqual((record.status.status_code.name, record.status.description), ("ERROR", "ValueError"))
+        self.assertEqual(record.events[0].attributes["exception.type"], "ValueError")
         provider.shutdown()
 
     @patch.dict(os.environ, EXECUTION_BACKEND="docker")
