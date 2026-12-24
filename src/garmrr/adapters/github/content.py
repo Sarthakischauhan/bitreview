@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 import httpx
 
+from garmrr.adapters.github.auth import pages
 from garmrr.settings import policy
 
 GUIDANCE = ["AGENTS.md", "CLAUDE.md"]
@@ -78,7 +79,7 @@ def available_labels(api, root, allowed, current):
     if not allowed:
         return []
     try:
-        found = api.get(root + "/labels", params={"per_page": 100}).raise_for_status().json()
+        found = list(pages(api, root + "/labels"))
     except httpx.HTTPError as error:
         print(root, "labels unavailable", type(error).__name__, flush=True)
         return []

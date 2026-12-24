@@ -26,24 +26,26 @@ from garmrr.settings import Settings
 
 
 async def process(api, store, path, pr, publish, token=nullcontext):
+    sha = pr["head"]["sha"]
+    reviews = []
+    if publish:
+        await coordinator.guard()
+        reviews = [r for r in pages(api, path + "/reviews") if (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
+        # An approval covers one commit. Take it back before anything below can stop the next review.
+        old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
+        verdict.withdraw(api, path, old, "New commits arrived after this approval.")
+        reviews = [r for r in reviews if r not in old]
     if pr["draft"]:
         return
-    sha = pr["head"]["sha"]
     root, number = path.rsplit("/pulls/", 1)
     thread = root + "/issues/" + number + "/comments"
     comments = list(pages(api, thread))
     request, full, paused, helps = commands(comments)
     # GitHub is the durable record. The local database can vanish when a host restarts.
-    markers, reviews = [], []
+    markers = []
     if publish:
-        await coordinator.guard()
         help_reply(api, store, thread, set(helps) - helped(ours(comments)))
-        reviews = [r for r in pages(api, path + "/reviews") if (r.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
         markers = review_markers([r.get("body") or "" for r in reviews])
-        # An approval covers one commit. Take it back before anything below can stop the next review.
-        old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
-        verdict.withdraw(api, path, old, "New commits arrived after this approval.")
-        reviews = [r for r in reviews if r not in old]
     key = f"{publish}:{path}:{sha}:{request}"
     if store.is_done(key):
         return
@@ -138,7 +140,8 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
     decision = verdict.decide(severities, complete)
     event = verdict.event(decision, config, pr)
     offered = {label["name"] for label in pr.get("available_labels") or ()}
-    labels = [name for name in results.labels if name in offered][:MOST_LABELS]
+    partial = bool(skipped or results.warnings)
+    labels = [] if partial else [name for name in results.labels if name in offered][:MOST_LABELS]
     record.update(eligible=len(comments), status="dry_run" if not publish else "skipped", comments=comments,
                   verdict=decision, event=event, labels=labels)
     if not publish:
@@ -152,13 +155,11 @@ async def run_review(api, store, path, pr, publish, root, sha, config, force_ful
                 event=event,
                 body=presentation.overview(
                     marker + verdict.COMPLETE * complete, comments, results.summaries, results.diagrams, results.reviewed,
-                    bool(skipped or results.warnings), coverage, decision),
+                    partial, coverage, decision),
                 comments=[presentation.inline(c) for c in comments],
             ),
+            [r for r in reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")],
         )
-        if event == "COMMENT":  # An approval or block replaces the earlier one, a comment does not.
-            verdict.withdraw(api, path, [r for r in reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")],
-                             "Replaced by a newer review.")
         labels = verdict.apply_labels(api, path, labels) if labels else []
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(

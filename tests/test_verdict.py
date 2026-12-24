@@ -30,11 +30,12 @@ class GitHub:
 
     def __init__(self, config=ALL):
         self.config, self.head, self.author = config, "a" * 40, "OWNER"
+        self.draft = False
         self.reviews, self.threads, self.said, self.labels, self.broken = [], [], [], [], set()
         self.files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
 
     def pr(self):
-        return dict(title="t", draft=False, state="open", author_association=self.author, user={"login": "author"},
+        return dict(title="t", draft=self.draft, state="open", author_association=self.author, user={"login": "author"},
                     head={"sha": self.head}, base={"sha": "c" * 40}, labels=[{"name": n} for n in self.labels])
 
     def states(self):
@@ -64,8 +65,11 @@ class GitHub:
         if path == "/repos/o/r/issues/1/labels":
             self.labels += body["labels"]
             return ok([])
-        if path == "/repos/o/r/labels":
-            return ok([dict(name="bug", description="Broken"), dict(name="docs", description=None)])
+        if path == "/repos/o/r/labels":  # Two pages.
+            if request.url.params["page"] == "1":
+                return httpx.Response(200, json=[dict(name="bug", description="Broken")],
+                                      headers={"Link": '<https://e.org/x>; rel="next"'})
+            return ok([dict(name="docs", description=None)])
         if path.startswith("/repos/o/r/collaborators/"):
             return ok({"permission": "write" if path.split("/")[-2] == "dev" else "read"})
         if path.endswith(".garmrr.json"):
@@ -148,6 +152,28 @@ class VerdictTests(unittest.TestCase):
         self.again(github, "/garmrr pause")
         self.assertEqual(self.review(github), ["DISMISSED"])
 
+    def test_approval_is_withdrawn_from_a_draft(self):
+        github = GitHub()
+        self.review(github)
+        self.push(github, "b")
+        github.draft = True
+        self.assertEqual(self.review(github), ["DISMISSED"])
+
+    def test_a_stuck_approval_fails_the_job_so_it_is_retried(self):
+        for push in (True, False):
+            self.setUp()
+            github = GitHub()
+            self.review(github)
+            if push:
+                self.push(github, "b")
+            else:
+                self.again(github)
+            github.broken = {"dismissals"}
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.review(github, bug("medium"))
+            github.broken = set()
+            self.assertEqual(self.review(github, bug("medium")), ["DISMISSED", "COMMENTED"])
+
     def test_a_block_lasts_until_the_finding_is_handled(self):
         github = GitHub()
         self.assertEqual(self.review(github, bug()), ["CHANGES_REQUESTED"])
@@ -194,7 +220,8 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(after(reply("NONE")), "CHANGES_REQUESTED")
         self.assertEqual(after(resolve("author")), "APPROVED")
         self.assertEqual(after(resolve("author"), "NONE"), "CHANGES_REQUESTED")
-        self.assertNotEqual(after(resolve("dev"), "NONE"), "APPROVED")
+        self.assertNotIn(after(resolve("dev"), "NONE"), ("APPROVED", "CHANGES_REQUESTED"))
+        self.assertEqual(after(resolve("stranger")), "CHANGES_REQUESTED")
 
     def test_an_incomplete_review_is_not_completed_by_a_small_push(self):
         github = GitHub()
@@ -227,6 +254,10 @@ class VerdictTests(unittest.TestCase):
         self.push(github, "b")  # An incremental review does not see the whole change.
         self.review(github)
         self.assertNotIn("available_labels", self.sent)
+        github = GitHub()
+        self.setUp()
+        self.review(github, labels=["bug"], stopped="max_tokens")
+        self.assertEqual(github.labels, [])
         github = GitHub()
         github.broken = {"issues/1/labels"}
         self.setUp()

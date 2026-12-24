@@ -101,11 +101,11 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 
 - Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
-- An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. To close the short gap before it does, also turn on **Dismiss stale approvals** in branch protection.
+- An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.
 - After an incomplete review, `/garmrr full` checks everything again.
 - Findings still come from a model that reads the pull request, so an approval is not a security review. Keep a human approval on sensitive branches.
 
-`labels` lets Garmr add up to three existing labels when it reviews the whole pull request. Use a list to limit it to those names, or `true` for any label. Prefer a list if a label starts automation. It never creates or removes labels.
+`labels` lets Garmr add up to three existing labels when it reviews the whole pull request without skipping anything. Use a list to limit it to those names, or `true` for any label. Prefer a list if a label starts automation. It never creates or removes labels.
 
 ## Learning
 

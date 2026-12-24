@@ -52,7 +52,7 @@ def still_open(api, path, pr):
     """
     root, number = path.rsplit("/pulls/", 1)
     bot = os.environ["BOT_LOGIN"].removesuffix("[bot]")
-    outsider = None if pr.get("author_association") in TRUSTED else (pr.get("user") or {}).get("login")
+    author = (pr.get("user") or {}).get("login") if pr.get("author_association") in TRUSTED else None
     writers = {}
 
     def writes(login):
@@ -62,7 +62,8 @@ def still_open(api, path, pr):
         return writers[login]
 
     def handled(thread, first, replies):
-        if thread["isResolved"] and (outsider is None or (thread["resolvedBy"] or {}).get("login") != outsider):
+        resolver = (thread["resolvedBy"] or {}).get("login")
+        if thread["isResolved"] and resolver and (resolver == author or writes(resolver)):
             return True
         if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
             return True
@@ -74,8 +75,8 @@ def still_open(api, path, pr):
         found = []
         for thread in threads(api, root.removeprefix("/repos/"), number):
             first, *replies = thread["comments"]["nodes"] or [None]
-            author = (first or {}).get("author") or {}
-            if (author.get("login"), author.get("__typename")) != (bot, "Bot"):
+            writer = (first or {}).get("author") or {}
+            if (writer.get("login"), writer.get("__typename")) != (bot, "Bot"):
                 continue
             if not handled(thread, first, replies):
                 found.append(severity(first["body"]))
@@ -107,24 +108,33 @@ def completed(bodies):
     return {m[1] for body in bodies if COMPLETE in body and (m := re.search(r"<!-- garmrr:([0-9a-f]+):", body))}
 
 
-def post(api, path, review):
-    """GitHub refuses some approvals, such as on the app's own pull request. The findings still matter."""
+def post(api, path, review, old):
+    """Post a review. An approval or block replaces the old ones, a comment does not, so they go first.
+
+    GitHub refuses some approvals, such as on the app's own pull request. The findings still matter.
+    """
+    if review["event"] == "COMMENT":
+        withdraw(api, path, old, "Replaced by a newer review.")
     response = api.post(path + "/reviews", json=review)
     if response.status_code == 422 and review["event"] != "COMMENT":
         print(path, "GitHub refused", review["event"], "so posting a comment instead", flush=True)
-        review = dict(review, event="COMMENT")
-        response = api.post(path + "/reviews", json=review)
+        return post(api, path, dict(review, event="COMMENT"), old)
     response.raise_for_status()
     return review["event"]
 
 
 def withdraw(api, path, reviews, reason):
-    """Dismiss garmrr's own earlier approvals and blocks."""
+    """Dismiss garmrr's own earlier approvals and blocks.
+
+    A block that stays is only a nuisance. An approval that stays is not safe, so fail and let the job retry.
+    """
     for review in reviews:
         try:
             api.put(f"{path}/reviews/{review['id']}/dismissals", json={"message": reason}).raise_for_status()
         except httpx.HTTPError as error:
             print(path, "could not withdraw", review["state"], type(error).__name__, flush=True)
+            if review["state"] == "APPROVED":
+                raise
 
 
 def apply_labels(api, path, names):
