@@ -18,6 +18,22 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(presentation.plain(None), "")
         self.assertEqual(presentation.plain("Says **High** · here"), "Says **High** · here")
 
+    def test_a_finding_names_its_model_without_changing_what_it_is(self):
+        for model, maker, dark, name in (
+            ("openai:gpt-5.4-mini", "openai", "openai", "gpt-5.4-mini"),
+            ("gemini:gemini-3.8-flash", "google", "google-gemini", "gemini-3.8-flash"),
+            ("vercel:openai/gpt-5.4-mini", "openai", "openai", "gpt-5.4-mini via vercel"),
+            ("openrouter:deepseek/new-model", "deepseek", None, "new-model via openrouter"),
+            ("ollama:qwen<3>", "ollama", None, "qwen&lt;3&gt;"),
+        ):
+            with self.subTest(model):
+                body = presentation.inline(dict(BUG, model=model))["body"]
+                self.assertTrue(body.endswith(name + "</sub>"))
+                self.assertIn(f'src="https://models.dev/logos/{maker}.svg"', body)
+                self.assertEqual(f"https://github.com/{dark}.png" in body, dark is not None)
+                self.assertEqual(presentation.plain(body), BODY)
+                self.assertEqual(presentation.posted("a|b.py", 3, body), {k: v for k, v in BUG.items() if k != "side"})
+
     def test_overview(self):
         def show(findings=(), reviewed=2, partial=False, explanation=None, known=True):
             return presentation.overview("<!-- m -->", findings, "Adds x.", explanation, reviewed, partial, ["2 files sniffed"], known=known)

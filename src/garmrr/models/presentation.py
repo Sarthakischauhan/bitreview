@@ -1,6 +1,7 @@
 """How a review looks and sounds on GitHub. Every playful word lives here, findings stay plain."""
 
 import re
+from html import escape
 
 from garmrr.models.explanation import cell
 
@@ -8,6 +9,11 @@ from garmrr.models.explanation import cell
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
 TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
 TAG_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, TAGS.values()))})(?: · |$))+$\n?", re.M)
+# models.dev logos are black, so dark mode shows the maker's GitHub picture instead.
+DARK_LOGOS = {"openai": "openai", "anthropic": "anthropics", "google": "google-gemini", "xai": "xai-org",
+              "vercel": "vercel", "openrouter": "OpenRouterTeam"}
+SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
+SNIFFER = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
 
@@ -50,9 +56,26 @@ def tags(finding):
     return " · ".join(TAGS[n] for n in names if n in TAGS)
 
 
+def logo(maker):
+    maker = SAME_MAKER.get(maker, maker)
+    image = f'<img src="https://models.dev/logos/{escape(maker)}.svg" width="14" height="14" alt="{escape(maker)}">'
+    if account := DARK_LOGOS.get(maker):
+        dark = f'<source media="(prefers-color-scheme: dark)" srcset="https://github.com/{account}.png?size=40">'
+        return f"<picture>{dark}{image}</picture>"
+    return image
+
+
+def sniffer(model):
+    """Which model found it. vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI."""
+    provider, _, name = model.partition(":")
+    maker, _, short = name.rpartition("/")
+    gateway = f" via {provider}" if maker else ""
+    return f"<sub>Sniffed out by {logo(maker or provider)} {escape(short + gateway)}</sub>"
+
+
 def plain(body):
-    """A posted comment without its tags, for anything that reads it back."""
-    return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", body or "")).strip()
+    """A posted comment without its tags and model, for anything that reads it back."""
+    return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", SNIFFER.sub("", body or ""))).strip()
 
 
 def posted(path, line, body):
@@ -67,7 +90,7 @@ def posted(path, line, body):
 def inline(finding):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
-    body = "\n\n".join(filter(None, (title, tags(finding), rest)))
+    body = "\n\n".join(filter(None, (title, tags(finding), rest, finding.get("model") and sniffer(finding["model"]))))
     if finding["line"] is None:
         return dict(path=finding["path"], subject_type="file", body=body)
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
