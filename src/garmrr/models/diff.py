@@ -80,6 +80,8 @@ def review_input(pr, files):
     )
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
+    if pr.get("open_findings"):
+        data["open_findings"] = [{k: f[k] for k in ("id", "path", "line", "body")} for f in pr["open_findings"]]
     if pr.get("so_far"):
         data["so_far"] = pr["so_far"]
     return data, anchors

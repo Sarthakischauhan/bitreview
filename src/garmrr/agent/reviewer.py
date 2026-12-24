@@ -9,6 +9,7 @@ from garmrr.agent.tools.explain import Explainer
 from garmrr.agent.tools.label import Labeler
 from garmrr.agent.tools.prove import Prover
 from garmrr.agent.tools.report import Reporter
+from garmrr.agent.tools.settle import Settler
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import review_input
 from garmrr.settings import policy
@@ -30,13 +31,14 @@ async def review(model, pr, files, sandbox=None, seconds=None):
         reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
         explainer = Explainer({f["filename"] for f in files}, (pr.get("so_far") or {}).get("explanation") or "")
         labeler = Labeler(pr.get("available_labels") or ())
+        settler = Settler(pr.get("open_findings") or (), codebase.cite)
         tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), explainer.tool(),
-                 *([labeler.tool()] if labeler.names else [])]
+                 *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
         record = await symphony.complete(
             model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
                 comments=reporter.comments, rejected=reporter.rejected,
                 files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, explanation=explainer.text,
-                labels=labeler.picked,
+                labels=labeler.picked, fixed=settler.fixed,
             ),
         )
         warning = codebase.warning
@@ -52,4 +54,5 @@ async def review(model, pr, files, sandbox=None, seconds=None):
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
     return dict(summary=summarize(summary), explanation=outcome.get("explanation"), labels=outcome.get("labels") or [],
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
+                fixed=outcome.get("fixed") or [],
                 coverage=coverage, session=session)

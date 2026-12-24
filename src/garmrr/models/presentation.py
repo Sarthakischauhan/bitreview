@@ -18,9 +18,11 @@ SNIFFER = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
 
+FIXED = "<!-- garmrr-fixed -->"
 UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
 
-HOW = "Resolve a thread or 👎 a finding to settle it, then comment `/garmrr`."
+HOW = ("Garmr checks open findings again on every push. To settle one yourself, resolve its thread or 👎 it, "
+       "then comment `/garmrr`.")
 VERDICTS = {
     "safe": "✅ **Looks safe to merge.** Every changed file was reviewed and no findings are open.",
     "call": f"🤔 **Your call.** Only medium findings are open. {HOW}",
@@ -58,6 +60,10 @@ def reply(text):
     """An answer in a thread. One with links, mentions or HTML is replaced as a whole."""
     text = redact(text)
     return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
+
+
+def fixed(sha):
+    return f"{FIXED}\n🐾 **Fixed.** Garmr went back at `{sha[:7]}` and the scent is gone."
 
 
 def tags(finding):

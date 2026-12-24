@@ -9,7 +9,7 @@ from typing import Any
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.content import GUIDANCE, guidance
-from garmrr.adapters.github.pull_request import PullRequest, mine
+from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.agent.tools.label import MOST as MOST_LABELS
 from garmrr.models import presentation, verdict
@@ -17,7 +17,7 @@ from garmrr.models.comment import rank
 from garmrr.models.diff import UNOPENED
 from garmrr.repositories.reviews import Reviews
 from garmrr.services.batches import Results, review_batches, select
-from garmrr.services.feedback import learn, still_open
+from garmrr.services.feedback import findings, learn, still_open
 from garmrr.services.sandbox import Sandbox
 from garmrr.settings import Settings
 
@@ -88,7 +88,11 @@ async def run(target, config, record, since, full):
     incomplete = bool(skipped or results.warnings)
     earlier = verdict.completed([r.get("body") or "" for r in target.reviews] + [target.shown])
     complete = bool(results.reviewed and whole_code and not (incomplete or excluded) and (not since or since in earlier))
+    fixed = [f for f in pr["open_findings"] if f["id"] in results.fixed]
+    gone = {f["comment"] for f in fixed}
     before = still_open(pull, pr)
+    if before is not None:
+        before = [f for f in before if f["comment"] not in gone]
     decision = verdict.decide(severities(before, comments), complete)
     event = verdict.event(decision, config, pr)
     offered = {label["name"] for label in pr.get("available_labels") or ()}
@@ -102,15 +106,17 @@ async def run(target, config, record, since, full):
         coverage.append(f"{images} image{'s' * (images != 1)} not opened")
     if since:
         coverage.append(f"incremental since {since[:7]}")
+    if fixed:
+        coverage.append(f"{len(fixed)} earlier bug{'s' * (len(fixed) != 1)} fixed")
     if Settings.load().repo_tools and batches and not whole_code:
         coverage.append("repository tools unavailable, patch-only review")
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, rank(comments + (before or [])), results.summary, results.explanation,
         results.reviewed, incomplete, coverage + sorted(results.warnings), decision, before is not None)
     if not publish:
-        show(comments, body, dict(verdict=decision, event=event, labels=labels))
+        show(comments, body, dict(verdict=decision, event=event, labels=labels, fixed=sorted(gone)))
     elif batches or skipped:
-        event, labels = await post(target, comments, event, body, labels)
+        event, labels = await post(target, comments, fixed, event, body, labels)
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
     target.store.complete((target.key, target.run_id), target.scope, sha)
@@ -129,13 +135,16 @@ def agent_input(target, config, review_id, batches, since):
     """The pull request plus what the repository and its team have told garmrr."""
     pull = target.pull
     pr = dict(target.pr, review_id=review_id, min_severity=config.get("min_severity", "medium"),
-              exclude=config.get("exclude", []))
+              exclude=config.get("exclude", []), open_findings=[])
     if not since:  # Choosing labels takes the whole pull request.
         pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
     if batches:
         pr["guidance"] = guidance(pull.api, pull.root, target.base, config.get("guidance", GUIDANCE))
         prior, pr["rejected"] = learn(pull, target.store)
         pr["prior"] = prior[-50:]
+        # A finding on this very commit cannot have been fixed yet.
+        earlier = [f for f in still_open(pull, pr) or () if f["commit"] not in (None, target.sha)]
+        pr["open_findings"] = [dict(f, id=f"f{n}") for n, f in enumerate(earlier, 1)]
     return pr
 
 
@@ -158,7 +167,7 @@ def open_source(target, pr, batches):
 def unseen(pull, comments):
     posted = {
         (c["path"], None if c.get("subject_type") == "file" else c.get("line"), presentation.plain(c["body"]))
-        for c in mine(pull.diff_comments())
+        for c in findings(pull.diff_comments())
     }
     return [c for c in comments if (c["path"], c["line"], presentation.plain(c["body"])) not in posted]
 
@@ -171,10 +180,13 @@ def severities(before, comments):
     return [f["severity"] for f in before] + new
 
 
-async def post(target, comments, event, body, labels):
+async def post(target, comments, fixed, event, body, labels):
     """Return the event and labels that GitHub accepted."""
     pull = target.pull
     await coordinator.guard()
+    for finding in fixed:  # The reply is what counts later. GitHub may not let the app resolve the thread.
+        pull.reply(finding["comment"], presentation.fixed(target.sha))
+        pull.resolve(finding["thread"])
     review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c) for c in comments])
     if event == "REQUEST_CHANGES":
         review["body"] = presentation.VERDICTS["block"]

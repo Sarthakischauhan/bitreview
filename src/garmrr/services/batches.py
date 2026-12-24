@@ -24,6 +24,7 @@ class Results:
     summary: str | None = None
     explanation: str | None = None
     labels: list = field(default_factory=list)
+    fixed: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
     skipped: int = 0
@@ -47,6 +48,7 @@ class Results:
             self.summary = report["summary"]
         self.explanation = report.get("explanation") or self.explanation
         self.labels = report.get("labels") or self.labels
+        self.fixed += report.get("fixed") or []
         self.comments += [dict(c, model=session.get("model")) for c in report["comments"]]
         if warning := (report.get("coverage") or {}).get("warning"):
             self.warnings.add(warning)
@@ -118,7 +120,8 @@ async def review_batches(pull, pr, batches, config, results, sandbox, started):
         if results.reviewed and pull.fetch()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        pr = dict(pr, so_far=results.so_far(), rules=batch_rules(config, batch),
+        pr = dict(pr, open_findings=[f for f in pr["open_findings"] if f["id"] not in results.fixed],
+                  so_far=results.so_far(), rules=batch_rules(config, batch),
                   base_context=base_context(pull.api, pull.root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
             if len(batch) == 1:

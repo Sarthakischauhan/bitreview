@@ -115,6 +115,24 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(presentation.inline(found)), {"path", "subject_type", "body"})
         self.assertIn("| `cart.py` |", presentation.table([found]))
 
+    async def test_closes_an_earlier_finding_only_with_code_that_shows_the_fix(self):
+        shown = dict(path="cart.py", revision="head", line=2, code="return sum(items) / len(items)  # simpler")
+        said = []
+
+        async def script(call):
+            for id, evidence in (("f9", [shown]), ("f1", []), ("f1", [dict(shown, code="if not items:")]),
+                                 ("f1", [dict(path="cart.py", revision="base", line=2, code="if not items:")]),
+                                 ("f1", [shown]), ("f1", [shown])):
+                said.append(await call("mark_fixed", id=id, evidence=evidence))
+
+        found = dict(id="f1", path="cart.py", line=2, body="**Slow**", thread="T", comment=7, commit="old")
+        result = await self.run_agent(script, pr=dict(open_findings=[found]))
+        self.assertEqual([s.partition(":")[0] for s in said], ["refused"] * 4 + ["accepted", "refused"])
+        self.assertEqual(result["fixed"], ["f1"])
+        self.assertEqual(self.data["open_findings"], [dict(id="f1", path="cart.py", line=2, body="**Slow**")])
+        await self.run_agent(lambda call: call("read_file", path="cart.py"))
+        self.assertNotIn("mark_fixed", self.names)
+
     async def test_explains_the_change(self):
         rows = [dict(before="An empty cart | totals 0", after="It <b>crashes</b>")]
 

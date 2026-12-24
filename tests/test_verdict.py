@@ -34,6 +34,7 @@ class GitHub:
     def __init__(self, config=ALL):
         self.config, self.head, self.author = config, "a" * 40, "OWNER"
         self.draft = False
+        self.may_resolve = True
         self.reviews, self.threads, self.said, self.labels, self.broken = [], [], [], [], set()
         self.files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
 
@@ -55,18 +56,28 @@ class GitHub:
         ok = lambda data=None: httpx.Response(200, json=data)  # noqa: E731
         if any(part in path for part in self.broken):
             return httpx.Response(403)
+        if path == "/graphql" and "mutation" in body["query"]:
+            if not self.may_resolve:
+                return ok({"errors": [{"type": "FORBIDDEN"}]})
+            self.threads[body["variables"]["thread"]].update(isResolved=True, resolvedBy=None)
+            return ok({"data": {}})
         if path == "/graphql":
             return ok({"data": {"repository": {"pullRequest": {"reviewThreads": {
                 "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
-                    dict(t, finding={"nodes": t["comments"]["nodes"][:1]}, replies={"nodes": t["comments"]["nodes"][-100:]})
-                    for t in self.threads]}}}}})
+                    dict(t, id=i, replies={"nodes": t["comments"]["nodes"][-100:]}, finding={"nodes": [
+                        dict(first, databaseId=i + 1, originalCommit={"oid": t["commit"]}) for first in t["comments"]["nodes"][:1]]})
+                    for i, t in enumerate(self.threads)]}}}}})
+        if path.endswith("/replies"):
+            self.threads[int(path.split("/")[-2]) - 1]["comments"]["nodes"].append(dict(
+                author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=body["body"]))
+            return ok({})
         if path == PULL + "/reviews" and request.method == "POST":
             if body["event"] == "APPROVE" and "approve" in self.broken:
                 return httpx.Response(422)
             self.reviews.append(dict(id=len(self.reviews), user=BOT, body=body.get("body"), commit_id=body["commit_id"],
                                      state=STATES[body["event"]]))
             for c in body["comments"]:
-                self.threads.append(dict(isResolved=False, resolvedBy=None, path=c["path"], line=c["line"], comments={"nodes": [
+                self.threads.append(dict(isResolved=False, resolvedBy=None, commit=self.head, path=c["path"], line=c["line"], comments={"nodes": [
                     dict(author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=c["body"],
                          reactions={"nodes": []})]}))
             return ok({})
@@ -97,13 +108,15 @@ class GitHub:
         if "/compare/" in path:
             return ok({"status": "ahead", "files": [{"filename": "a.py"}], "merge_base_commit": {"sha": "e" * 40}})
         if path == PULL + "/comments" and request.method == "POST":
-            self.threads.append(dict(isResolved=False, resolvedBy=None, path=body["path"], line=None, subject_type=body["subject_type"],
-                                     comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, body=body["body"],
+            self.threads.append(dict(isResolved=False, resolvedBy=None, commit=self.head, path=body["path"], line=None, subject_type=body["subject_type"],
+                                     comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=body["body"],
                                                               reactions={"nodes": []})]}))
             return ok({})
         if path == PULL + "/comments":
-            return ok([dict(id=i, user=BOT, path=t["path"], line=t["line"], subject_type=t.get("subject_type", "line"), body=t["comments"]["nodes"][0]["body"])
-                       for i, t in enumerate(self.threads)])
+            return ok([dict(id=i + 1 if n == 0 else 1000 + i, user=BOT, path=t["path"], line=t["line"], body=c["body"],
+                            subject_type=t.get("subject_type", "line"), **({"in_reply_to_id": i + 1} if n else {}))
+                       for i, t in enumerate(self.threads) for n, c in enumerate(t["comments"]["nodes"])
+                       if c["author"]["login"] == "app"])
         simple = {PULL: self.pr(), PULL + "/reviews": self.reviews, PULL + "/files": self.files,
                   "/repos/o/r/issues/1/comments": self.said}
         return ok(simple[path]) if path in simple else ok([]) if path.endswith("/reactions") else httpx.Response(404)
@@ -279,6 +292,40 @@ class VerdictTests(unittest.TestCase):
         github.threads[0].update(isResolved=True, resolvedBy={"login": "author"})
         self.push(github, "d")
         self.assertEqual(self.review(github)[-1], "APPROVED")
+
+    def test_a_fixed_finding_is_closed_without_anyone_asking(self):
+        for may_resolve in (True, False):
+            with self.subTest(may_resolve=may_resolve):
+                self.setUp()
+                github = GitHub()
+                github.may_resolve = may_resolve
+                self.review(github, bug(), bug("medium", "Slow"))
+                self.push(github, "b")
+                self.review(github, fixed=["f1"])
+                self.assertEqual([(f["id"], f["path"]) for f in self.sent["open_findings"]], [("f1", "a.py"), ("f2", "a.py")])
+                self.assertIn("Your call", github.overview)
+                self.assertIn("1 earlier bug fixed", github.overview)
+                self.assertNotIn("Breaks", github.overview)
+                self.assertEqual(github.states(), ["DISMISSED"])
+                self.assertEqual([t["isResolved"] for t in github.threads], [may_resolve, False])
+                self.push(github, "d")
+                self.review(github, fixed=["f1"])
+                self.assertEqual([f["body"].split("\n")[0] for f in self.sent["open_findings"]], ["**Slow**"])
+                self.assertEqual(github.states()[-1], "APPROVED")
+                self.assertEqual([len(t["comments"]["nodes"]) for t in github.threads], [2, 2])  # Said once.
+                # The same bug can be reported if it comes back.
+                self.push(github, "e")
+                self.review(github, bug())
+                self.assertEqual(self.sent["prior"], [])
+                self.assertEqual(github.states()[-1], "CHANGES_REQUESTED")
+
+    def test_a_finding_on_this_commit_is_not_up_for_closing(self):
+        github = GitHub()
+        self.review(github, bug())
+        self.again(github, "/garmrr full")
+        self.review(github, fixed=["f1"])
+        self.assertEqual(self.sent["open_findings"], [])
+        self.assertIn("1 open bug", github.overview)
 
     def test_a_block_is_lifted_when_only_medium_findings_are_left(self):
         github = GitHub()
