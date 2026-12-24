@@ -35,6 +35,8 @@ Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. 
 - Prefer types that cannot hold an impossible state.
 - Give shared state one owner.
 - If a review comment comes up twice, turn it into a test or lint rule.
+- Use Conventional Commits (`fix(memory): ...`); CI checks every non-merge commit.
+- When opening a PR or writing its description, read `.agents/skills/write-pull-requests/SKILL.md`.
 
 ## Check your work
 
