@@ -46,7 +46,7 @@ class Provider:
 
 
 class Tracing(unittest.IsolatedAsyncioTestCase):
-    broken = False
+    broken, answer = False, None
 
     async def trace(self, capture, hang=False, reports=1, **limits):
         exporter = self.exporter = InMemorySpanExporter()
@@ -58,7 +58,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         async def report(code):
             if self.broken:
                 raise RuntimeError("disk full")
-            return "refused: " + code
+            return self.answer or "refused: " + code
 
         self.log = io.StringIO()
         with patch.dict(os.environ, LANGFUSE_CAPTURE_CONTENT=capture), \
@@ -94,6 +94,20 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 "garmrr.pull_request", "me/shop#7", "ann", ("dry_run", "repo:me/shop")))))
         self.assertEqual({s.parent.span_id for s in spans[:3]}, {spans[3].context.span_id})
         self.assertNotIn(SECRET, "".join(s.to_json() for s in spans))
+
+    async def test_long_text_is_recorded_once(self):
+        self.answer = "x = 1\n" * 1000
+        first, tool, last, *_ = spans = await self.trace("true")
+        self.assertEqual(tool.attributes[FIELD + "output"], "6000 characters, in the input of the next turn")
+        self.assertIn(json.dumps(self.answer), last.attributes[FIELD + "input"])
+        self.assertEqual([s.name for s in spans if "private code" in s.attributes.get(FIELD + "input", "")], ["garmrr.turn"])
+
+    async def test_text_that_a_turn_may_cut_is_recorded_on_its_own_too(self):
+        self.answer = "\"" * 1001  # Twice as long once encoded.
+        with patch("garmrr.adapters.session_trace.SHARED_CHARS", 2000), patch("garmrr.adapters.symphony.SHARED_CHARS", 10):
+            spans = await self.trace("true")
+        self.assertEqual(spans[1].attributes[FIELD + "output"], self.answer)
+        self.assertIn("private code", spans[3].attributes[FIELD + "input"])
 
     async def test_content_stays_out_unless_enabled(self):
         spans = await self.trace("")

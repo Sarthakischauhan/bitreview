@@ -3,15 +3,17 @@
 Observations are exported as they end, so a session that hangs or is killed still shows what it did.
 """
 
+import json
 import sys
 import time
 
 from core_harness import Addon
 
-from garmrr.adapters.tracing import annotate, start
+from garmrr.adapters.tracing import SHARED_CHARS, annotate, start
 
 ENDED = {"run_failed", "run_cancelled", "run_limit_exceeded"}
 HIDDEN = {"provider_state", "tool_call_metadata"}
+RESULT_CHARS = 1000  # Longer tool results, mostly code, are recorded once, in the input of the next turn if they fit there.
 
 
 class SessionTrace(Addon):
@@ -25,7 +27,7 @@ class SessionTrace(Addon):
         self.reset()
 
     def reset(self):
-        self.text, self.calls = "", {}
+        self.text, self.calls, self.results = "", {}, 0
         self.usage = dict.fromkeys(("prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens"), 0)
 
     def attach(self, harness):
@@ -115,6 +117,9 @@ class SessionTrace(Addon):
             annotate(tool, level="ERROR", message=status)
         elif refused:
             annotate(tool, level="WARNING", message="refused")
+        self.results += len(json.dumps(result, ensure_ascii=False))  # The size it has in the turn.
+        if len(result) > RESULT_CHARS and self.results <= SHARED_CHARS:
+            result = f"{len(result)} characters, in the input of the next turn"
         annotate(tool, output=result)
         if tool is not None:
             tool.end()

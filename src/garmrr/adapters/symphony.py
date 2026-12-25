@@ -14,7 +14,7 @@ from core_harness import Addon, HarnessLimitExceeded, PersistenceAddon
 
 from garmrr.adapters.session_trace import SessionTrace
 from garmrr.adapters.symphony_journal import CheckpointJournal
-from garmrr.adapters.tracing import annotate, span
+from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
 
@@ -138,7 +138,8 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
 
     async def run():
         with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as observation:
-            annotate(observation, input=data)
+            if len(json.dumps(json.dumps(data))) > SHARED_CHARS:  # Otherwise the first turn shows all of it.
+                annotate(observation, input=data)
             options = {} if effort is None else {"reasoning_effort": effort}
             try:
                 record = await live(model, system, data, tools, dict(limits), **options)
