@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
-from garmrr.agent.prompts import REVIEW
+from garmrr.agent.prompts import REVIEW, SETTLE
+from garmrr.agent.tools.bash import Bash
 from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
 from garmrr.models.proof import Fix, Proof, Prover, verdict
@@ -50,6 +51,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         """script(tools) plays the model, calling the same tools it would."""
         async def live(model, system, data, tools, limits, **runtime):
             self.data, self.limits = data, limits
+            self.system = system
             self.tools, self.names = tools, [t.name for t in tools]
 
             async def call(name, **args):
@@ -147,6 +149,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(said, ["refused"] * 6 + ["accepted"] * 2)
         self.assertEqual(settled, [dict(id="f1", outcome="fixed", reason="`@dev` was right.", evidence=[shown])])
         self.assertEqual(self.data["open_findings"], [{k: found[k] for k in ("id", "path", "line", "body", "replies")}])
+        self.assertTrue(self.system.endswith(SETTLE))
         # Code that never changed cannot have been fixed, but the finding may have been wrong.
         said, settled = await settle([], {}, dict(outcome="not_a_bug"))
         self.assertEqual((said, settled[0]["outcome"]), (["refused", "accepted"], "not_a_bug"))
@@ -209,6 +212,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     def test_the_skill_reaches_the_agent_without_its_header(self):
         self.assertIn("You decide what this review looks like", REVIEW)
         self.assertNotIn("name: write-review", REVIEW)
+        self.assertIn("nobody has settled", SETTLE)
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
@@ -382,6 +386,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         result = await self.run_agent(script)
         self.assertEqual((self.names[0], result["coverage"]["mode"]), ("bash", "shell"))
+        self.assertNotIn("nobody has settled", self.system)
+        with patch.object(self, "shell", side_effect=TimeoutError):
+            self.assertIn("no answer in 9 seconds", await Bash(self.shell, 9).bash("sleep 99 &"))
         self.assertNotIn("read_file", self.names)
         result = await self.run_agent(lambda call: call("read_file", path="cart.py"), shell=False)
         self.assertNotIn("bash", self.names)

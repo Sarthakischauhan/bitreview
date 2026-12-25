@@ -16,7 +16,12 @@ class Bash:
             return SPENT
         if self.calls is not None:
             self.calls -= 1
-        output = await self.shell(command)
+        try:
+            output = await self.shell(command)
+        except TimeoutError as error:
+            if str(error):  # The sandbox itself is out of time.
+                raise
+            return f"error: no answer in {self.seconds} seconds. Send the output of a background process to a file"
         if self.bytes is not None:
             output = output.encode()[:self.bytes].decode(errors="ignore")
             self.bytes -= len(output.encode())

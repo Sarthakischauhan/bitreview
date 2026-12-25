@@ -15,7 +15,7 @@ from garmrr.agent.addons.subagents import Subagents
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.profiles import BUNDLED, LEAD
-from garmrr.agent.prompts import ANSWER, REVIEW
+from garmrr.agent.prompts import ANSWER, REVIEW, SETTLE
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import Finish
 from garmrr.agent.tools.read_diff import ReadDiff
@@ -106,7 +106,7 @@ async def review(model, pr, files, codebase, seconds=None):
     if lead.allows("spawn_agent") and budget.subagents != 0:
         team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     record = await run(
-        model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
+        model, REVIEW + SETTLE * bool(ending.open), data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
             proofs=len(prover.proofs) if prover else 0, review=ending.review,
             labels=ending.labels, settled=ending.settled, unread=diff.unread, helpers=team.sessions if team else [],
