@@ -67,9 +67,9 @@ async def review(pr, files, record, sandbox, started):
     report = await review_files(pr, files, sandbox, seconds)
     record["session"] = {k: report.get(k) for k in ("rejected", "coverage", "session", "stopped", "unread")}
     session, stopped = report.get("session") or {}, report.get("stopped")
-    usage = session.get("usage") or {}
-    print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
-          "output", usage.get("completion_tokens"), flush=True)
+    for who in (dict(session, profile="reviewer"), *(session.get("helpers") or ())):
+        usage = who.get("usage") or {}
+        print("usage", who["profile"], "input", usage.get("prompt_tokens"), "output", usage.get("completion_tokens"), flush=True)
     warnings = {*pr.get("notes", ()), (report.get("coverage") or {}).get("warning"),
                 stopped and f"Stopped at {stopped}, {SO_FAR}"}
     unread = len(report.get("unread") or ())

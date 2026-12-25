@@ -53,7 +53,8 @@ An agent is its `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/` and one 
 
 ## Rules
 
-- The agent runs in one loop. Put a limit or check inside a tool, not in steps around model calls.
+- The agent runs in one loop and decides what to do in it. Put a limit or check inside a tool, not in steps around model
+  calls. That goes for helpers too: offer a profile, never run one on every review.
 - `services/sandbox.py` alone owns Sprites. The Sprite clones the repository itself.
 - Pull request code runs only in the sandbox and nothing it returns is trusted.
 - Limits live in `runs.yaml`. Reaching one posts what was found so far.

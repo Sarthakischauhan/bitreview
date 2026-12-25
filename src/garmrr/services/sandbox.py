@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 
 class Sandbox:
-    """The Sprite starts on first use, serves every batch and is deleted on exit."""
+    """The Sprite starts on first use, serves the whole review and is deleted on exit."""
 
     def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext, read=None):
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or ".." in repository:

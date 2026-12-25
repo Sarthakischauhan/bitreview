@@ -74,6 +74,35 @@ Each repository can have an optional `.garmrr.json` on its base branch.
 
 The file can be up to 12 KB. A mistake in it stops the review.
 
+## Profiles
+
+A profile says who reviews. garmrr brings three: `reviewer` leads, `scout` reads large areas and `skeptic` tries to refute a finding. Add your own in `.agents/profiles/` on the base branch, one YAML file each. A file with the name of a built-in one replaces it.
+
+```yaml
+# .agents/profiles/migrations.yaml
+description: Knows our database. Use it when a migration or a query changes
+effort: high
+instructions: |
+  You have run this database for years. Every table over a million rows needs an online migration.
+  Look for locks, for code that runs before the migration has, and for a way back.
+```
+
+The reviewer sees the description of each profile and decides whether it needs help, so a small change may use none. To change how garmrr reviews everything, write a `reviewer.yaml`.
+
+| Field | What it does |
+| --- | --- |
+| `instructions` | Who the agent is and what it cares about. Required |
+| `description` | When to ask it. Without one, the first line of the instructions |
+| `tools` | Only these, out of `bash`, `read_file`, `search_code`, `git_history`, `read_diff` and `spawn_agent`. `read_diff` is always there |
+| `effort` | `minimal`, `low`, `medium`, `high` or `xhigh` |
+| `model` | Such as `openai:gpt-5.4`. Used only if whoever runs garmrr lists it under `profile_models` in the [run policy](architecture.md#run-policy) |
+| `name` | Optional. Must match the file name |
+
+- A profile adds to the rules of a review and cannot remove them. What counts as a bug, the evidence and the verdict stay the same.
+- The base branch decides, so a pull request that edits a profile is still reviewed by the old one.
+- A file with a mistake is left out. The details say why, and that review does not approve.
+- A Symphony agent profile works here if its `tools` have the names above. Symphony does not know `description` and `effort` yet.
+
 ## Verdicts and labels
 
 Every review says whether the pull request looks safe to merge. Fixed rules decide from the open findings, not the model.
