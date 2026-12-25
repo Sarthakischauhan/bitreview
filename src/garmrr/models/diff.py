@@ -56,6 +56,21 @@ def changes(files):
     return patches, anchors
 
 
+def squash(text):
+    return " ".join(text.split())
+
+
+def edits(files):
+    """The lines that some commits added and removed. Lines only moved within a file or indented are in neither."""
+    gained, lost = set(), set()
+    for file in files:
+        rows = (file.get("patch") or "").split("\n")
+        new, old = ({squash(row[1:]) for row in rows if row.startswith(sign)} for sign in "+-")
+        gained |= new - old
+        lost |= old - new
+    return gained, lost
+
+
 def patch_lines(patches):
     """Source text visible in the numbered patches, keyed by (path, revision, line)."""
     found = {}
@@ -64,17 +79,6 @@ def patch_lines(patches):
             if match := re.match(r"^(\d+) ([ +-])(.*)", row):
                 found[path, "base" if match[2] == "-" else "head", int(match[1])] = match[3]
     return found
-
-
-def touched(patch):
-    """Head lines in and around each change, or None for the whole file if GitHub left the patch out.
-
-    A deleted line has no place in head, so the few lines that a patch shows around it stand for it.
-    """
-    if patch is None:
-        return None
-    hunks = re.findall(r"^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
-    return [range(int(start), int(start) + int(size or 1)) for start, size in hunks if size != "0"]
 
 
 def review_input(pr, files):
@@ -92,7 +96,8 @@ def review_input(pr, files):
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
     if pr.get("open_findings"):
-        data["open_findings"] = [{k: f[k] for k in ("id", "path", "line", "body")} for f in pr["open_findings"]]
+        data["open_findings"] = [
+            {k: f[k] for k in ("id", "path", "line", "body", "replies") if k in f} for f in pr["open_findings"]]
     if pr.get("focus"):
         data["focus"] = pr["focus"]
     if pr.get("so_far"):

@@ -1,56 +1,64 @@
-"""Close findings from earlier reviews: the code no longer has the bug, or it never did."""
+"""Close findings from earlier reviews: the bug was fixed, or it never was one. Each needs a reason people can read."""
 
 from core_harness import Tool
 
 from garmrr.agent.tools.files import is_test
 from garmrr.agent.tools.report import check_evidence, evidence_schema
+from garmrr.models.diff import squash
+from garmrr.models.text import sanitize
+
+REASON_CHARS = 600
 
 
 class Settler:
     def __init__(self, findings, cite):
-        self.open, self.cite, self.closed = {f["id"]: f for f in findings}, cite, {}
+        self.open, self.cite, self.settled = {f["id"]: f for f in findings}, cite, []
 
-    async def check(self, id, outcome, evidence):
-        if id not in self.open:
-            raise ValueError(f"{id!r} is not in open_findings")
-        if outcome not in ("fixed", "mistaken"):
-            raise ValueError("outcome must be fixed or mistaken")
-        await check_evidence(self.cite, evidence)
-        if any(item["revision"] != "head" for item in evidence):
-            raise ValueError("quote the code from head")
-        finding = self.open[id]
-        if outcome == "mistaken" and finding.get("proven"):
-            raise ValueError("a test reproduced this bug, so it was not a mistake")
-        if outcome == "fixed" and finding.get("changed") is not None:
-            deleted = finding["changed"].get(finding["path"]) == []
-            if not deleted and not any(self.changed(finding, item) for item in evidence):
-                raise ValueError("the code you quoted has not changed since this was reported, and a new test fixes nothing. "
-                                 "Quote the change that fixed it. If it never was a bug, the outcome is mistaken")
-
-    def changed(self, finding, item):
-        path, line = item["path"], item["line"]
-        if path not in finding["changed"] or (is_test(path) and path != finding["path"]):
-            return False
-        lines = finding["changed"][path]
-        return lines is None or any(line in hunk for hunk in lines)
-
-    async def close_finding(self, id=None, outcome=None, evidence=None):
+    async def settle(self, id=None, outcome=None, reason=None, evidence=None):
         try:
-            await self.check(id, outcome, evidence)
+            if id not in self.open:
+                raise ValueError(f"{id!r} is not in open_findings")
+            if outcome not in ("fixed", "not_a_bug"):
+                raise ValueError("outcome must be fixed or not_a_bug")
+            if not isinstance(reason, str) or not reason.strip() or len(reason) > REASON_CHARS:
+                raise ValueError(f"reason must be 1 to {REASON_CHARS} characters")
+            await check_evidence(self.cite, evidence)
+            if any(item["revision"] != "head" for item in evidence):
+                raise ValueError("quote code from head")
+            if outcome == "not_a_bug" and self.open[id].get("proven"):
+                raise ValueError("a test reproduced this bug, so it was one")
+            if outcome == "fixed" and not changed(self.open[id], evidence):
+                raise ValueError("nothing you quoted changed since the finding, and a new test fixes nothing. Quote a whole line "
+                                 "of the change that fixes it. If the code was right all along, the outcome is not_a_bug. If "
+                                 "only its indentation changed, leave the finding open")
         except (ValueError, TypeError, AttributeError) as error:
             return f"refused: {error}"
         del self.open[id]
-        self.closed[id] = outcome
+        self.settled.append(dict(id=id, outcome=outcome, reason=sanitize(reason.strip())))
         return "accepted"
 
     def tool(self):
-        return Tool(self.close_finding, name="close_finding", description=(
-            "Close one of open_findings. Refused unless the quoted lines are in head. For a fix, one of them must be in or "
-            "next to a change made since the finding was reported."
+        return Tool(self.settle, name="settle", description=(
+            "Close one of open_findings. Refused if the quoted code is not in head, or if the outcome is fixed and neither "
+            "the quoted code nor the line the finding is about changed since."
         ), parameters={
-            "type": "object", "required": ["id", "outcome", "evidence"], "properties": {
+            "type": "object", "required": ["id", "outcome", "reason", "evidence"], "properties": {
                 "id": {"type": "string", "description": "Its id in open_findings"},
-                "outcome": {"type": "string", "enum": ["fixed", "mistaken"], "description": (
-                    "fixed: a later change removed the bug. mistaken: the code already prevented it when it was reported")},
+                "outcome": {"type": "string", "enum": ["fixed", "not_a_bug"], "description":
+                            "fixed if a later change stops the bug, not_a_bug if the finding was wrong"},
+                "reason": {"type": "string", "description":
+                           "What convinced you, in one to three plain sentences for the people in the thread"},
                 "evidence": evidence_schema("head"),
             }})
+
+
+def changed(finding, evidence):
+    """Whether the quoted code is new since the finding, or the line it is about is gone. True if GitHub could not say."""
+    edits = finding.get("edits")
+    if edits is None:
+        return True
+    gained, lost = edits
+    # Long source lines are clipped when read, so compare only their start.
+    quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in evidence
+              if item["path"] == finding["path"] or not is_test(item["path"])}
+    return finding.get("code") in lost or not quoted.isdisjoint(line[:200] for line in gained)

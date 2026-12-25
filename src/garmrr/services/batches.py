@@ -24,7 +24,7 @@ class Results:
     review: str | None = None
     model: str | None = None
     labels: list = field(default_factory=list)
-    closed: dict = field(default_factory=dict)  # finding id to fixed or mistaken
+    settled: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
     skipped: int = 0
@@ -45,7 +45,7 @@ class Results:
         self.review = report.get("review") or self.review or (None if report.get("stopped") else report["summary"])
         self.model = session.get("model") or self.model
         self.labels = report.get("labels") or self.labels
-        self.closed.update(report.get("closed") or {})
+        self.settled += report.get("settled") or []
         self.comments += [dict(c, model=self.model) for c in report["comments"]]
         if warning := (report.get("coverage") or {}).get("warning"):
             self.warnings.add(warning)
@@ -117,7 +117,8 @@ async def review_batches(pull, pr, batches, config, results, sandbox, started):
         if results.reviewed and pull.fetch()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        pr = dict(pr, open_findings=[f for f in pr["open_findings"] if f["id"] not in results.closed],
+        settled = {s["id"] for s in results.settled}
+        pr = dict(pr, open_findings=[f for f in pr["open_findings"] if f["id"] not in settled],
                   so_far=results.so_far(), rules=batch_rules(config, batch),
                   base_context=base_context(pull.api, pull.root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
