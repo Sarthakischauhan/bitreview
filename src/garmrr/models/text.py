@@ -50,6 +50,7 @@ ACTIVE = re.compile(r"@|://|www\.|[<>]|\]\(|&#?\w+;", re.I)
 SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 # Mentions, emails and URLs become code. Remaining markup characters are escaped.
 MARKUP = re.compile(r"(?P<code>[^\s`*()\[\],;\\]*(?:@|://|www\.)[^\s`*()\[\],;\\]*)|[<>&\\`\[]", re.I)
+MARKER = re.compile(r"<!--\s*(/?garmrr)", re.I)  # Later reviews read these back, so only garmrr may write them.
 ESCAPES = {"<": "&lt;", ">": "&gt;", "&": "&amp;"}
 
 
@@ -60,24 +61,26 @@ def escape(match):
     return f"`{code}`" + match["code"][len(code):]
 
 
+def guard(line):
+    """One line where mentions, links and HTML do nothing. Code spans stay, except garmrr's own hidden markers."""
+    line, parts, end = MARKER.sub(r"<!- \1", line), [], 0
+    for span in SPAN.finditer(line):
+        parts += [MARKUP.sub(escape, line[end:span.start()]), span[0]]
+        end = span.end()
+    parts.append(MARKUP.sub(escape, line[end:]))
+    # Touching backticks would merge two spans into one.
+    joined = ""
+    for part in filter(None, parts):
+        joined += " " * (joined.endswith("`") and part.startswith("`")) + part
+    return joined
+
+
 def inert(text):
     """Keep text readable while stopping mentions, links and HTML from working on GitHub."""
     if not ACTIVE.search(text):
         return text
-    paragraphs = []
-    for paragraph in re.split(r"\n\s*\n", text):
-        # One line per paragraph rules out tables and fences, so code spans pair up as GitHub pairs them.
-        line, parts, end = " ".join(paragraph.split()), [], 0
-        for span in SPAN.finditer(line):
-            parts += [MARKUP.sub(escape, line[end:span.start()]), span[0]]
-            end = span.end()
-        parts.append(MARKUP.sub(escape, line[end:]))
-        # Touching backticks would merge two spans into one.
-        joined = ""
-        for part in filter(None, parts):
-            joined += " " * (joined.endswith("`") and part.startswith("`")) + part
-        paragraphs.append(joined)
-    return "\n\n".join(paragraphs)
+    # One line per paragraph rules out tables and fences, so code spans pair up as GitHub pairs them.
+    return "\n\n".join(guard(" ".join(p.split())) for p in re.split(r"\n\s*\n", text))
 
 
 def sanitize(text):

@@ -42,8 +42,6 @@ def comment(finding, anchors, proof=None):
         result.update(start_line=start, start_side=side)
     title = " ".join(text["title"].split()).rstrip(".")
     body = f"**{title}**\n\n{text['explanation']}\n\n{text['fix']}"
-    if proof:
-        body += "\n\n" + proof
     if (suggestion := finding.get("suggestion")) is not None:
         first = line if start is None else start
         if side == "LEFT" or line - first >= 20 or not all((path, n, side) in anchors for n in range(first, line + 1)):
@@ -53,6 +51,8 @@ def comment(finding, anchors, proof=None):
         if redact(suggestion) != suggestion:
             raise ValueError("suggestion must not contain credentials")
         body += "\n\n```suggestion\n" + (suggestion + "\n" if suggestion else "") + "```"
+    if proof:
+        body += "\n\n" + proof
     return dict(result, body=body)
 
 

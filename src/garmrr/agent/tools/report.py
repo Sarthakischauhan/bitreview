@@ -13,6 +13,33 @@ def squash(text):
     return " ".join(text.split())
 
 
+async def check_evidence(cite, evidence):
+    """ValueError unless every quoted line really is in the source."""
+    if not isinstance(evidence, list) or not evidence:
+        raise ValueError("cite at least one line of code as evidence")
+    for item in evidence:
+        path, revision, line, code = (item.get(k) for k in ("path", "revision", "line", "code"))
+        if revision not in ("head", "base") or type(line) is not int or line < 1 or not str(code or "").strip():
+            raise ValueError("evidence needs path, revision (head or base), line and code")
+        found = await cite(path, revision, max(1, line - NEARBY), line + NEARBY)
+        # Long source lines are clipped when read, so compare only their start.
+        wanted = squash(str(code).strip().splitlines()[0])[:200]
+        if not any(wanted in squash(text) for text in found.values()):
+            shown = found.get(line)
+            raise ValueError(f"{path}@{revision}:{line} does not contain that code"
+                             + (f". It reads: {shown.strip()}" if shown is not None else ""))
+
+
+def evidence_schema(*revisions):
+    return {"type": "array", "minItems": 1, "items": {
+        "type": "object", "required": ["path", "revision", "line", "code"], "properties": {
+            "path": {"type": "string", "description": "File"},
+            "revision": {"type": "string", "enum": list(revisions)},
+            "line": {"type": "integer", "minimum": 1, "description": "Line"},
+            "code": {"type": "string", "description": "That line, copied exactly"},
+        }}}
+
+
 class Reporter:
     def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None):
         self.anchors, self.cite, self.prover = anchors, cite, prover
@@ -27,7 +54,7 @@ class Reporter:
             raise ValueError(f"proof {key!r} does not exist. Use an id that prove returned, or omit it")
         if self.min_severity == "high" and finding.get("severity") != "high":
             raise ValueError("this repository only wants high severity findings")
-        await self.check_evidence(finding.get("evidence"))
+        await check_evidence(self.cite, finding.get("evidence"))
         proof = proofs.get(key)
         result = comment(finding, self.anchors, proof and proof.text)
         name = finding["path"], heading(result["body"])
@@ -48,21 +75,6 @@ class Reporter:
             raise ValueError("the test still fails with your suggestion applied. Correct it or leave it out."
                              f"\n\n{output}")
         return bool(works)
-
-    async def check_evidence(self, evidence):
-        if not isinstance(evidence, list) or not evidence:
-            raise ValueError("cite at least one line of code as evidence")
-        for item in evidence:
-            path, revision, line, code = (item.get(k) for k in ("path", "revision", "line", "code"))
-            if revision not in ("head", "base") or type(line) is not int or line < 1 or not str(code or "").strip():
-                raise ValueError("evidence needs path, revision (head or base), line and code")
-            found = await self.cite(path, revision, max(1, line - NEARBY), line + NEARBY)
-            # Long source lines are clipped when read, so compare only their start.
-            wanted = squash(str(code).strip().splitlines()[0])[:200]
-            if not any(wanted in squash(text) for text in found.values()):
-                shown = found.get(line)
-                raise ValueError(f"{path}@{revision}:{line} does not contain that code"
-                                 + (f". It reads: {shown.strip()}" if shown is not None else ""))
 
     async def report(self, **finding):
         # Some models fill in every field. A blank one means omitted, and a blank suggestion would delete code.
@@ -98,10 +110,6 @@ class Reporter:
                 "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
                                    "include them all with their indentation"),
                 "proof": text("Id returned by prove"),
-                "evidence": {"type": "array", "minItems": 1, "items": {
-                    "type": "object", "required": ["path", "revision", "line", "code"], "properties": {
-                        "path": text("File"), "revision": revision, "line": number("Line"),
-                        "code": text("That line, copied exactly"),
-                    }}},
+                "evidence": evidence_schema("head", "base"),
             },
         })

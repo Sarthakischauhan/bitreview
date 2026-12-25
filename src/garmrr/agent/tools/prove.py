@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from core_harness import Tool
 
+from garmrr.models.markdown import fold
 from garmrr.models.text import redact
 
 SHOWN = 3000
@@ -108,10 +109,10 @@ class Prover:
     def describe(self, command, content):
         """Markdown for the comment. Fenced text cannot mention, link or render HTML."""
         lines = redact(command if content is None else f"{content.rstrip()}\n\n$ {command}")
-        note = "Reproduced: this passes on the base branch and fails on this pull request."
-        if "```" in lines or "~~~" in lines or len(lines) > 3000:
-            return note
-        return f"{note}\n\n```\n{lines}\n```"
+        note = "This passes on the base branch and fails on this pull request."
+        if "```" not in lines and "~~~" not in lines and len(lines) <= 3000:
+            note += f"\n\n```\n{lines}\n```"
+        return fold("How it was reproduced", note)
 
     def tool(self):
         return Tool(self.prove, name="prove", description=(

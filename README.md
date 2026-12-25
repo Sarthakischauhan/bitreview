@@ -10,7 +10,7 @@
 | `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
 | `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
 | `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `explain`) |
+| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `write`, `label`, `settle`) |
 | `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
@@ -57,7 +57,7 @@ Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository o
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 - Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).
 
-After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the coverage line says `incremental since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
+After the first review, new commits are reviewed incrementally: only PR files touched since the last reviewed commit are sent, and the details say `changed since <sha>`. A force-push or a failed comparison falls back to the whole PR. Garmr does not repeat a finding it already posted on the same file, even if the code has moved.
 
 **Ask questions**. Reply to any Garmr review comment to ask about it. The reviewer answers in the same thread, using the comment, the thread, the diff hunk and the PR title, and says plainly when its comment was wrong. Only OWNER, MEMBER or COLLABORATOR replies on open, non-draft PRs are answered, each reply once and at most three per PR per event. Replies that are only "not an issue", "false positive", "won't fix" or "ignore" get no answer. Answers with links, mentions or HTML are replaced by a fixed notice. Dry runs skip posting.
 
@@ -95,12 +95,13 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 
 | Verdict | When | GitHub review |
 | --- | --- | --- |
-| Looks safe to merge | Every changed file was reviewed with repository tools and no finding is open | Approves with `"approve": true` |
-| Your call | Only medium findings are open | Comment |
-| Fix before merging | A high finding is open | Requests changes with `"block": true` |
-| Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable. A changed binary other than an image counts as skipped | Comment |
+| All clear, safe to merge | Every changed file was reviewed with repository tools and no finding is open | Approves with `"approve": true` |
+| Open bugs, your call | Only medium findings are open | Comment |
+| Open bugs to fix before merging | A high finding is open | Requests changes with `"block": true` |
+| Some of this went unchecked | Files were excluded or skipped, a limit was hit or tools were unavailable. A changed binary other than an image counts as skipped | Comment |
 
-- Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
+- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. To close one it must quote the line that fixes it. Garmr then replies "Fixed" and resolves the thread, if GitHub lets the app do that.
+- People settle a finding by resolving its thread, by reacting 👎 with write access, or by replying as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
 - An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.
 - After an incomplete review, `/garmrr full` checks everything again.
@@ -121,7 +122,7 @@ The agent runs in one loop and decides what to read, when to test and when to st
 - Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
 - Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
 - Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. Garmr retains up to 30 snapshots per repository.
-- If a snapshot cannot be prepared, the review falls back to patch-only and the coverage line says `repository tools unavailable`.
+- If a snapshot cannot be prepared, the review falls back to patch-only and the details say so.
 
 ## Run it
 
@@ -135,14 +136,14 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 
 ## Review limits
 
-- Garmr targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the summary, explanation and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
+- Garmr targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the review and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
 - One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. Garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts, then Garmr comments that it gave up. If the model account is out of quota, it gives up after one. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
-- Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the 🦴 Fix tested tag.
-- Garmr keeps one overview comment per PR and edits it after every review. It holds the verdict, what the PR changes, how behavior differs before and after, what to check first and every open finding with its tags. A new review appears only for new findings, an approval or a block. GitHub does not notify anyone about the edit, so the small print names the commit it covers.
-- How the agent explains a change is written down in `src/garmrr/agent/skills/report-changes/SKILL.md`.
-- Each finding ends with the model that found it and its maker's logo from models.dev.
+- Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the Fix tested chip.
+- Garmr keeps one overview comment per PR and edits it after every review. It holds one line with the verdict, what the agent wrote and every open finding. Commit, coverage, model and how to settle a finding are folded under **About this review**. A new review appears only for new findings, an approval or a block. GitHub does not notify anyone about the edit, so the details name the commit it covers.
+- The agent chooses the form of the review: a sentence, a table, an example, steps, questions. `src/garmrr/agent/skills/write-review/SKILL.md` tells it how to choose. `models/markdown.py` keeps the result from linking, mentioning or embedding anything.
+- Each finding shows its severity as a chip from `assets/chips` and the model that found it, with its maker's logo from models.dev.
 - All wording and emoji live in `models/presentation.py`.
 - Garmr checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

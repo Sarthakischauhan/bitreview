@@ -6,7 +6,7 @@ from functools import cache
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.pull_request import mine
 from garmrr.models.commands import DISMISS, TRUSTED
-from garmrr.models.presentation import plain, posted
+from garmrr.models.presentation import FIXED, plain, posted
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -15,7 +15,7 @@ ACCEPT = {"+1", "heart", "hooray"}
 
 def learn(pull, store):
     """Record how the team judged garmrr's findings. Return the ones already posted and recently rejected ones."""
-    ours, verdicts = {}, {}
+    comments, ours, verdicts = [], {}, {}
     try:
         comments = pull.diff_comments()
         ours = {c["id"]: c for c in mine(comments)}
@@ -34,10 +34,17 @@ def learn(pull, store):
     counts = store.feedback_counts(pull.repo)
     print(pull.path, "feedback", counts.get("accepted", 0), "accepted", counts.get("rejected", 0), "rejected", flush=True)
     prior = [
-        dict(path=c["path"], line=c.get("line"), body=plain(c["body"])[:500]) for c in ours.values()
-        if (c.get("line") or c.get("subject_type") == "file") and c.get("body") and not c.get("in_reply_to_id")
+        dict(path=c["path"], line=c.get("line"), body=plain(c["body"])[:500]) for c in findings(comments)
+        if (c.get("line") or c.get("subject_type") == "file") and c.get("body")
     ]
     return prior, store.rejected(pull.repo)
+
+
+def findings(comments):
+    """garmrr's findings, without the fixed ones. A bug that comes back has to be reported again."""
+    ours = mine(comments)
+    fixed = {c.get("in_reply_to_id") for c in ours if FIXED in (c.get("body") or "")}
+    return [c for c in ours if not c.get("in_reply_to_id") and c["id"] not in fixed]
 
 
 def judged(reactions):
@@ -67,6 +74,8 @@ def still_open(pull, pr):
         if thread["isResolved"] and resolver and (resolver == author or writes(resolver)):
             return True
         replies = thread["replies"]["nodes"]
+        if any(FIXED in (r["body"] or "") and wrote(r) for r in replies):
+            return True
         if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
             return True
         return any(writes(r["user"]["login"]) for r in first["reactions"]["nodes"] if r["user"])
@@ -75,7 +84,8 @@ def still_open(pull, pr):
         if not mine(pull.diff_comments()):
             return []
         firsts = ((thread, next(iter(thread["finding"]["nodes"]), None)) for thread in pull.threads())
-        return [posted(thread["path"], thread["line"], first["body"]) for thread, first in firsts
+        return [dict(posted(thread["path"], thread["line"], first["body"]), thread=thread["id"], comment=first["databaseId"],
+                     commit=(first["originalCommit"] or {}).get("oid")) for thread, first in firsts
                 if first and wrote(first) and not handled(thread, first)]
     except (GitHubError, ValueError, KeyError, TypeError) as error:
         print(pull.path, "open findings unknown", type(error).__name__, flush=True)
