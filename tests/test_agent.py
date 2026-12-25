@@ -13,8 +13,9 @@ from garmrr.agent import review
 from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.prompts import REVIEW
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
+from garmrr.agent.tools.settle import Settler
 from garmrr.models import presentation
-from garmrr.models.diff import changes, patch_lines
+from garmrr.models.diff import changes, patch_lines, touched
 from garmrr.services import sandbox
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -123,15 +124,60 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             for id, evidence in (("f9", [shown]), ("f1", []), ("f1", [dict(shown, code="if not items:")]),
                                  ("f1", [dict(path="cart.py", revision="base", line=2, code="if not items:")]),
                                  ("f1", [shown]), ("f1", [shown])):
-                said.append(await call("mark_fixed", id=id, evidence=evidence))
+                said.append(await call("close_finding", id=id, outcome="fixed", evidence=evidence))
 
         found = dict(id="f1", path="cart.py", line=2, body="**Slow**", thread="T", comment=7, commit="old")
         result = await self.run_agent(script, pr=dict(open_findings=[found]))
         self.assertEqual([s.partition(":")[0] for s in said], ["refused"] * 4 + ["accepted", "refused"])
-        self.assertEqual(result["fixed"], ["f1"])
+        self.assertEqual(result["closed"], {"f1": "fixed"})
         self.assertEqual(self.data["open_findings"], [dict(id="f1", path="cart.py", line=2, body="**Slow**")])
         await self.run_agent(lambda call: call("read_file", path="cart.py"))
-        self.assertNotIn("mark_fixed", self.names)
+        self.assertNotIn("close_finding", self.names)
+
+    async def test_says_fixed_only_when_the_code_changed(self):
+        cart = dict(path="cart.py", revision="head", line=2, code="return sum(items) / len(items)  # simpler")
+        report = dict(path="report.py", revision="head", line=4, code="return total([])")
+        here, there = [range(1, 3)], [range(40, 47)]
+        for outcome, changed, evidence, finding, expected in (
+            ("fixed", {"cart.py": here}, cart, {}, "accepted"),
+            ("fixed", {"report.py": [range(4, 5)]}, report, {}, "accepted"),  # Fixed in a caller.
+            ("fixed", {"cart.py": None}, cart, {}, "accepted"),  # Too large for GitHub to show.
+            ("fixed", {"cart.py": []}, report, {}, "accepted"),  # The file is gone, so there is no line left to quote.
+            ("fixed", None, cart, {}, "accepted"),  # GitHub could not say, as after a rebase.
+            ("fixed", {"cart.py": there}, cart, {}, "has not changed"),  # Another part of the same file.
+            ("fixed", {"tests/test_cart.py": here}, cart, {}, "a new test fixes nothing"),
+            ("fixed", {}, cart, {}, "has not changed"),
+            ("mistaken", {}, cart, {}, "accepted"),
+            ("mistaken", {"cart.py": here}, cart, dict(proven=True), "a test reproduced this bug"),
+            ("wrong", {"cart.py": here}, cart, {}, "outcome must be"),
+        ):
+            with self.subTest(outcome, changed=changed):
+                async def script(call):
+                    self.assertIn(expected, await call("close_finding", id="f1", outcome=outcome, evidence=[evidence]))
+
+                found = dict(id="f1", path="cart.py", line=2, body="**Slow**", changed=changed, **finding)
+                result = await self.run_agent(script, pr=dict(open_findings=[found]))
+                self.assertEqual(result["closed"], {"f1": outcome} if expected == "accepted" else {})
+
+    def test_touched_lines(self):
+        for patch_text, expected in (
+            # A real push that was wrongly taken for the fix of a bug about line 302 of this file.
+            ("@@ -203,6 +203,7 @@ class CodingAgentApp(\n         self._opening = False\n+        self._editing_input = False",
+             [range(203, 210)]),
+            ("@@ -5,7 +5,6 @@\n a\n-b\n@@ -20 +19 @@\n-c\n+d", [range(5, 11), range(19, 20)]),
+            ("@@ -1,2 +0,0 @@\n-a\n-b", []),
+            (None, None),
+        ):
+            self.assertEqual(touched(patch_text), expected)
+
+    async def test_a_fix_in_a_test_file_closes_a_finding_about_that_file(self):
+        async def cite(*where):
+            return {1: "assert total([]) == 0"}
+
+        path = "tests/test_cart.py"
+        settler = Settler([dict(id="f1", path=path, changed={path: [range(1, 2)]})], cite)
+        shown = dict(path=path, revision="head", line=1, code="assert total([]) == 0")
+        self.assertEqual(await settler.close_finding("f1", "fixed", [shown]), "accepted")
 
     async def test_writes_the_review_in_a_form_of_its_own(self):
         text = "An empty cart now fails:\n\n```python\ntotal([])  # ZeroDivisionError\n```"

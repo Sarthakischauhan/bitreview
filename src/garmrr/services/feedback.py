@@ -6,7 +6,7 @@ from functools import cache
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.pull_request import mine
 from garmrr.models.commands import DISMISS, TRUSTED
-from garmrr.models.presentation import FIXED, plain, posted
+from garmrr.models.presentation import FIXED, WITHDRAWN, plain, posted
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -41,7 +41,7 @@ def learn(pull, store):
 
 
 def findings(comments):
-    """garmrr's findings, without the fixed ones. A bug that comes back has to be reported again."""
+    """garmrr's findings, without the fixed ones. A bug that comes back is reported again, a withdrawn one is not."""
     ours = mine(comments)
     fixed = {c.get("in_reply_to_id") for c in ours if FIXED in (c.get("body") or "")}
     return [c for c in ours if not c.get("in_reply_to_id") and c["id"] not in fixed]
@@ -74,7 +74,7 @@ def still_open(pull, pr):
         if thread["isResolved"] and resolver and (resolver == author or writes(resolver)):
             return True
         replies = thread["replies"]["nodes"]
-        if any(FIXED in (r["body"] or "") and wrote(r) for r in replies):
+        if any((FIXED in (r["body"] or "") or WITHDRAWN in (r["body"] or "")) and wrote(r) for r in replies):
             return True
         if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
             return True

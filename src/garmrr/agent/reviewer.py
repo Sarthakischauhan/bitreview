@@ -38,7 +38,7 @@ async def review(model, pr, files, sandbox=None, seconds=None):
             model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
                 comments=reporter.comments, rejected=reporter.rejected,
                 files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, review=writer.text,
-                labels=labeler.picked, fixed=settler.fixed,
+                labels=labeler.picked, closed=settler.closed,
             ),
         )
         warning = codebase.warning
@@ -54,5 +54,5 @@ async def review(model, pr, files, sandbox=None, seconds=None):
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
     return dict(summary=summarize(summary), review=outcome.get("review"), labels=outcome.get("labels") or [],
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
-                fixed=outcome.get("fixed") or [],
+                closed=outcome.get("closed") or {},
                 coverage=coverage, session=session)

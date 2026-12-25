@@ -91,8 +91,8 @@ async def run(target, config, record, since, full):
     earlier = verdict.completed([r.get("body") or "" for r in target.reviews] + [target.shown])
     patchy = bool(since and since not in earlier)
     complete = bool(results.reviewed and whole_code and not (incomplete or excluded or patchy))
-    fixed = [f for f in pr["open_findings"] if f["id"] in results.fixed]
-    gone = {f["comment"] for f in fixed}
+    closed = [dict(f, outcome=results.closed[f["id"]]) for f in pr["open_findings"] if f["id"] in results.closed]
+    gone = {f["comment"]: f["outcome"] for f in closed}
     before = still_open(pull, pr)
     if before is not None:
         before = [f for f in before if f["comment"] not in gone]
@@ -104,16 +104,16 @@ async def run(target, config, record, since, full):
                   verdict=decision, event=event, labels=labels)
 
     notes = presentation.notes(
-        sha, since, results.reviewed, warnings=sorted(results.warnings), fixed=len(fixed), skipped=skipped, excluded=excluded,
-        images=sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch),
+        sha, since, results.reviewed, warnings=sorted(results.warnings), closed=[*gone.values()],
+        skipped=skipped, excluded=excluded, images=sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch),
         patches_only=batches and not whole_code, patchy=patchy, known=before is not None)
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
         results.review, notes, results.model, results.reviewed, before is not None)
     if not publish:
-        show(comments, body, dict(verdict=decision, event=event, labels=labels, fixed=sorted(gone)))
+        show(comments, body, dict(verdict=decision, event=event, labels=labels, closed=gone))
     elif batches or skipped:
-        event, labels = await post(target, comments, fixed, event, body, labels)
+        event, labels = await post(target, comments, closed, event, body, labels)
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
     target.store.complete((target.key, target.run_id), target.scope, sha)
@@ -154,7 +154,8 @@ def agent_input(target, config, review_id, batches, since):
         pr["prior"] = prior[-50:]
         # A finding on this very commit cannot have been fixed yet.
         earlier = [f for f in still_open(pull, pr) or () if f["commit"] not in (None, target.sha)]
-        pr["open_findings"] = [dict(f, id=f"f{n}") for n, f in enumerate(earlier, 1)]
+        changed = {commit: pull.changed_since(commit, target.sha) for commit in {f["commit"] for f in earlier}}
+        pr["open_findings"] = [dict(f, id=f"f{n}", changed=changed[f["commit"]]) for n, f in enumerate(earlier, 1)]
     return pr
 
 
@@ -190,12 +191,12 @@ def severities(before, comments):
     return [f["severity"] for f in before] + new
 
 
-async def post(target, comments, fixed, event, body, labels):
+async def post(target, comments, closed, event, body, labels):
     """Return the event and labels that GitHub accepted."""
     pull = target.pull
     await coordinator.guard()
-    for finding in fixed:  # The reply is what counts later. GitHub may not let the app resolve the thread.
-        pull.reply(finding["comment"], presentation.fixed(target.sha))
+    for finding in closed:  # The reply is what counts later. GitHub may not let the app resolve the thread.
+        pull.reply(finding["comment"], presentation.closed(finding["outcome"], target.sha))
         pull.resolve(finding["thread"])
     review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c) for c in comments])
     if event == "REQUEST_CHANGES":

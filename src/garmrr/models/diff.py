@@ -66,6 +66,17 @@ def patch_lines(patches):
     return found
 
 
+def touched(patch):
+    """Head lines in and around each change, or None for the whole file if GitHub left the patch out.
+
+    A deleted line has no place in head, so the few lines that a patch shows around it stand for it.
+    """
+    if patch is None:
+        return None
+    hunks = re.findall(r"^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
+    return [range(int(start), int(start) + int(size or 1)) for start, size in hunks if size != "0"]
+
+
 def review_input(pr, files):
     patches, anchors = changes(files)
     data = dict(

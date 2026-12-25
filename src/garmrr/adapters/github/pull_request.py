@@ -5,7 +5,7 @@ import os
 import httpx
 
 from garmrr.adapters.github.auth import pages
-from garmrr.models.diff import notice
+from garmrr.models.diff import notice, touched
 
 STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -87,13 +87,13 @@ class PullRequest:
         return self.api.get(f"{self.root}/compare/{base}...{head}").raise_for_status().json()
 
     def changed_since(self, since, sha):
-        """Names of the files that commits after since touched, or None if GitHub cannot say reliably."""
+        """Files that commits after since touched, each with its touched lines, or None if GitHub cannot say reliably."""
         try:
             compare = self.compare(since, sha)
         except httpx.HTTPError:
             return None
-        names = {f["filename"] for f in compare.get("files", [])}
-        return names if compare.get("status") == "ahead" and len(names) < 300 else None
+        files = {f["filename"]: touched(f.get("patch")) for f in compare.get("files", [])}
+        return files if compare.get("status") == "ahead" and len(files) < 300 else None
 
     def graphql(self, query, variables):
         answer = self.api.post("/graphql", json={"query": query, "variables": variables}).raise_for_status().json()

@@ -23,6 +23,7 @@ DARK_LOGOS = {"openai": "openai", "anthropic": "anthropics", "google": "google-g
 SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FIXED = "<!-- garmrr-fixed -->"
+WITHDRAWN = "<!-- garmrr-withdrawn -->"
 UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
 
 BLOCKED = "Fix the high findings before merging."
@@ -62,7 +63,10 @@ def reply(text):
     return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
 
 
-def fixed(sha):
+def closed(outcome, sha):
+    """What to say in the thread of a finding that is settled."""
+    if outcome == "mistaken":
+        return f"{WITHDRAWN}\n🐾 **Withdrawn.** Garmr looked again at `{sha[:7]}`. This was a false scent, not a bug."
     return f"{FIXED}\n🐾 **Fixed.** Garmr went back at `{sha[:7]}` and the scent is gone."
 
 
@@ -147,12 +151,14 @@ def about(body):
     return found and found[1]
 
 
-def notes(sha, since, reviewed, warnings, fixed, skipped, excluded, images, patches_only, patchy, known):
+def notes(sha, since, reviewed, warnings, closed, skipped, excluded, images, patches_only, patchy, known):
     """What the review covers, and every reason that something went unchecked."""
+    fixed, mistaken = closed.count("fixed"), closed.count("mistaken")
     covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
     return [covers, *warnings, *(text for applies, text in (
         (images, f"Did not open {count(images, 'image')}"),
         (fixed, f"{count(fixed, 'earlier bug')} fixed"),
+        (mistaken, f"{count(mistaken, 'earlier finding')} withdrawn, not a bug"),
         (skipped, f"Skipped {count(skipped, 'file')}"),
         (excluded, f"Left out {count(excluded, 'file')} that `.garmrr.json` excludes"),
         (patches_only, "Saw only the patches, not the rest of the code"),
