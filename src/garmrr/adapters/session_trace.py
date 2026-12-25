@@ -3,6 +3,7 @@
 Observations are exported as they end, so a session that hangs or is killed still shows what it did.
 """
 
+import json
 import sys
 import time
 
@@ -116,7 +117,7 @@ class SessionTrace(Addon):
             annotate(tool, level="ERROR", message=status)
         elif refused:
             annotate(tool, level="WARNING", message="refused")
-        self.results += len(result)
+        self.results += len(json.dumps(result, ensure_ascii=False))  # The size it has in the turn.
         if len(result) > RESULT_CHARS and self.results <= SHARED_CHARS:
             result = f"{len(result)} characters, in the input of the next turn"
         annotate(tool, output=result)

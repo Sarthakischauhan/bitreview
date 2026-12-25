@@ -138,7 +138,7 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
 
     async def run():
         with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as observation:
-            if len(json.dumps(data)) > SHARED_CHARS:  # Otherwise the first turn shows all of it.
+            if len(json.dumps(json.dumps(data))) > SHARED_CHARS:  # Otherwise the first turn shows all of it.
                 annotate(observation, input=data)
             options = {} if effort is None else {"reasoning_effort": effort}
             try:
