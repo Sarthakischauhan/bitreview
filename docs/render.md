@@ -20,7 +20,7 @@ Recalculate using input tokens × $0.75/million plus output tokens × $4.50/mill
 
 ## 1. Prepare credentials
 
-Keep the GitHub App private, so only your own account can install it. The **Advanced** page of the app settings shows and changes this. Install it on one trusted repository first. Save the old webhook URL privately. Confirm the GitHub App has pull requests and issues read/write, contents read, and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
+Keep the GitHub App private, so only your own account can install it. The **Advanced** page of the app settings shows and changes this. Install it on one trusted repository first. Save the old webhook URL privately. Confirm the GitHub App has pull requests and issues read/write, contents read/write (GitHub requires it to resolve a review conversation), and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
 
 Use a dedicated Fly organization on Sprites 2. Install the current flyctl, log in and create a token limited to the disposable Sprite name prefix. Check billing and credits before testing.
 

@@ -4,7 +4,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 
 ## 1. Register the GitHub App
 
-1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=read&issues=write&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=write&issues=write&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
 2. Fill in **Webhook URL** later (step 4); put any placeholder such as `https://example.com/webhook` for now.
 3. **Webhook secret:** run `openssl rand -hex 32` and paste the result. Keep it for `WEBHOOK_SECRET`.
 4. Check the form shows these, then create the app:
@@ -12,7 +12,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 | Setting | Value |
 | --- | --- |
 | Pull requests | Read and write |
-| Contents | Read |
+| Contents | Read and write. Garmr never writes code: GitHub asks for this before an app may resolve a review conversation |
 | Issues | Read and write |
 | Metadata | Read (mandatory) |
 | Events | Pull request, Issue comment, Pull request review comment |
@@ -128,5 +128,6 @@ That reviews the pull request in one process, with no server or queue, and print
 | --- | --- |
 | Deliveries show `401` | `WEBHOOK_SECRET` differs from the app's secret |
 | Event accepted but no review | Logs for `HTTPStatusError`: app not installed on the repo, or missing permission |
+| "GitHub did not let Garmr resolve this conversation" | Set Contents to Read and write in the app settings, then accept the new permission under the app's installation |
 | Review says patch-only | `REPO_TOOLS=true` and Contents read permission |
 | Agent errors | Model key and `REVIEW_MODEL` match |

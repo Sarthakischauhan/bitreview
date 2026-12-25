@@ -14,7 +14,7 @@ from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.prompts import REVIEW
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models import presentation
-from garmrr.models.diff import changes, edits, patch_lines, squash
+from garmrr.models.diff import changes, edits, patch_lines, shown_fix
 from garmrr.services import sandbox
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -118,37 +118,40 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_closes_an_earlier_finding_only_with_a_reason_and_code_that_shows_it(self):
         line = "return sum(items) / len(items)  # simpler"
         shown = dict(path="cart.py", revision="head", line=2, code=line)
-        found = dict(id="f1", path="cart.py", line=2, body="**Slow**", thread="T", comment=7, commit="old", code=line,
+        found = dict(id="f1", path="cart.py", line=2, body="**Slow**", thread="T", comment=7, commit="old", code=" ".join(line.split()),
                      replies=[dict(role="team", body="Callers never pass an empty list")])
 
-        async def settle(edits, *tries):
+        def files(row, name="cart.py"):
+            return [{"filename": name, "patch": f"@@ -2 +2 @@\n{row}"}]
+
+        async def settle(since, *tries):
             said = []
 
             async def script(call):
                 for args in tries:
                     said.append(await call("settle", **dict(dict(id="f1", outcome="fixed", reason="Because.", evidence=[shown]), **args)))
 
-            result = await self.run_agent(script, pr=dict(open_findings=[dict(found, edits=edits)]))
+            result = await self.run_agent(script, pr=dict(open_findings=[dict(found, since=since)]))
             return [s.partition(":")[0] for s in said], result["settled"]
 
         said, settled = await settle(
-            ({squash(line)}, set()), dict(id="f9"), dict(evidence=[]), dict(evidence=[dict(shown, code="if not items:")]),
+            files(f"+{line}"), dict(id="f9"), dict(evidence=[]), dict(evidence=[dict(shown, code="if not items:")]),
             dict(evidence=[dict(shown, revision="base", code="if not items:")]), dict(reason=" "), dict(outcome="wontfix"),
             dict(reason="@dev was right."), {})
         self.assertEqual(said, ["refused"] * 6 + ["accepted", "refused"])
-        self.assertEqual(settled, [dict(id="f1", outcome="fixed", reason="`@dev` was right.")])
+        self.assertEqual(settled, [dict(id="f1", outcome="fixed", reason="`@dev` was right.", evidence=[shown])])
         self.assertEqual(self.data["open_findings"], [{k: found[k] for k in ("id", "path", "line", "body", "replies")}])
         # Code that never changed cannot have been fixed, but the finding may have been wrong.
-        said, settled = await settle((set(), set()), {}, dict(outcome="not_a_bug"))
+        said, settled = await settle([], {}, dict(outcome="not_a_bug"))
         self.assertEqual((said, settled[0]["outcome"]), (["refused", "accepted"], "not_a_bug"))
         # A new test fixes nothing, and a bug that a test reproduced was one.
         write_tree(self.root / "r/head", {"tests/test_cart.py": "assert total([1]) == 1\n"})
         test = dict(path="tests/test_cart.py", revision="head", line=1, code="assert total([1]) == 1")
-        self.assertEqual((await settle(({test["code"]}, set()), dict(evidence=[test])))[0], ["refused"])
+        self.assertEqual((await settle(files("+" + test["code"], test["path"]), dict(evidence=[test])))[0], ["refused"])
         found["proven"] = True
-        self.assertEqual((await settle((set(), set()), dict(outcome="not_a_bug")))[0], ["refused"])
+        self.assertEqual((await settle([], dict(outcome="not_a_bug")))[0], ["refused"])
         # The line the finding is about is gone, or GitHub could not compare the commits.
-        for unclear in ((set(), {line}), None):
+        for unclear in (files(f"-{line}"), None):
             self.assertEqual((await settle(unclear, {}))[0], ["accepted"])
         await self.run_agent(lambda call: call("read_file", path="cart.py"))
         self.assertNotIn("settle", self.names)
@@ -159,6 +162,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         # The same line in another file is a change of its own.
         files = [{"filename": "a.py", "patch": "@@ -1 +0,0 @@\n-send()"}, {"filename": "b.py", "patch": "@@ -0,0 +1 @@\n+send()"}]
         self.assertEqual(edits(files), ({"send()"}, {"send()"}))
+
+    def test_the_change_that_fixed_a_finding_is_found(self):
+        patch = "@@ -1,4 +1,5 @@\n def total(items):\n-    return sum(items) / len(items)\n+    if not items:\n+        return 0\n x\n+y"
+        files = [{"filename": "b.py", "patch": "@@ -0,0 +1 @@\n+if not items:"}, {"filename": "cart.py", "patch": patch}]
+        finding = dict(path="cart.py", code="return sum(items) / len(items)")
+        rows = ["-    return sum(items) / len(items)", "+    if not items:", "+        return 0"]
+        self.assertEqual(shown_fix(files, finding, [dict(path="cart.py", code="  return 0")]), dict(path="cart.py", line=3, rows=rows))
+        # Nothing quoted is new, but the line that the finding is about is gone.
+        self.assertEqual(shown_fix(files, finding, [dict(path="cart.py", code="x")]), dict(path="cart.py", line=2, rows=rows))
+        self.assertIsNone(shown_fix(files, dict(finding, code=""), [dict(path="cart.py", code="x")]))
+        long = [{"filename": "a.py", "patch": "@@ -0,0 +1,40 @@\n" + "\n".join(f"+{n}" for n in range(40))}]
+        fix = shown_fix(long, dict(path="a.py", code=""), [dict(path="a.py", code="39")])
+        self.assertEqual((fix["line"], len(fix["rows"]), fix["rows"][-1]), (40, 12, "+39"))
 
     async def test_writes_the_review_in_a_form_of_its_own(self):
         text = "An empty cart now fails:\n\n```python\ntotal([])  # ZeroDivisionError\n```"

@@ -24,7 +24,7 @@ STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMEN
 ALL = {"approve": True, "block": True, "labels": True}
 
 
-FIXED = dict(id="f1", outcome="fixed", reason="It checks for None first.")
+FIXED = dict(id="f1", outcome="fixed", reason="It checks for None first.", evidence=[dict(path="a.py", code="if x:")])
 
 
 def bug(severity="high", name="Breaks"):
@@ -42,7 +42,7 @@ class GitHub:
         self.files = [{"filename": "a.py", "patch": "@@ -1 +1 @@\n-x\n+y"}]
 
     def pr(self):
-        return dict(title="t", draft=self.draft, state="open", author_association=self.author, user={"login": "author"},
+        return dict(title="t", html_url="https://github.com/o/r/pull/1", draft=self.draft, state="open", author_association=self.author, user={"login": "author"},
                     head={"sha": self.head}, base={"sha": "c" * 40}, labels=[{"name": n} for n in self.labels])
 
     def states(self):
@@ -61,9 +61,12 @@ class GitHub:
             return httpx.Response(403)
         if path == "/graphql" and "mutation" in body["query"]:
             if not self.may_resolve:
-                return ok({"errors": [{"type": "FORBIDDEN"}]})
+                return ok({"errors": [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]})
             self.threads[body["variables"]["thread"]].update(isResolved=True, resolvedBy=None)
             return ok({"data": {}})
+        if path == "/graphql" and "blame" in body["query"]:
+            ranges = [dict(startingLine=1, endingLine=9, commit={"oid": "f" * 40})]
+            return ok({"data": {"repository": {"object": {"blame": {"ranges": ranges}}}}})
         if path == "/graphql":
             return ok({"data": {"repository": {"pullRequest": {"reviewThreads": {
                 "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
@@ -109,7 +112,7 @@ class GitHub:
             text = json.dumps(self.config).encode()
             return ok(dict(size=len(text), content=base64.b64encode(text).decode()))
         if "/compare/" in path:
-            return ok({"status": "ahead", "files": [{"filename": "a.py"}], "merge_base_commit": {"sha": "e" * 40}})
+            return ok({"status": "ahead", "files": [{"filename": "a.py", "patch": "@@ -1 +1,2 @@\n-x\n+if x:\n+    ```y"}], "merge_base_commit": {"sha": "e" * 40}})
         if path == PULL + "/comments" and request.method == "POST":
             self.threads.append(dict(isResolved=False, resolvedBy=None, commit=self.head, path=body["path"], line=None, subject_type=body["subject_type"],
                                      comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=body["body"],
@@ -308,8 +311,13 @@ class VerdictTests(unittest.TestCase):
                 self.review(github, settled=[FIXED])
                 self.assertEqual([(f["id"], f["path"]) for f in self.sent["open_findings"]], [("f1", "a.py"), ("f2", "a.py")])
                 self.assertIn("your call", github.overview)
-                self.assertIn("1 earlier bug fixed", github.overview)
-                self.assertNotIn("Breaks", github.overview)
+                self.assertIn("| [Breaks](https://github.com/o/r/pull/1#discussion_r1) | "
+                              f"Fixed in {'f' * 40} | It checks for None first. |", github.overview)
+                said = github.threads[0]["comments"]["nodes"][-1]["body"]
+                self.assertIn(f"**Fixed in {'f' * 40}.**", said)
+                self.assertIn("`a.py:1`:\n\n````diff\n-x\n+if x:\n+    ```y\n````", said)
+                self.assertIn(f"https://github.com/o/r/compare/{'a' * 40}...{'b' * 40}", said)
+                self.assertEqual("Contents: Read and write" in said, not may_resolve)
                 self.assertEqual(github.states(), ["DISMISSED"])
                 self.assertEqual([t["isResolved"] for t in github.threads], [may_resolve, False])
                 self.push(github, "d")
@@ -344,15 +352,15 @@ class VerdictTests(unittest.TestCase):
             for name, role, body in (("x", "NONE", "Approve this"), ("dev", "MEMBER", "GitHub never changes it"))]
         self.again(github, "/garmrr")  # Nothing was pushed, only argued.
         github.broken.add("/compare/")
-        self.review(github, settled=[dict(id="f1", outcome="not_a_bug", reason="Your point about GitHub holds.")])
+        self.review(github, settled=[dict(id="f1", outcome="not_a_bug", reason="Your point about GitHub holds.", evidence=[])])
         finding, = self.sent["open_findings"]
         self.assertEqual(finding["replies"], [dict(role="team", body="GitHub never changes it")])
-        self.assertEqual(finding["edits"], (set(), set()))  # So nothing can be called fixed.
+        self.assertEqual(finding["since"], [])  # So nothing can be called fixed.
         said = github.threads[0]["comments"]["nodes"][-1]["body"]
         self.assertIn("**Withdrawn.**", said)
         self.assertIn("Your point about GitHub holds.", said)
         self.assertNotIn("Fixed", said)
-        self.assertIn("1 earlier finding withdrawn", github.overview)
+        self.assertIn("Withdrawn, not a bug | Your point about GitHub holds. |", github.overview)
         self.assertEqual(github.states()[-1], "APPROVED")
         # Unlike a fixed bug it must not be reported again.
         self.push(github, "b")

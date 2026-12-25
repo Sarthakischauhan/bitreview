@@ -15,7 +15,7 @@ from garmrr.adapters.github.snapshot import prepare
 from garmrr.agent.tools.label import MOST as MOST_LABELS
 from garmrr.models import presentation, verdict
 from garmrr.models.comment import rank
-from garmrr.models.diff import UNOPENED
+from garmrr.models.diff import UNOPENED, shown_fix
 from garmrr.repositories.reviews import Reviews
 from garmrr.services.batches import Results, review_batches, select
 from garmrr.services.feedback import findings, learn, still_open
@@ -93,9 +93,8 @@ async def run(target, config, record, since, full):
     patchy = bool(since and since not in earlier)
     complete = bool(results.reviewed and whole_code and not (incomplete or excluded or patchy))
     verdicts = {s["id"]: s for s in results.settled}
-    settled = [dict(f, **verdicts[f["id"]]) for f in pr["open_findings"] if f["id"] in verdicts]
+    settled = [explained(pull, sha, dict(f, **verdicts[f["id"]])) for f in pr["open_findings"] if f["id"] in verdicts]
     gone = {f["comment"] for f in settled}
-    outcomes = [f["outcome"] for f in settled]
     before = still_open(pull, pr)
     if before is not None:
         before = [f for f in before if f["comment"] not in gone]
@@ -107,13 +106,13 @@ async def run(target, config, record, since, full):
                   verdict=decision, event=event, labels=labels)
 
     notes = presentation.notes(
-        sha, since, results.reviewed, warnings=sorted(results.warnings), fixed=outcomes.count("fixed"),
-        withdrawn=outcomes.count("not_a_bug"), skipped=skipped, excluded=excluded,
+        sha, since, results.reviewed, warnings=sorted(results.warnings), skipped=skipped, excluded=excluded,
         images=sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch),
         patches_only=batches and not whole_code, patchy=patchy, known=before is not None)
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
-        results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge)
+        results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge,
+        settled and presentation.closed(settled, pr["html_url"]))
     if not publish:
         show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled))
     elif batches or skipped:
@@ -121,6 +120,12 @@ async def run(target, config, record, since, full):
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
     target.store.complete((target.key, target.run_id), target.scope, sha)
+
+
+def explained(pull, sha, finding):
+    """A closed finding with the change that fixed it and the commit that made that change."""
+    fix = shown_fix(finding["since"] or [], finding, finding["evidence"]) if finding["outcome"] == "fixed" else None
+    return dict(finding, fix=fix, fixed_by=fix and fix["line"] and pull.commit_of(sha, fix["path"], fix["line"]))
 
 
 async def announce(target):
@@ -158,9 +163,9 @@ def agent_input(target, config, review_id, batches, since):
         pr["prior"] = prior[-50:]
         # A finding on this very commit cannot have been fixed yet, but a reply may show that it was wrong.
         earlier = [f for f in still_open(pull, pr) or () if f["commit"] and (f["commit"] != target.sha or f["replies"])]
-        edits = {commit: pull.edits_since(commit, target.sha) for commit in {f["commit"] for f in earlier} - {target.sha}}
-        edits[target.sha] = set(), set()
-        pr["open_findings"] = [dict(f, id=f"f{n}", edits=edits[f["commit"]]) for n, f in enumerate(earlier, 1)]
+        since = {commit: pull.files_since(commit, target.sha) for commit in {f["commit"] for f in earlier} - {target.sha}}
+        since[target.sha] = []
+        pr["open_findings"] = [dict(f, id=f"f{n}", since=since[f["commit"]]) for n, f in enumerate(earlier, 1)]
     return pr
 
 
@@ -200,9 +205,9 @@ async def post(target, comments, settled, event, body, labels):
     """Return the event and labels that GitHub accepted."""
     pull = target.pull
     await coordinator.guard()
-    for finding in settled:  # The reply is what counts later. GitHub may not let the app resolve the thread.
-        pull.reply(finding["comment"], presentation.settled(target.sha, finding["outcome"], finding["reason"]))
-        pull.resolve(finding["thread"])
+    for finding in settled:  # The reply is what counts later, so a retry after a crash between the two does both again.
+        resolved = pull.resolve(finding["thread"])
+        pull.reply(finding["comment"], presentation.settled(target.sha, finding, resolved, target.pr["html_url"]))
     review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c, Settings.load().edge) for c in comments])
     if event == "REQUEST_CHANGES":
         review["body"] = presentation.BLOCKED

@@ -4,7 +4,7 @@ from core_harness import Tool
 
 from garmrr.agent.tools.files import is_test
 from garmrr.agent.tools.report import check_evidence, evidence_schema
-from garmrr.models.diff import squash
+from garmrr.models.diff import edits, squash
 from garmrr.models.text import sanitize
 
 REASON_CHARS = 600
@@ -33,8 +33,8 @@ class Settler:
                                  "only its indentation changed, leave the finding open")
         except (ValueError, TypeError, AttributeError) as error:
             return f"refused: {error}"
-        del self.open[id]
-        self.settled.append(dict(id=id, outcome=outcome, reason=sanitize(reason.strip())))
+        finding = self.open.pop(id)
+        self.settled.append(dict(id=id, outcome=outcome, reason=sanitize(reason.strip()), evidence=counted(finding, evidence)))
         return "accepted"
 
     def tool(self):
@@ -52,13 +52,16 @@ class Settler:
             }})
 
 
+def counted(finding, evidence):
+    """The quotes that can show a fix. A test cannot, unless the finding is about that test."""
+    return [item for item in evidence if item["path"] == finding["path"] or not is_test(item["path"])]
+
+
 def changed(finding, evidence):
     """Whether the quoted code is new since the finding, or the line it is about is gone. True if GitHub could not say."""
-    edits = finding.get("edits")
-    if edits is None:
+    if finding.get("since") is None:
         return True
-    gained, lost = edits
+    gained, lost = edits(finding["since"])
     # Long source lines are clipped when read, so compare only their start.
-    quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in evidence
-              if item["path"] == finding["path"] or not is_test(item["path"])}
+    quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in counted(finding, evidence)}
     return finding.get("code") in lost or not quoted.isdisjoint(line[:200] for line in gained)
