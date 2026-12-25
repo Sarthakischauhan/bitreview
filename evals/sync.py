@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from evals import ROOT
 from garmrr.adapters.github.auth import app_token, client, installation_client, pages
 from garmrr.adapters.github.pull_request import PullRequest, mine
+from garmrr.models.commands import review_markers
 from garmrr.models.presentation import plain
 
 DATASET = "garmrr-labels"
@@ -112,6 +113,16 @@ def miss(api, repo, comment, review):
     return dict(defects=[defect], confirmed={"proof": ask("Proof, such as a fix commit or a test")})
 
 
+def disliked(api, repo, kind, writes):
+    """Every pull request comment of garmrr's with a 👎 from someone who can write, and those reactions."""
+    for comment in mine(pages(api, f"/repos/{repo}/{kind}/comments")):
+        # Among its comments on the conversation, only the overview is about a review.
+        if comment["reactions"]["-1"] and (kind == "pulls" or review_markers([comment["body"]])):
+            down = [r for r in pages(api, comment["url"] + "/reactions") if r["content"] == "-1" and writes(r["user"]["login"])]
+            if down:
+                yield int(comment["pull_request_url" if kind == "pulls" else "issue_url"].rsplit("/", 1)[1]), comment, down
+
+
 def collect(api, traces, repo, labels):
     """Yield a new label for every 👎 that a person confirms."""
     if api.get(f"/repos/{repo}").raise_for_status().json()["private"]:
@@ -119,42 +130,45 @@ def collect(api, traces, repo, labels):
     known = {label["id"] for label in labels}
     missed = {(label["repo"], label["head"]) for label in labels if label["defects"]}
     writes = cache(PullRequest(api, repo, 0).can_write)
-    for kind in ("pulls", "issues"):
-        for comment in mine(pages(api, f"/repos/{repo}/{kind}/comments")):
-            if not comment["reactions"]["-1"]:
+
+    def label(number, key, comment, reaction, head, review, answer):
+        pull = PullRequest(api, repo, number)
+        pr = pull.fetch()
+        return dict(
+            id=name(number, key), title=pr["title"], body=pr["body"] or "", tags=[], split="dev", repo=repo, pull=number,
+            # GitHub keeps the base of a merged pull request as it was, so this is not the head itself.
+            base=pull.compare(pr["base"]["sha"], head)["merge_base_commit"]["sha"], head=head, **answer,
+            review=described(traces, review), found_by=dict(name=reaction["user"]["login"], url=comment["html_url"]))
+
+    def name(number, key):
+        return f"{repo.split('/')[1]}-{number}-{key}"
+
+    for number, comment, down in disliked(api, repo, "pulls", writes):
+        if name(number, comment["id"]) in known:
+            continue
+        print(f"\n{'-' * 80}\n{repo}#{number}")
+        if not comment.get("original_line"):
+            print(f"{comment['html_url']} is about a whole file, so there is no line to label")
+        elif answer := false_alarm(comment):
+            head = comment["original_commit_id"]
+            review = next((r for r in reversed(reviews(traces, repo, number)) if r["head"] == head), None)
+            yield label(number, comment["id"], comment, down[-1], head, review, answer)
+
+    for number, comment, down in disliked(api, repo, "issues", writes):
+        seen, asked = reviews(traces, repo, number), set()
+        for reaction in down:
+            # One overview is rewritten by every review, so a reaction is about the last one before it.
+            review = next((r for r in reversed(seen) if r["ended"] < reaction["created_at"]), None)
+            if not review:
+                print(f"\n{comment['html_url']} has a 👎, but Langfuse no longer shows the review it is about")
                 continue
-            down = [r for r in pages(api, comment["url"] + "/reactions") if r["content"] == "-1" and writes(r["user"]["login"])]
-            if not down:
+            head = review["head"]
+            if head in asked or (repo, head) in missed:
                 continue
-            number = int(comment["pull_request_url" if kind == "pulls" else "issue_url"].rsplit("/", 1)[1])
-            seen = reviews(traces, repo, number)
-            if kind == "pulls":
-                head = comment["original_commit_id"]
-                review = next((r for r in reversed(seen) if r["head"] == head), None)
-                key = comment["id"]
-                if not comment.get("original_line"):
-                    print(f"\n{comment['html_url']} is about a whole file, so there is no line to label")
-                    continue
-            else:
-                # One overview is rewritten by every review, so the reaction is about the last one before it.
-                review = next((r for r in reversed(seen) if r["ended"] < down[-1]["created_at"]), None)
-                if not review:
-                    print(f"\n{comment['html_url']} has a 👎, but Langfuse no longer shows the review it is about")
-                    continue
-                head = key = review["head"]
-            id = f"{repo.split('/')[1]}-{number}-{str(key)[:12]}"
-            if id in known or kind == "issues" and (repo, head) in missed:
-                continue
+            asked.add(head)
             print(f"\n{'-' * 80}\n{repo}#{number}")
-            answer = false_alarm(comment) if kind == "pulls" else miss(api, repo, comment, review)
-            if not answer:
-                continue
-            pull = PullRequest(api, repo, number)
-            pr = pull.fetch()
-            yield dict(
-                id=id, title=pr["title"], body=pr["body"] or "", tags=[], split="dev", repo=repo, pull=number,
-                base=pull.compare(pr["base"]["sha"], head)["merge_base_commit"]["sha"], head=head, **answer,
-                review=described(traces, review), found_by=dict(name=down[-1]["user"]["login"], url=comment["html_url"]))
+            if answer := miss(api, repo, comment, review):
+                yield label(number, head[:12], comment, reaction, head, review, answer)
 
 
 def upload(traces, labels):

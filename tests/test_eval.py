@@ -255,6 +255,21 @@ class Runner(unittest.TestCase):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
 
+    def test_a_defect_on_a_removed_line_is_matched(self):
+        defect = {"id": "d", "path": "guard.py", "lines": [2], "side": "LEFT", "root_cause": "r"}
+        case = dict(id="c", title="t", source="handmade", base={"guard.py": "a\nb\n"}, head={}, defects=[defect])
+        replay.check(case)
+        with self.assertRaises(ValueError):
+            replay.check(dict(case, defects=[dict(defect, side="RIGHT")]))
+
+        async def review(model, pr, files):
+            return {"summary": "s", "comments": [
+                {"path": "guard.py", "line": 2, "side": "LEFT", "severity": "high", "body": "b"}]}
+
+        with patch("garmrr.agent.review", review):
+            out = asyncio.run(replay.review_case(case, replay.parser().parse_args(["--cassette-mode", "live"]), Path("/nonexistent")))
+        self.assertEqual((out["error"], grade.grade(out)["found"]), (None, ["d"]))
+
     def test_pins(self):
         async def review(model, pr, files):
             return {"summary": "s", "comments": []}
@@ -402,13 +417,16 @@ class SyncTests(unittest.TestCase):
         self.finding = dict(
             bot, id=5, path="shop.py", original_start_line=2, original_line=5, side="RIGHT", body="**Wrong total**",
             original_commit_id=self.first, url=root + "/pulls/comments/5", html_url="https://x/5", pull_request_url=root + "/pulls/7")
-        overview = dict(bot, id=6, url=root + "/issues/comments/6", html_url="https://x/6", issue_url=root + "/issues/7")
+        marked = f"<!-- garmrr:{self.second}:0 -->"
+        overview = dict(bot, id=6, body=marked, url=root + "/issues/comments/6", html_url="https://x/6", issue_url=root + "/issues/7")
+        helped = dict(bot, id=8, body="<!-- garmrr-help:1 -->", url=root + "/issues/comments/8", issue_url=root + "/issues/9")
         down = [{"content": "-1", "created_at": "2026-12-25T08:52:00Z", "user": {"login": "me"}}]
         self.github = {
-            "/repos/me/shop/pulls/comments": [self.finding], "/repos/me/shop/issues/comments": [overview],
+            "/repos/me/shop/pulls/comments": [self.finding], "/repos/me/shop/issues/comments": [helped, overview],
             "/repos/me/shop/pulls/comments/5/reactions": down, "/repos/me/shop/issues/comments/6/reactions": down,
             "/repos/me/shop/pulls/7": {"title": "Totals", "body": None, "base": {"sha": "d" * 40}},
-            f"/repos/me/shop/compare/{'d' * 40}...{self.first}": {"merge_base_commit": {"sha": self.base}},
+            **{f"/repos/me/shop/compare/{'d' * 40}...{sha}": {"merge_base_commit": {"sha": self.base}}
+               for sha in (self.first, self.second)},
         }
 
     def answer(self, request):
@@ -430,7 +448,7 @@ class SyncTests(unittest.TestCase):
         if path.endswith("/permission"):
             return httpx.Response(200, json={"permission": self.permission})
         if "/contents/" in path:
-            self.assertEqual(request.url.params["ref"], self.first)
+            self.assertIn(request.url.params["ref"], (self.first, self.second))
             return httpx.Response(200, text="x\n" * 9) if path.endswith("/shop.py") else httpx.Response(404)
         return httpx.Response(200, json=self.github[path])
 
@@ -455,6 +473,12 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(items[1]["expectedOutput"], {"defects": miss["defects"], "false_alarms": []})
         self.assertNotIn("Off by one", json.dumps(items[1]["input"]))
         self.assertEqual(self.sync(labels=[alarm, miss]), [])
+
+    def test_each_reaction_is_about_the_review_before_it(self):
+        self.github["/repos/me/shop/issues/comments/6/reactions"] = [
+            {"content": "-1", "created_at": f"2026-12-25T{time}:00Z", "user": {"login": "me"}} for time in ("08:52", "09:00", "09:01")]
+        found = self.sync("n", *("y", "shop.py", "3", "Off by one", "test_total") * 2)
+        self.assertEqual([(f["head"], f["review"]["trace"]) for f in found], [(self.first, "t1"), (self.second, "t2")])
 
     def test_a_thumbs_down_needs_a_yes_and_write_access(self):
         self.assertEqual(self.sync("", "n"), [])
