@@ -41,6 +41,8 @@ HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding w
 | `/garmrr resume` | `/garmrr walk` | Start them again |
 | `/garmrr help` | `/garmrr speak` | Show this list |
 
+Add what to look at after a review command, such as `/garmrr focus on error handling`.
+
 `/garmrr` alone fetches too, and `/garmr` works as a shorter alias."""
 
 

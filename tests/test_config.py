@@ -4,7 +4,7 @@ import unittest
 import httpx
 
 from garmrr.adapters.github.content import base_context, guidance, load_config
-from garmrr.models.commands import commands
+from garmrr.models.commands import commands, focus
 from garmrr.models.diff import changes
 from garmrr.services.batches import batch_rules, select
 from tests.fixtures import encode, files
@@ -116,6 +116,17 @@ class ConfigTests(unittest.TestCase):
         first["created_at"], second["created_at"] = "2026-12-24T12:00:01Z", "2026-12-24T12:00:00Z"
         self.assertEqual(commands([first, second])[:2], (1, True))
         self.assertEqual(commands(said("/garmr full"))[:2], (1, True))
+
+    def test_focus(self):
+        for body, expected in (
+            ("/garmrr", ""),
+            ("/garmrr full", ""),
+            ("/garmrr Fetch!", ""),
+            ("/garmrr can you check again, focus on code quality", "can you check again, focus on code quality"),
+            ("/garmr sniff: the cache\n\nand retries", "the cache and retries"),
+            ("/garmrr " + "x" * 600, "x" * 500),
+        ):
+            self.assertEqual(focus(body), expected)
 
     def test_exclusions_and_budget(self):
         batch, skipped, excluded = select(
