@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import time
-from contextlib import AsyncExitStack, nullcontext
+from contextlib import AsyncExitStack, nullcontext, suppress
 from importlib.resources import files
 
 from garmrr.adapters.sandbox.shell import bounded
@@ -54,7 +54,8 @@ class Sandbox:
     async def open(self):
         async with self.lock:
             if self.sprite and self.sprite.lost and not self.failed:
-                self.sprite.lost = not await self.sprite.succeeds("true")
+                with suppress(Exception):  # Clears the mark if it works.
+                    await self.sprite.run("true", timeout=10)
             if self.lost:
                 raise RuntimeError("Sandbox is no longer available")
             if self.checkpoint is None:

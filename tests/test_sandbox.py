@@ -224,6 +224,11 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             self.sprites[0].run = run
             self.assertIs(await space.open(), space)
             self.assertFalse(space.lost)
+            await drop("true")
+            self.sprites[0].run, space.sprite.deadline = AsyncMock(), 0  # Still answers, but its time is up.
+            with self.assertRaises(RuntimeError):
+                await space.open()
+            self.sprites[0].run.assert_not_called()
         self.assertEqual(len(self.sprites), 1)
 
     async def test_failed_clone_revokes_the_token_and_is_not_retried(self):
