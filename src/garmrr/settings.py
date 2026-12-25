@@ -92,6 +92,7 @@ class RunPolicy(StrictConfig):
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     request_chars: PositiveInt | None = None
+    model_call_seconds: PositiveFloat | None = 120
 
     def model_post_init(self, context):
         for name, cfg in [("defaults", self.defaults), *self.stages.items()]:

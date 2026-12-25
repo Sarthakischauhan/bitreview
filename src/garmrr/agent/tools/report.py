@@ -4,13 +4,10 @@ from core_harness import Tool
 
 from garmrr.agent.tools.prove import Fix
 from garmrr.models.comment import comment, heading
+from garmrr.models.diff import squash
 
 NEARBY = 2
 OPTIONAL = {"side", "start_line", "suggestion", "proof"}
-
-
-def squash(text):
-    return " ".join(text.split())
 
 
 async def check_evidence(cite, evidence):

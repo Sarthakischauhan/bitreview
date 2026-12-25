@@ -101,7 +101,7 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 | Open bugs to fix before merging | A high finding is open | Requests changes with `"block": true` |
 | Some of this went unchecked | Files were excluded or skipped, a limit was hit or tools were unavailable. A changed binary other than an image counts as skipped | Comment |
 
-- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. To close one it must quote the line that fixes it. Garmr then replies "Fixed" and resolves the thread, if GitHub lets the app do that.
+- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. It closes one as "Fixed" only if code changed since (a fix that only changes indentation is left for you to settle), or as "Withdrawn" if the finding was wrong. Either way it quotes the code, says in the thread what convinced it, including your reply if that did it, and resolves the thread if GitHub lets the app do that.
 - People settle a finding by resolving its thread, by reacting 👎 with write access, or by replying as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
 - An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.
@@ -133,7 +133,7 @@ Follow [SETUP.md](SETUP.md): register the GitHub App, add a model key, then run 
 
 ## Run configuration
 
-Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/runs.yaml) before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/runs.yaml) before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. One model call may take `model_call_seconds` (2 minutes) and is then tried twice more, so a stuck call cannot use up the review. Raise it for slow, high-effort models. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
 
 ## Review limits
 
