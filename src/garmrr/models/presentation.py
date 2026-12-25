@@ -8,6 +8,8 @@ from garmrr.models.text import redact
 
 # The part of an overview that describes the pull request, so that a later review can keep it.
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
+# The notice that a review is running. The finished overview replaces it.
+STARTED = "<!-- garmrr-started -->", "<!-- /garmrr-started -->"
 CHIPS = "https://raw.githubusercontent.com/Sarthakischauhan/garmrr/main/assets/chips/"
 LABELS = {"high": "High", "medium": "Medium", "reproduced": "Reproduced", "fix-tested": "Fix tested"}
 CHIP_LINE = re.compile(rf'^<img src="{re.escape(CHIPS)}.*$\n?', re.M)
@@ -157,6 +159,14 @@ def notes(sha, since, reviewed, warnings, fixed, skipped, excluded, images, patc
         (patchy, "The earlier review was incomplete. Comment `/garmrr full` to check everything again"),
         (not known, "GitHub could not say which earlier findings are still open"),
     ) if applies)]
+
+
+def started(sha, shown):
+    """The overview while a review runs: a notice, then what was shown before."""
+    earlier = shown.rpartition(STARTED[1])[2].strip()
+    result = "The result below is from an earlier review." if earlier else "The result will replace this comment."
+    notice = "\n".join([STARTED[0], f"🐾 **Garmr started reviewing `{sha[:7]}`.** {result}", STARTED[1]])
+    return "\n\n".join(filter(None, [notice, earlier]))
 
 
 def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True):

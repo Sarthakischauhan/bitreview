@@ -86,7 +86,7 @@ class GitHub:
             return ok({})
         if path == "/repos/o/r/issues/1/comments" and request.method == "POST":
             self.said.append(dict(id=len(self.said) + 1, user=BOT, author_association="NONE", body=body["body"]))
-            return ok({})
+            return ok(self.said[-1])
         if request.method == "PATCH" and path.startswith("/repos/o/r/issues/comments/"):
             next(c for c in self.said if c["id"] == int(path.split("/")[-1]))["body"] = body["body"]
             return ok({})
@@ -130,6 +130,7 @@ class VerdictTests(unittest.TestCase):
     def review(self, github, *found, labels=(), tools=True, **extra):
         async def review(pr, files, sandbox=None, seconds=None):
             self.sent, self.batch = pr, files
+            self.during = [c["body"] for c in github.said if c["user"] == BOT]
             return dict(summary="Change", comments=[*found], labels=list(labels), **extra)
 
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
@@ -414,6 +415,36 @@ class VerdictTests(unittest.TestCase):
         self.review(github)
         self.assertIsNone(self.sent["so_far"])  # A full review describes everything again.
         self.assertNotIn("| Before | After |", github.overview)
+
+    def test_the_overview_says_when_a_review_starts(self):
+        github = GitHub()
+        with patch.object(PullRequest, "review", side_effect=httpx.ConnectError("down")), self.assertRaises(httpx.ConnectError):
+            self.review(github)
+        self.assertIn("started reviewing `aaaaaaa`", github.overview)
+        self.review(github)  # The notice alone does not count as a finished review.
+        self.assertEqual([body.count("started reviewing") for body in self.during], [1])
+        self.assertNotIn("started", github.overview)
+        first = github.overview
+        self.push(github, "b")
+        self.review(github)
+        shown, = self.during
+        self.assertIn("started reviewing `bbbbbbb`", shown)
+        self.assertTrue(shown.endswith(first))
+        self.assertNotIn("started", github.overview)
+
+    def test_a_refused_start_does_not_stop_the_review(self):
+        github, send = GitHub(), PullRequest.comment
+        answers = iter([httpx.ConnectError("down")])
+
+        def comment(pull, body):
+            if error := next(answers, None):
+                raise error
+            return send(pull, body)
+
+        with patch.object(PullRequest, "comment", comment):
+            self.assertEqual(self.review(github), ["APPROVED"])
+        self.assertEqual(self.during, [])
+        self.assertIn("safe to merge", github.overview)
 
     def test_a_crash_before_the_overview_repeats_nothing(self):
         github = GitHub()
