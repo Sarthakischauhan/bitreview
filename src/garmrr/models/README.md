@@ -9,6 +9,7 @@ Data and rules that work without the outside world: no network, files, database 
 | `config.py` | The rules for `.garmrr.json` |
 | `diff.py` | Patches: which lines can hold a comment, what changed since, which lines fixed a finding |
 | `evidence.py` | Whether the source really has the code that the agent quotes |
+| `proof.py` | Whether a test shows the bug, and whether a suggestion fixes it |
 | `comment.py` | A finding as a comment that GitHub accepts |
 | `verdict.py` | Whether a pull request looks safe to merge |
 | `presentation.py` | All wording and emoji that people see |

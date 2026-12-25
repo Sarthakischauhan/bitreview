@@ -2,11 +2,11 @@
 
 from core_harness import Tool
 
-from garmrr.agent.tools.prove import Fix
 from garmrr.models import evidence
 from garmrr.models.comment import comment, heading
+from garmrr.models.proof import Fix
 
-OPTIONAL = {"side", "start_line", "suggestion", "proof"}
+OPTIONAL = {"side", "start_line", "suggestion", "test"}
 
 
 class Reporter:
@@ -17,22 +17,23 @@ class Reporter:
         self.comments, self.rejected = [], []
 
     async def check(self, finding):
-        key = finding.get("proof")
-        proofs = self.prover.proofs if self.prover else {}
-        if key is not None and key not in proofs:
-            raise ValueError(f"proof {key!r} does not exist. Use an id that prove returned, or omit it")
+        test = finding.pop("test", None)
+        if test is not None and self.prover is None:
+            raise ValueError("there is no sandbox to run a test in. Leave test out and cite the code")
         if self.min_severity == "high" and finding.get("severity") != "high":
             raise ValueError("this repository only wants high severity findings")
         await evidence.check(self.cite, finding.get("evidence"))
-        proof = proofs.get(key)
-        result = comment(finding, self.anchors, proof and proof.text)
+        result, proof = comment(finding, self.anchors), None
         if finding["happens"] not in ("ordinary", "rare"):
             raise ValueError("happens must be ordinary or rare")
-        if finding["happens"] == "rare" and finding["severity"] == "high" and proof is None:
-            raise ValueError("a rare bug is medium unless prove reproduced it")
+        if finding["happens"] == "rare" and finding["severity"] == "high" and test is None:
+            raise ValueError("a rare bug is medium unless a test reproduces it")
         name = finding["path"], heading(result["body"])
         if name in self.known:
             raise ValueError("already reported")
+        if test is not None:  # Last, because it takes the longest.
+            proof = await self.prover.prove(**{k: v for k, v in test.items() if v})
+            result = comment(finding, self.anchors, proof.text)
         result["tested"] = await self.check_fix(finding, proof)
         self.known.add(name)
         return result
@@ -65,9 +66,18 @@ class Reporter:
         text = lambda words: {"type": "string", "description": words}  # noqa: E731
         number = lambda words: {"type": "integer", "minimum": 1, "description": words}  # noqa: E731
         revision = {"type": "string", "enum": ["head", "base"]}
+        test = {"test": {
+            "type": "object", "required": ["command"], "description": (
+                "A test that shows the bug. garmrr runs it on clean copies of base and the pull request, and refuses the finding "
+                "unless it passes on base and fails here. Changes you made with bash are gone after that"),
+            "properties": {
+                "command": text("For example: python -m pytest -q test_proof.py"),
+                "path": text("Repository-relative path of a test file to write first"),
+                "content": text("Content of that file"),
+            }}} if self.prover else {}
         return Tool(self.report, name="report", description=(
-            "Report one bug introduced by this pull request. Refused if the line did not change, "
-            "the evidence does not match the source, the proof id does not exist or a rare bug without a proof is called high."
+            "Report one bug introduced by this pull request. Refused, with the reason, if the line did not change, "
+            "the evidence does not match the source, or a rare bug without a test is called high."
         ), parameters={
             "type": "object",
             "required": ["path", "line", "severity", "happens", "title", "explanation", "fix", "evidence"],
@@ -85,7 +95,7 @@ class Reporter:
                 "fix": text("The smallest change that solves it"),
                 "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
                                    "include them all with their indentation"),
-                "proof": text("Id returned by prove"),
+                **test,
                 "evidence": evidence.schema("head", "base"),
             },
         })

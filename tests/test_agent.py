@@ -10,9 +10,9 @@ from unittest.mock import patch
 from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent.prompts import REVIEW
-from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
+from garmrr.models.proof import Fix, Proof, Prover, verdict
 from garmrr.services import sandbox
 from garmrr.services.batches import review_batch
 from garmrr.services.codebase import NO_CONTEXT
@@ -32,12 +32,17 @@ TEST = dict(command="python3 -c 'from cart import total; assert total([]) == 0'"
 class AgentTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.checkout()
+        self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)))
+
+    def checkout(self):
         for name, tree in (("head", HEAD), ("base", BASE)):
             write_tree(self.root / ("r/" + name), tree)
-        self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)))
 
     async def shell(self, command, fresh=False):
         """Run the real wrapper against the two trees, as a sandbox would."""
+        if fresh:
+            self.checkout()
         done = await asyncio.to_thread(subprocess.run, bounded(command, 10), cwd=self.root / "r/head", capture_output=True)
         return done.stdout.decode()
 
@@ -66,11 +71,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return await review_batch(payload, FILES, sandbox, model="m:x")
 
     async def test_suggestions_for_proven_bugs_must_fix_them(self):
-        finding = dict(FINDING, side="head", proof="p1")
+        finding = dict(FINDING, side="head", test=TEST)
         fixed = "    return sum(items) / len(items) if items else 0"
 
         async def script(call):
-            await call("prove", **TEST)
             refused = await call("report", **finding, suggestion="    return sum(items) / len(items)")
             self.assertIn("still fails with your suggestion", refused)
             self.assertIn("ZeroDivisionError", refused)
@@ -198,10 +202,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
             self.assertIn("report.py", await call("bash", command="grep -rn 'total(' ."))
-            proof = await call("prove", **TEST)
-            self.assertTrue(proof.startswith("proof id p1. proven"), proof)
-            self.assertIn("ZeroDivisionError", proof)
-            self.assertEqual(await call("report", **FINDING, proof="p1"), "accepted")
+            await call("bash", command="echo 'def total(items): return 0' > cart.py")
+            refused = await call("report", **FINDING, test=dict(command="python3 -c 'import cart'"))
+            self.assertIn("refused: not reproduced", refused)
+            self.assertEqual(await call("report", **FINDING, test=dict(TEST, path="", content="")), "accepted")
 
         result = await self.run_agent(script)
         comment, = result["comments"]
@@ -210,13 +214,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-3:], ["prove", "report", "write_review"])
+        self.assertEqual(self.names[-3:], ["bash", "report", "write_review"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
         async def script(call):
             for change, reason in (
-                (dict(proof="p9"), "proof 'p9' does not exist"),
+                (dict(test=TEST), "no sandbox"),
                 (dict(line=9), "cart.py:9 is not a changed line"),
                 (dict(side="head", line=1), "cart.py:1 is not a changed line"),
                 (dict(evidence=[]), "cite at least one line"),
@@ -231,7 +235,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(reason, await call("report", **{**FINDING, **change}))
             self.assertIn("refused: malformed", await call("report", path="cart.py", evidence=FINDING["evidence"]))
             self.assertEqual(await call(
-                "report", **FINDING, start_line=FINDING["line"], proof="", suggestion=""), "accepted")
+                "report", **FINDING, start_line=FINDING["line"], test={}, suggestion=""), "accepted")
             self.assertEqual(await call("report", **dict(FINDING, line=3)), "refused: already reported")
 
         result = await self.run_agent(script, shell=False)
@@ -239,7 +243,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["comments"][0]["proven"])
         self.assertNotIn("suggestion", result["comments"][0]["body"])
         self.assertEqual(len(result["rejected"]), 13)
-        self.assertNotIn("prove", self.names)
+        self.assertNotIn("bash", self.names)
 
     async def test_real_symphony_loop_drives_the_tools(self):
         """Only the model provider is fake. A refused report comes back to the model, which corrects it."""
@@ -249,9 +253,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         seen, hang = [], None
         script = [
             ("bash", dict(command="diff -u ../base/cart.py cart.py")),
-            ("prove", TEST),
-            ("report", dict(FINDING, line=9, proof="p1")),
-            ("report", dict(FINDING, proof="p1")),
+            ("report", dict(FINDING, line=9, test=TEST)),
+            ("report", dict(FINDING, test=TEST)),
         ]
 
         class Provider:
@@ -283,16 +286,15 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with patch("core_ai.build_default_registry", return_value=registry), \
                 patch("garmrr.services.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
             result = await review_batch(payload, FILES, model="fake:x")
-        self.assertEqual(len(seen), 5)
+        self.assertEqual(len(seen), 4)
         self.assertIn("simpler", seen[1])
-        self.assertIn("proof id p1", seen[2])
-        self.assertIn("refused: cart.py:9 is not a changed line", seen[3])
+        self.assertIn("refused: cart.py:9 is not a changed line", seen[2])
         self.assertEqual([c["line"] for c in result["comments"]], [2])
         self.assertIsNone(result["stopped"])
-        self.assertEqual((result["summary"], result["coverage"]["tool_calls"]), ("Simplifies total.", 4))
+        self.assertEqual((result["summary"], result["coverage"]["tool_calls"]), ("Simplifies total.", 3))
         # The model hangs after its report was accepted. The finding survives the time limit.
         seen.clear()
-        hang = 4
+        hang = 3
         with patch("core_ai.build_default_registry", return_value=registry), \
                 patch("garmrr.services.codebase.lazy_shell", opened):
             result = await review_batch(payload, FILES, seconds=4, model="fake:x")
@@ -322,9 +324,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_rare_bug_is_high_only_when_reproduced(self):
         async def script(call):
-            await call("prove", **TEST)
             self.assertIn("medium unless", await call("report", **dict(FINDING, happens="rare")))
-            self.assertEqual(await call("report", **dict(FINDING, happens="rare", proof="p1")), "accepted")
+            self.assertEqual(await call("report", **dict(FINDING, happens="rare", test=TEST)), "accepted")
             self.assertEqual(await call("report", **dict(FINDING, happens="rare", severity="medium", title="Slow")), "accepted")
 
         self.assertEqual([c["severity"] for c in (await self.run_agent(script))["comments"]], ["high", "medium"])
@@ -375,18 +376,21 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("bash", self.names)
         self.assertEqual(result["coverage"]["mode"], "tools")
 
-    async def test_prove_rejects_what_it_cannot_show(self):
+    async def test_a_test_that_shows_nothing_is_rejected(self):
         prover = Prover(self.shell)
         for command, reason in (
             ("true", "not reproduced"), ("false", "fails on both versions"), ("no-such-command", "command not found"),
         ):
-            self.assertIn(reason, await prover.prove(command))
-        self.assertIn("error", await prover.prove("true", path="../x", content=""))
-        self.assertIn("error", await prover.prove("true", path="x"))
+            with self.assertRaisesRegex(ValueError, reason):
+                await prover.prove(command)
+        for options in (dict(path="../x", content=""), dict(path="x")):
+            with self.assertRaises(ValueError):
+                await prover.prove("true", **options)
         self.assertEqual(prover.proofs, {})
-        written = await prover.prove("python3 checks/t.py", "checks/t.py", "import sys; sys.path[:0] = ['.']\nfrom cart import total\ntotal([])\n")
-        self.assertIn("proof id p1", written)
-        self.assertIn("from cart import total", prover.proofs["p1"].text)
+        proof = await prover.prove("python3 checks/t.py", "checks/t.py", "import sys; sys.path[:0] = ['.']\nfrom cart import total\ntotal([])\n")
+        self.assertIn("from cart import total", proof.text)
+        with patch.object(prover, "shell", side_effect=AssertionError):  # The same test is not run again.
+            self.assertIs(await prover.prove(proof.command, proof.path, proof.content), proof)
         self.assertFalse((self.root / "r/head/checks").exists())
 
     def test_verdicts(self):

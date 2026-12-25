@@ -1,12 +1,10 @@
-"""Run one test on both revisions and let garmrr, not the model, decide what it proves."""
+"""Whether a test shows a bug: it passes on base and fails on the pull request. garmrr decides, not the model."""
 
 import asyncio
 import base64
 import re
 import shlex
 from dataclasses import dataclass
-
-from core_harness import Tool
 
 from garmrr.models.markdown import fold
 from garmrr.models.text import redact
@@ -78,24 +76,26 @@ class Prover:
         self.shell, self.proofs, self.lock = shell, {}, asyncio.Lock()
 
     async def prove(self, command, path=None, content=None):
+        """Run a test twice on both revisions. ValueError says why it shows no bug."""
         if not isinstance(command, str) or not command.strip() or len(command) > 2000:
-            return "error: command must be 1 to 2000 characters"
+            raise ValueError("the command of a test must be 1 to 2000 characters")
         if (path is None) != (content is None):
-            return "error: give path and content together"
+            raise ValueError("a test needs path and content together")
         if path is not None and (path.startswith("/") or ".." in path.split("/") or len(content) > 20000):
-            return "error: path must stay in the repository and content under 20000 characters"
+            raise ValueError("the path of a test must stay in the repository and its content under 20000 characters")
+        key = command, path, content
+        if key in self.proofs:  # Reported again, with another suggestion for example.
+            return self.proofs[key]
         async with self.lock:
             runs = {"head": [], "base": []}
             for n, revision in enumerate(("head", "base", "head", "base")):
                 # The agent may have edited its copy, so a proof starts from a clean one.
                 runs[revision].append(await self.shell(script(revision, command, path, content or ""), fresh=n == 0))
-            proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
-            text = reason + "".join(f"\n\n{r} output:\n{runs[r][0][-SHOWN:].strip()}" for r in ("head", "base"))
-            if not proven:
-                return text
-            key = f"p{len(self.proofs) + 1}"
-            self.proofs[key] = Proof(self.describe(command, content), command, path, content)
-            return f"proof id {key}. {text}"
+        proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
+        if not proven:
+            raise ValueError(reason + "".join(f"\n\n{r} output:\n{runs[r][0][-SHOWN:].strip()}" for r in ("head", "base")))
+        self.proofs[key] = Proof(self.describe(command, content), command, path, content)
+        return self.proofs[key]
 
     async def fixes(self, proof, fix):
         """Rerun a proof with the fix applied. Return (works, output), or (None, "") if it could not run."""
@@ -114,13 +114,3 @@ class Prover:
         if "```" not in lines and "~~~" not in lines and len(lines) <= 3000:
             note += f"\n\n```\n{lines}\n```"
         return fold("How it was reproduced", note)
-
-    def tool(self):
-        return Tool(self.prove, name="prove", description=(
-            "Run a shell command against fresh copies of base and the pull request, twice each. Optionally write one "
-            "test file first. Returns a proof id only if it passes on base and fails on the pull request. No network."
-        ), parameters={"type": "object", "required": ["command"], "properties": {
-            "command": {"type": "string", "description": "For example: python -m pytest -q test_proof.py"},
-            "path": {"type": "string", "description": "Repository-relative path for the test file"},
-            "content": {"type": "string", "description": "Content of the test file"},
-        }})

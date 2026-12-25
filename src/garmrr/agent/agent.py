@@ -16,12 +16,12 @@ from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.label import Labeler
-from garmrr.agent.tools.prove import Prover
 from garmrr.agent.tools.report import Reporter
 from garmrr.agent.tools.settle import Settler
 from garmrr.agent.tools.write_review import Writer
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import review_input
+from garmrr.models.proof import Prover
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
 
@@ -85,7 +85,7 @@ async def review(model, pr, files, codebase, seconds=None):
     if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
         raise ValueError("Patch exceeds budget")
     limits = budget.limits("review")
-    # The call budget covers exploration only, so a confirmed bug can always be reported.
+    # The call budget covers exploration only, so a bug can always be reported.
     calls = limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
@@ -95,8 +95,7 @@ async def review(model, pr, files, codebase, seconds=None):
     labeler = Labeler(pr.get("available_labels") or ())
     settler = Settler(pr.get("open_findings") or (), codebase.cite)
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
-    tools = [*codebase.tools, *([bash.tool()] if bash else []), *([prover.tool()] if prover else []),
-             reporter.tool(), writer.tool(),
+    tools = [*codebase.tools, *([bash.tool()] if bash else []), reporter.tool(), writer.tool(),
              *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
     record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(

@@ -27,9 +27,12 @@ async def investigator(model, system, data, tools, limits, **runtime):
             assert row in await use("search_code", pattern="find_rate(")
         else:
             await use("bash", command="grep -rn 'find_rate(' .")
-            await use("prove", command="python -m unittest discover -s tests")
-        assert await use("report", path="billing/rates.py", line=11, severity="high", happens="ordinary", title="Every invoice now fails with a TypeError", explanation="invoice_total multiplies the result of find_rate, which is now a tuple.", fix="Return the rate alone and add a separate currency lookup.", evidence=[{"path": "billing/invoice.py", "revision": "head", "line": int(row.split(":")[1]),
-                          "code": row.split(": ", 1)[1]}]) == "accepted"
+        finding = dict(path="billing/rates.py", line=11, severity="high", happens="ordinary", title="Every invoice now fails with a TypeError", explanation="invoice_total multiplies the result of find_rate, which is now a tuple.", fix="Return the rate alone and add a separate currency lookup.", evidence=[{"path": "billing/invoice.py", "revision": "head", "line": int(row.split(":")[1]),
+                          "code": row.split(": ", 1)[1]}])
+        if "bash" in names:
+            refused = await use("report", **finding, test={"command": "python -m unittest discover -s tests"})
+            assert refused.startswith("refused: inconclusive"), refused
+        assert await use("report", **finding) == "accepted"
     usage = {"prompt_tokens": 1000, "completion_tokens": 200, "reasoning_tokens": 0, "total_tokens": 1200}
     return {"output_text": "find_rate returns a tuple.", "tool_calls": calls, "usage": usage}
 

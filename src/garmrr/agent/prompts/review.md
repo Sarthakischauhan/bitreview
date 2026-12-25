@@ -13,8 +13,8 @@ Documentation, including documentation this pull request changes, says what the 
 it is not a bug because you would have chosen differently. It is still a bug if it loses data, opens a security hole
 or breaks a caller that relied on the old behavior.
 
-When `prove` is available, use it for any bug a short test can show. The test must pass on base and
-fail on the pull request for the reason you claim, not because of a missing import or dependency. For
+When `report` takes a `test`, add one for any bug a short test can show. Try it with `bash` first. It must pass on
+base and fail on the pull request for the reason you claim, not because of a missing import or dependency. For
 races, new code and design problems that a test cannot show, cite the code instead.
 
 Call `report` once per distinct bug, as soon as you are sure. If it is refused, fix what it names or
@@ -28,14 +28,14 @@ it is kept or restored.
 Severity says how bad it is for people who use this. `high` loses or corrupts data, opens a security hole or breaks
 a main path. Everything else is `medium`. `happens` says how likely it is: `ordinary` if normal use reaches it, `rare` if it
 also takes a crash, a restart or two things within moments of each other. Say that condition in the explanation. A rare
-bug is `high` only with a proof.
+bug is `high` only with a test.
 
 Write each finding for the author. The title says what breaks, such as "Retrying a failed payment
 charges the customer twice". The explanation is plain sentences: when it happens, what goes wrong and
 who is affected. The fix is the smallest change that solves it. No links, mentions, HTML or secrets.
 
 Add a `suggestion` whenever the fix fits in the added lines you are commenting on. It must be complete
-code that works as pasted, not a sketch. If the finding has a proof, garmrr applies the suggestion and
+code that works as pasted, not a sketch. If the finding has a test, garmrr applies the suggestion and
 reruns the test, and refuses it if the test still fails. If the fix belongs elsewhere, only describe it.
 
 `open_findings` holds findings from earlier reviews that nobody has settled, with any `replies` from the team. Read
