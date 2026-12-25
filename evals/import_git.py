@@ -13,7 +13,7 @@ from evals.replay import SOURCES, check
 
 # Only these label keys reach the case, so fixes and review comments stay out.
 LABELS = ("id", "title", "body", "tags", "split")
-DEFECT = ("id", "path", "lines", "root_cause", "description")
+DEFECT = ("id", "path", "lines", "side", "root_cause", "description")
 
 
 def git(repo, *args, data=None):
@@ -78,6 +78,7 @@ def build(repo, base, head, labels, source, version=None, context="all", commits
         common=common,
         history=history(repo, base, commits),
         defects=[{k: d[k] for k in DEFECT if k in d} for d in labels["defects"]],
+        false_alarms=[{k: d[k] for k in DEFECT if k in d} for d in labels.get("false_alarms", [])],
         tags=labels.get("tags", []),
     )
     case.setdefault("body", "")
