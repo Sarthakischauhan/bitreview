@@ -11,8 +11,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr import checks, local
 from garmrr.adapters import tracing
+from garmrr.cli import checks, local
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 
@@ -139,7 +139,3 @@ def main():
         args.run(args)
     finally:
         tracing.shutdown()
-
-
-if __name__ == "__main__":
-    main()

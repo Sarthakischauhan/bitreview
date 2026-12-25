@@ -111,7 +111,7 @@ class Quota(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, BOT_LOGIN="app[bot]", STATE_DB=root + "/db"), \
                 patch.object(threads, "current_code", return_value=None), jobs.connect() as db:
             for error in (symphony.OutOfQuota(SPENT), RuntimeError("Bad request")):
-                with patch.object(threads, "ask", side_effect=error):
+                with patch.object(threads.agent, "answer", side_effect=error):
                     run = threads.answer(PullRequest(None, "o/r", 2), Reviews(db), pr, True, comments)
                     if isinstance(error, symphony.OutOfQuota):
                         with self.assertRaises(symphony.OutOfQuota):

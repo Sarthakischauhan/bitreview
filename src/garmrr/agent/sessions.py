@@ -1,22 +1,25 @@
-"""Review one batch of changed files with a single agent loop."""
+"""What the agent can be asked to do. Each function runs one Symphony session with its own prompt."""
 
 import json
 
 from garmrr.adapters import symphony
 from garmrr.agent.codebase import open_codebase
-from garmrr.agent.prompts import REVIEW
+from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.label import Labeler
 from garmrr.agent.tools.prove import Prover
 from garmrr.agent.tools.report import Reporter
 from garmrr.agent.tools.settle import Settler
-from garmrr.agent.tools.write import Writer
+from garmrr.agent.tools.write_review import Writer
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import review_input
 from garmrr.settings import policy
 
 
 async def review(model, pr, files, sandbox=None, seconds=None):
-    """seconds is the time left for this pull request. Findings made before it runs out are kept."""
+    """Review one batch of changed files.
+
+    seconds is the time left for this pull request. Findings made before it runs out are kept.
+    """
     data, anchors = review_input(pr, files)
     budget = policy()
     if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
@@ -56,3 +59,12 @@ async def review(model, pr, files, sandbox=None, seconds=None):
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
                 settled=outcome.get("settled") or [],
                 coverage=coverage, session=session)
+
+
+async def answer(model, question):
+    """Answer a reply to one of garmrr's comments."""
+    record = await symphony.complete(model, ANSWER, question, stage="answer")
+    text = record["output_text"].strip()
+    if not text:
+        raise ValueError("Empty answer")
+    return text[:1200]

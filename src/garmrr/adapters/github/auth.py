@@ -37,6 +37,13 @@ def allowed(installation):
     return not ids or "*" in ids or str(installation) in ids
 
 
+def installation_of(repo):
+    """The installation that covers a repository, or None."""
+    with client(app_token()) as app:
+        response = app.get(f"/repos/{repo}/installation")
+        return None if response.status_code == 404 else response.raise_for_status().json()["id"]
+
+
 def pages(api, path):
     page = 1
     while True:

@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr import local
+from garmrr.adapters.github import auth
+from garmrr.cli import local
 from garmrr.repositories.reviews import Reviews
 
 
@@ -15,8 +16,8 @@ class Local(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.state = "open"
         self.enterContext(patch.dict(os.environ, WEBHOOK_SECRET="hook"))
-        self.enterContext(patch.object(local, "app_token", return_value="t"))
-        self.enterContext(patch.object(local, "client", self.github))
+        self.enterContext(patch.object(auth, "app_token", return_value="t"))
+        self.enterContext(patch.object(auth, "client", self.github))
         self.enterContext(patch.object(local, "installation_client", self.github))
 
     def github(self, *_):

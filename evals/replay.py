@@ -21,9 +21,10 @@ from urllib.parse import unquote
 from evals import ROOT, grade
 from evals.cassettes import cassettes
 from garmrr import agent
-from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
+from garmrr.adapters.github.content import base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
+from garmrr.models.config import GUIDANCE
 from garmrr.services.batches import batch_rules, select
 from garmrr.settings import Settings, policy
 

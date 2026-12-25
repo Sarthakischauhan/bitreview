@@ -2,8 +2,8 @@
 
 from core_harness import Tool
 
+from garmrr.agent.evidence import check, schema
 from garmrr.agent.tools.files import is_test
-from garmrr.agent.tools.report import check_evidence, evidence_schema
 from garmrr.models.diff import edits, squash
 from garmrr.models.text import sanitize
 
@@ -22,7 +22,7 @@ class Settler:
                 raise ValueError("outcome must be fixed or not_a_bug")
             if not isinstance(reason, str) or not reason.strip() or len(reason) > REASON_CHARS:
                 raise ValueError(f"reason must be 1 to {REASON_CHARS} characters")
-            await check_evidence(self.cite, evidence)
+            await check(self.cite, evidence)
             if any(item["revision"] != "head" for item in evidence):
                 raise ValueError("quote code from head")
             if outcome == "not_a_bug" and self.open[id].get("proven"):
@@ -48,7 +48,7 @@ class Settler:
                             "fixed if a later change stops the bug, not_a_bug if the finding was wrong"},
                 "reason": {"type": "string", "description":
                            "What convinced you, in one to three plain sentences for the people in the thread"},
-                "evidence": evidence_schema("head"),
+                "evidence": schema("head"),
             }})
 
 

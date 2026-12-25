@@ -12,8 +12,8 @@ import core_harness
 from core_ai import StreamEvent
 from core_harness import Addon, HarnessLimitExceeded, PersistenceAddon
 
-from garmrr.adapters.session_trace import SessionTrace
 from garmrr.adapters.symphony_journal import CheckpointJournal
+from garmrr.adapters.symphony_trace import SessionTrace
 from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
