@@ -31,20 +31,25 @@ class PresentationTests(unittest.TestCase):
             path="a.py", line=1, body="**Slow**\n\nIt waits.", severity="medium", proven=True, tested=False))
 
     def test_a_finding_names_its_model_without_changing_what_it_is(self):
-        for model, maker, dark, name in (
-            ("openai:gpt-5.4-mini", "openai", "openai", "gpt-5.4-mini"),
-            ("gemini:gemini-3.8-flash", "google", "google-gemini", "gemini-3.8-flash"),
-            ("vercel:openai/gpt-5.4-mini", "openai", "openai", "gpt-5.4-mini via vercel"),
-            ("openrouter:deepseek/new-model", "deepseek", None, "new-model via openrouter"),
-            ("ollama:qwen<3>", "ollama", None, "qwen&lt;3&gt;"),
+        for model, path, text in (
+            ("openai:gpt-6.1-terra", "openai/gpt-6.1-terra", ""),
+            ("gemini:gemini-3.8-flash", "google/gemini-3.8-flash", ""),
+            ("vercel:openai/gpt-5.4-mini", "openai/gpt-5.4-mini", " via vercel"),
+            ("openrouter:deepseek/new-model", "deepseek/new-model", " via openrouter"),
+            ("ollama:qwen:8b", "ollama/qwen:8b", ""),
+            ("ollama:qwen<3>", None, "qwen&lt;3&gt;"),
         ):
-            with self.subTest(model):
-                body = presentation.inline(dict(BUG, model=model))["body"]
-                self.assertTrue(body.split("\n\n")[1].endswith(name + "</kbd>"))
-                self.assertIn(f'src="https://models.dev/logos/{maker}.svg"', body)
-                self.assertEqual(f"https://github.com/{dark}.png" in body, dark is not None)
-                self.assertEqual(presentation.plain(body), BODY)
-                self.assertEqual(presentation.posted("a|b.py", 3, body), {k: v for k, v in BUG.items() if k != "side"})
+            for edge in (None, "https://edge.example"):
+                with self.subTest(model, edge=edge):
+                    body = presentation.inline(dict(BUG, model=model), edge)["body"]
+                    row = body.split("\n\n")[1]
+                    if edge and path:
+                        name = path.partition("/")[2]
+                        self.assertTrue(row.endswith(f'<img src="{edge}/chips/{path}.svg" alt="{name}" height="20">{text}'))
+                    else:
+                        self.assertTrue(row.endswith((path or "").partition("/")[2] + text + "</kbd>"))
+                    self.assertEqual(presentation.plain(body), BODY)
+                    self.assertEqual(presentation.posted("a|b.py", 3, body), {k: v for k, v in BUG.items() if k != "side"})
 
     def test_overview(self):
         def show(verdict, findings=(), **more):

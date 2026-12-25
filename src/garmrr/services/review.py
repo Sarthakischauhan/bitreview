@@ -112,7 +112,7 @@ async def run(target, config, record, since, full):
         patches_only=batches and not whole_code, patchy=patchy, known=before is not None)
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
-        results.review, notes, results.model, results.reviewed, before is not None)
+        results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge)
     if not publish:
         show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled))
     elif batches or skipped:
@@ -202,7 +202,7 @@ async def post(target, comments, settled, event, body, labels):
     for finding in settled:  # The reply is what counts later. GitHub may not let the app resolve the thread.
         pull.reply(finding["comment"], presentation.settled(target.sha, finding["outcome"], finding["reason"]))
         pull.resolve(finding["thread"])
-    review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c) for c in comments])
+    review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c, Settings.load().edge) for c in comments])
     if event == "REQUEST_CHANGES":
         review["body"] = presentation.BLOCKED
     event = pull.review(review, [r for r in target.reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")])

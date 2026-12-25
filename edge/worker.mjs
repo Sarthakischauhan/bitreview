@@ -1,3 +1,4 @@
+import {chip} from "./chips.mjs";
 import {alert, Health, ping} from "./health.mjs";
 import {ReviewOwner} from "./owner.mjs";
 import {sign, verify} from "./signature.mjs";
@@ -73,7 +74,9 @@ const routes = {"/webhook": webhook, "/lease": lease};
 
 export default {
   async fetch(request, env) {
-    const route = routes[new URL(request.url).pathname];
+    const {pathname} = new URL(request.url);
+    if (pathname.startsWith("/chips/")) return chip(pathname);
+    const route = routes[pathname];
     return route ? route(request, env) : reply(404);
   },
 
