@@ -307,6 +307,8 @@ class Runner(unittest.TestCase):
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
+            for path in Path(folder, "c").glob("*.json"):  # Older recordings do not name the model.
+                path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "model"}))
             with played(offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")

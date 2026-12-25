@@ -2,8 +2,11 @@
 
 import base64
 import json
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from core_ai import ModelRegistry
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
@@ -26,8 +29,9 @@ def encode(content):
     }
 
 
+@contextmanager
 def played(play):
-    """Let play(model, system, data, tools, limits) act as the model, in place of Symphony's harness."""
+    """Let play(model, system, data, tools, limits) act as the model, in place of Symphony's harness. Needs no key."""
     class Harness:
         def __init__(self, *, model_id, system_prompt, tools, config, session_id, **_):
             self.args, self.session_id = (model_id, system_prompt, tools, config), session_id
@@ -39,4 +43,5 @@ def played(play):
             return SimpleNamespace(output_text=record["output_text"], usage=SimpleNamespace(model_dump=lambda: usage),
                                    tool_calls=[SimpleNamespace(**call) for call in record.get("tool_calls", ())])
 
-    return patch("garmrr.agent.agent.CoreHarness", Harness)
+    with patch("garmrr.agent.agent.CoreHarness", Harness), patch("core_ai.build_default_registry", ModelRegistry):
+        yield

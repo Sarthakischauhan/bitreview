@@ -22,10 +22,11 @@ class Cassettes:
         return self.folder / f"{request['stage']}-{hashlib.sha256(text.encode()).hexdigest()[:24]}.json"
 
     async def __call__(self, model, prompt, data, tools=(), limits=None, stage="review", outcome=None):
-        path = self.path(dict(stage=stage, model=Settings.load().stage_model(stage, model), effort=policy().effort(stage),
+        used = Settings.load().stage_model(stage, model)
+        path = self.path(dict(stage=stage, model=used, effort=policy().effort(stage),
                               system=prompt, data=data, tools=[t.name for t in tools]))
         if self.mode == "replay":
-            record = json.loads(path.read_text())
+            record = dict(json.loads(path.read_text()), model=used)  # Older recordings do not name it.
         else:
             record = await self.run(model, prompt, data, tools, limits, stage, outcome)
         if self.mode == "record":
