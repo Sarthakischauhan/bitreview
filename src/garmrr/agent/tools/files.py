@@ -136,6 +136,13 @@ class RepoTools:
             return None
         return data.decode("utf-8", "replace").splitlines()
 
+    def text(self, path, revision):
+        """The lines of a visible file, for checking a quote. Spends none of the agent's budget."""
+        try:
+            return self.lines(revision, self.locate(revision, path)[0]) or []
+        except ToolError:
+            return []
+
     def files(self, revision):
         if revision not in self._files:
             root, found = self.root(revision), []

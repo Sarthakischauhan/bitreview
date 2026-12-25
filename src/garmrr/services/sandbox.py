@@ -11,6 +11,7 @@ import logging
 import re
 import time
 from contextlib import AsyncExitStack, nullcontext, suppress
+from fnmatch import fnmatchcase
 from importlib.resources import files
 
 from garmrr.adapters.sandbox.shell import bounded
@@ -27,19 +28,29 @@ log = logging.getLogger(__name__)
 class Sandbox:
     """The Sprite starts on first use, serves every batch and is deleted on exit."""
 
-    def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext):
+    def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext, read=None):
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or ".." in repository:
             raise ValueError("Invalid repository")
         if not all(re.fullmatch("[0-9a-f]{40,64}", sha) for sha in (base, head)):
             raise ValueError("Invalid revision")
         self.source = dict(url=f"https://github.com/{repository}.git", base=base, head=head,
                            exclude=list(exclude), paths=list(paths))
-        self.token = token
+        self.token, self.read = token, read
+        self.texts = {}
         self.stack = AsyncExitStack()
         self.lock = asyncio.Lock()
         self.sprite = self.checkpoint = None
         self.dirty = False  # PR code ran since the last restore.
         self.failed = False
+
+    async def text(self, path, revision):
+        """The lines of a file as GitHub has them. Nothing that ran in the Sprite can change these."""
+        key = path, revision
+        if key not in self.texts:
+            hidden = any(fnmatchcase(path, p) for p in self.source["exclude"])
+            found = None if hidden else await asyncio.to_thread(self.read, self.source[revision], path)
+            self.texts[key] = (found or "").splitlines()
+        return self.texts[key]
 
     @property
     def lost(self):

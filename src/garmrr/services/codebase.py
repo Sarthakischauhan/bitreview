@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-import re
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 from garmrr.adapters.sandbox.docker import lazy_shell
@@ -32,17 +32,16 @@ class Codebase:
 
     mode = "tools"
 
-    def __init__(self, tools, reads, read, shell, lost=lambda: False):
-        self.tools, self.reads, self.read, self.shell, self.lost = tools, reads, read, shell, lost
+    def __init__(self, tools, reads, text, shell, lost=lambda: False):
+        self.tools, self.reads, self.text, self.shell, self.lost = tools, reads, text, shell, lost
 
     @property
     def warning(self):
         return SANDBOX_LOST if self.lost() else None
 
     async def cite(self, path, revision, start, end):
-        text = await self.read(path=path, start_line=start, end_line=end, revision=revision)
-        rows = (re.match(r".*?@(?:head|base):(\d+): (.*)", row) for row in text.splitlines())
-        return {int(row[1]): row[2] for row in rows if row}
+        lines = await self.text(path, revision)
+        return dict(list(enumerate(lines, 1))[start - 1:end])
 
 
 def local(pr, calls):
@@ -52,10 +51,8 @@ def local(pr, calls):
         return None
     base, history = (resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history"))
     budget = policy()
-    options = dict(exclude=tuple(pr.get("exclude") or ()), history=history, output_bytes=budget.tool_output_bytes)
-    repo = RepoTools(head, base, max_calls=calls, max_bytes=budget.repository_bytes, **options)
-    checker = RepoTools(head, base, **options)  # Checking evidence never spends the agent's budget.
-    return repo, lambda **args: asyncio.to_thread(checker.read_file, **args)
+    return RepoTools(head, base, exclude=tuple(pr.get("exclude") or ()), history=history, max_calls=calls,
+                     max_bytes=budget.repository_bytes, output_bytes=budget.tool_output_bytes)
 
 
 def hosted(sandbox, calls):
@@ -81,10 +78,7 @@ def hosted(sandbox, calls):
                 return text
         return invoke
 
-    async def read(**args):
-        return json.loads(await sandbox.call("read_file", args=args, output_bytes=budget.tool_output_bytes))["text"]
-
-    return Codebase(RepoTools(".").tools(wrap=wrap), reads, read, sandbox.bash, lambda: sandbox.lost)
+    return Codebase(RepoTools(".").tools(wrap=wrap), reads, sandbox.text, sandbox.bash, lambda: sandbox.lost)
 
 
 @asynccontextmanager
@@ -95,10 +89,9 @@ async def open_codebase(pr, files, sandbox=None):
         try:
             if sandbox:
                 codebase = hosted(await sandbox.open(), calls)
-            elif found := local(pr, calls):
-                repo, read = found
+            elif repo := local(pr, calls):
                 shell = await stack.enter_async_context(lazy_shell(repo))
-                codebase = Codebase(repo.tools(), repo.reads, read, shell)
+                codebase = Codebase(repo.tools(), repo.reads, partial(asyncio.to_thread, repo.text), shell)
         except Exception as error:
             print("codebase unavailable", type(error).__name__, flush=True)
         wanted = sandbox or pr.get("snapshot")

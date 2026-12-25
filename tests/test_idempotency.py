@@ -133,7 +133,7 @@ class RestartTests(unittest.TestCase):
         with patch("garmrr.services.review.Sandbox", sandbox):
             self.event(EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
         self.assertEqual(len(self.reviewed), 3)
-        (repository, base, head, _, paths, _), = made
+        (repository, base, head, _, paths, *_), = made
         self.assertEqual((repository, base, head, len(paths)), ("o/r", "c" * 40, "a" * 40, 3))
 
 

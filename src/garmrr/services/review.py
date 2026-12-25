@@ -180,7 +180,7 @@ def open_source(target, pr, batches):
         return nullcontext(), False
     pull, names = target.pull, [f["filename"] for batch in batches for f in batch]
     if settings.backend == "sprites":
-        return Sandbox(pull.repo, target.base, target.sha, pr["exclude"], names, target.token), True
+        return Sandbox(pull.repo, target.base, target.sha, pr["exclude"], names, target.token, pull.text), True
     if snapshot := prepare(pull.api, pull.repo, target.base, target.sha, names, pr["exclude"]):
         pr["snapshot"] = snapshot
     return nullcontext(), bool(snapshot)

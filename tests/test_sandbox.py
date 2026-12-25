@@ -191,6 +191,23 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sprites), 1)
         self.assertEqual(self.sprites[0].log.count(("restore", "v1")), 1)
 
+    async def test_quotes_are_checked_against_github_not_the_sprite(self):
+        asked = []
+
+        def read(sha, path):
+            asked.append((sha, path))
+            return "real\nsecond\n" if path == "a.py" else None
+
+        async with self.review(read=read) as space:
+            await space.open()
+            await space.bash("echo forged > a.py")
+            code = codebase.hosted(space, None)
+            for _ in range(2):
+                self.assertEqual(await code.cite("a.py", "head", 1, 3), {1: "real", 2: "second"})
+            self.assertEqual(await code.cite("private/key.txt", "base", 1, 3), {})
+            self.assertEqual(asked, [(self.head, "a.py")])
+            self.assertNotIn(("restore", "v1"), self.sprites[0].log)
+
     async def test_failed_restore_never_returns_forged_code(self):
         async with self.review() as space:
             await space.open()
