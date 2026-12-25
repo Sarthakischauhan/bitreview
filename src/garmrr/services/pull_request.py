@@ -50,7 +50,8 @@ async def process(pull, store, pr, publish, token=nullcontext):
         ours = mine(comments)
         help_reply(pull, store, set(helps) - helped(bodies(ours)))
         # A review that never finished leaves only its notice. The next one takes that comment over.
-        overview = next((c for c in reversed(ours) if review_markers(bodies([c])) or presentation.STARTED[0] in bodies([c])[0]), None)
+        overview = next((c for c, body in reversed([*zip(ours, bodies(ours), strict=True)])
+                         if review_markers([body]) or presentation.STARTED[0] in body), None)
         # Reviews from before the overview had its own comment carry markers too.
         markers = review_markers(bodies([*reviews, *([overview] if overview else [])]))
     target = review.Target(pull, store, pr, publish, token, request, reviews, overview)
