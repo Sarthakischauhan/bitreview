@@ -174,10 +174,10 @@ test("an event that ran out of retries is reported before it is dropped", async 
     return new Response(null, {status});
   });
   const send = payload => worker.queue({queue: "garmrr-failed", messages: [{body: {delivery: "abc", payload},
-    ack: () => events.push("ack"), retry: () => events.push("retry")}]}, {ALERT_URL: "https://alerts.invalid/hook"});
+    ack: () => events.push("ack"), retry: ({delaySeconds}) => events.push(delaySeconds)}]}, {ALERT_URL: "https://alerts.invalid/hook"});
   await send({repository: {full_name: "o/r"}, pull_request: {number: 2}});
   assert.match(events[0], /o\/r#2.*abc/);
-  assert.equal(events[1], "retry");
+  assert.ok(events[1] * 100 > 24 * 3600);  // wrangler.jsonc allows 100 retries, and the queue keeps a message for a day.
   status = 200;
   await send({repository: {full_name: "o/r"}, issue: {number: 3}});
   assert.match(events[2], /o\/r#3/);

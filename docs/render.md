@@ -113,7 +113,7 @@ Render Free sleeps after idle time and can restart unexpectedly. Local SQLite ca
 
 The Worker requests `/readyz` every five minutes from 20:00 to 08:00 UTC, which is noon to midnight Pacific in winter and an hour later in summer. Two misses in a row send one alert, and the next success sends another. Change the hours in `triggers.crons` in `edge/wrangler.jsonc`. The pings keep Render awake for about 380 of the 750 free hours a month. All day would use 744. Outside those hours an event still wakes Render.
 
-An event that lands in garmrr-failed sends an alert at any hour, naming the pull request. The Worker then removes it from that queue. Comment `/garmrr` on the pull request to run it again.
+An event that lands in garmrr-failed sends an alert at any hour, naming the pull request. The Worker then removes it from that queue. If the alert cannot be sent, it tries again every 15 minutes until the message expires. Comment `/garmrr` on the pull request to run it again.
 
 Nothing here notices GitHub failing to reach the Worker, for example after a wrong webhook URL. Check the app's Recent Deliveries for that.
 

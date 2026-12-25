@@ -63,7 +63,8 @@ async function lost(batch, env) {
       await alert(env, `Garmrr gave up on ${payload.repository.full_name}#${number}. Comment /garmrr there to try again. GitHub delivery: ${delivery}`);
       msg.ack();
     } catch {
-      msg.retry({delaySeconds: 60});
+      // 100 retries at this pace outlast the day that the queue keeps a message.
+      msg.retry({delaySeconds: 900});
     }
   }
 }
