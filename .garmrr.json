@@ -1,3 +1,6 @@
 {
-  "approve": true
+  "approve": true,
+  "rules": [
+    "Report each new or renamed file whose name breaks File names in AGENTS.md, and new code in a layer where AGENTS.md says it does not belong. Medium severity. Say which rule and the better name or place. Skip matters of taste that AGENTS.md does not settle."
+  ]
 }

@@ -14,15 +14,26 @@ Hosts restart and lose their disk. GitHub is the durable record, and every step 
 Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. Everyone may use `models`.
 
 - `services/`: use cases. They decide. No HTTP calls and no environment variables here.
-- `adapters/`: one module per outside system. No decisions, no eval code.
+- `cli/`: the `garmrr` command. Like `api`, it only calls down.
+- `adapters/`: one module or package per outside system. No decisions, no eval code.
   All reads and writes on a pull request go through `adapters/github/pull_request.py`.
 - `settings.py`: every setting from the environment and `runs.yaml`. Only adapters read their own credentials.
 - `repositories/`: all SQL.
 - `models/`: data, rules, parsing and wording. No I/O.
-- `agent/`: the prompt, its skills and its tools. It never sees GitHub or its credentials.
+- `agent/`: what the agent can be asked (`sessions.py`), its prompts, skills and tools. It never sees GitHub or its credentials.
 - `edge/`: the Worker and Durable Object. `evals/`: offline scoring, never imported by the package.
 
-`tests/test_boundaries.py` enforces this. If it fails, move the code instead of loosening the test.
+Only `app.py` and `settings.py` sit outside a layer.
+
+## File names
+
+- Name a file after what it holds or does, in the words the code uses: `verdict.py`, `feedback.py`.
+  Not after a role (`responder.py`, `helpers.py`, `manager.py`). If no plain name fits, the code belongs somewhere else.
+- A tool file has the name of its tool: `agent/tools/settle.py` holds `settle`.
+- Files that help one adapter start with its name, such as `symphony_trace.py`.
+- Python files use snake_case. Guides go in `docs/`. The root holds only what GitHub or a tool looks for there.
+
+`tests/test_boundaries.py` enforces this and where code goes. If it fails, move the code instead of loosening the test.
 
 ## Rules
 
@@ -53,7 +64,8 @@ Tests need no keys. Never commit `.env` or `app.pem`. Commits carry only the per
 
 ## Read when you need it
 
-- `SETUP.md`: run it, or test one part of it.
-- `docs/architecture.md`: event lifecycle, commands and data boundaries.
+- `CONTRIBUTING.md`: the package layout, and how to test one part.
+- `docs/setup.md`: run it. `docs/usage.md`: commands, settings and verdicts.
+- `docs/architecture.md`: what happens to an event, limits, sandboxes and tracing.
 - `docs/render.md`: hosting, failure behavior and limits.
 - `evals/README.md`: before changing the prompt or a tool.
