@@ -58,14 +58,16 @@ def watched(stream, seconds):
             async with aclosing(stream(*args, **options)) as source:
                 try:
                     while True:
-                        # Around each step, not the loop, so time spent by the caller cannot be cancelled here.
+                        # Around each step, not the loop, so that it never cancels the caller.
                         async with asyncio.timeout_at(deadline):
                             event = await anext(source)
                         if event.type == "retry":  # Symphony starts the call again itself, perhaps after a rate limit.
                             deadline = now() + (event.retry_after or 0) + seconds
                         else:
                             started = True
+                        given = now()
                         yield event
+                        deadline += now() - given  # The caller's own time does not count.
                 except StopAsyncIteration:
                     return
                 except TimeoutError:

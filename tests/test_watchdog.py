@@ -95,6 +95,14 @@ class Watchdog(unittest.IsolatedAsyncioTestCase):
         record = await self.run_session(limited)
         self.assertEqual((record["output_text"], self.provider.calls), ("Done.", 1))
 
+    async def test_time_spent_by_the_caller_does_not_count(self):
+        provider = Provider(lambda: (text("a"), LIMIT / 20, *answer()))
+        seen = []
+        async for event in symphony.watched(provider.stream, LIMIT)("m", []):
+            seen.append(event.type)
+            await asyncio.sleep(LIMIT * 1.2)
+        self.assertEqual(seen, ["text_delta", "text_delta", "done"])
+
     def test_the_default_is_two_minutes(self):
         self.assertEqual(RunPolicy().model_call_seconds, 120)
 
