@@ -1,5 +1,6 @@
 *
 !worker.mjs
+!chips.mjs
 !health.mjs
 !owner.mjs
 !signature.mjs

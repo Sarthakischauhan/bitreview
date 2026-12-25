@@ -183,3 +183,16 @@ test("an event that ran out of retries is reported before it is dropped", async 
   assert.match(events[2], /o\/r#3/);
   assert.equal(events[3], "ack");
 });
+
+test("a chip is drawn for any model name and nothing else gets in", async () => {
+  const get = path => worker.fetch(new Request("https://worker.invalid" + path), {});
+  const known = await get("/chips/openai/gpt-6.1-terra.svg"), other = await get("/chips/ollama/Qwen_3:8b.svg");
+  assert.equal(known.headers.get("Content-Type"), "image/svg+xml");
+  assert.match(await known.text(), /^<svg .*<title>gpt-6\.1-terra<\/title>.*scale.*<\/svg>$/);
+  const plain = await other.text();
+  assert.match(plain, /<title>Qwen_3:8b<\/title>/);
+  assert.doesNotMatch(plain, /scale|undefined|NaN/);
+  assert.doesNotMatch(await (await get("/chips/constructor/x.svg")).text(), /scale/);
+  for (const path of ["/chips/openai/%3Cscript%3E.svg", "/chips/openai/a b.svg", "/chips/openai/.png", "/chips/x.svg", "/chips/openai/" + "a".repeat(81) + ".svg"])
+    assert.equal((await get(path)).status, 404, path);
+});

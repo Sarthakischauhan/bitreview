@@ -29,7 +29,7 @@ def accepted(comments):
 def commands(comments):
     """Latest review request id, full flag, pause state and help comment ids.
 
-    Words after a command are ignored, and /garmrr followed by anything else asks for a review.
+    /garmrr followed by anything else asks for a review. See focus for those words.
     """
     request, full, paused, helps = 0, False, False, []
     for c in accepted(comments):
@@ -42,6 +42,14 @@ def commands(comments):
         else:
             request, full = c["id"], kind == "full"
     return request, full, paused, helps
+
+
+def focus(body):
+    """What someone asked a review to look at: "/garmrr full check the cache" is "check the cache"."""
+    words = body.split()[1:]
+    if words and (word := words[0].lower().strip(".,!?:")) and TRICKS.get(word, word) in ("review", "full"):
+        words = words[1:]
+    return " ".join(words)[:500]
 
 
 def review_markers(bodies):

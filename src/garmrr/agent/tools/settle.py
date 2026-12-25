@@ -2,6 +2,7 @@
 
 from core_harness import Tool
 
+from garmrr.agent.tools.files import is_test
 from garmrr.agent.tools.report import check_evidence, evidence_schema
 from garmrr.models.diff import squash
 from garmrr.models.text import sanitize
@@ -24,9 +25,11 @@ class Settler:
             await check_evidence(self.cite, evidence)
             if any(item["revision"] != "head" for item in evidence):
                 raise ValueError("quote code from head")
+            if outcome == "not_a_bug" and self.open[id].get("proven"):
+                raise ValueError("a test reproduced this bug, so it was one")
             if outcome == "fixed" and not changed(self.open[id], evidence):
-                raise ValueError("nothing you quoted changed since the finding, so it was not fixed there. Quote a whole line of "
-                                 "the change that fixes it. If the code was right all along, the outcome is not_a_bug. If "
+                raise ValueError("nothing you quoted changed since the finding, and a new test fixes nothing. Quote a whole line "
+                                 "of the change that fixes it. If the code was right all along, the outcome is not_a_bug. If "
                                  "only its indentation changed, leave the finding open")
         except (ValueError, TypeError, AttributeError) as error:
             return f"refused: {error}"
@@ -56,5 +59,6 @@ def changed(finding, evidence):
         return True
     gained, lost = edits
     # Long source lines are clipped when read, so compare only their start.
-    quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in evidence}
+    quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in evidence
+              if item["path"] == finding["path"] or not is_test(item["path"])}
     return finding.get("code") in lost or not quoted.isdisjoint(line[:200] for line in gained)

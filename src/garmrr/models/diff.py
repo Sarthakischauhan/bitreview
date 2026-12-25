@@ -98,6 +98,8 @@ def review_input(pr, files):
     if pr.get("open_findings"):
         data["open_findings"] = [
             {k: f[k] for k in ("id", "path", "line", "body", "replies") if k in f} for f in pr["open_findings"]]
+    if pr.get("focus"):
+        data["focus"] = pr["focus"]
     if pr.get("so_far"):
         data["so_far"] = pr["so_far"]
     return data, anchors
