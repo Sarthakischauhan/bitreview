@@ -15,7 +15,7 @@
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
-| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests |
+| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests. `health.mjs` checks garmrr on a schedule and sends alerts |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.

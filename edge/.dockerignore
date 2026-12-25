@@ -1,5 +1,6 @@
 *
 !worker.mjs
+!health.mjs
 !owner.mjs
 !signature.mjs
 !wrangler.jsonc
