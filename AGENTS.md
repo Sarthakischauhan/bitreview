@@ -20,10 +20,23 @@ Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. 
 - `settings.py`: every setting from the environment and `runs.yaml`. Only adapters read their own credentials.
 - `repositories/`: all SQL.
 - `models/`: data, rules, parsing and wording. No I/O.
-- `agent/`: what the agent can be asked (`sessions.py`), its prompts, skills and tools. It never sees GitHub or its credentials.
+- `agent/`: the agent and nothing else. See below.
 - `edge/`: the Worker and Durable Object. `evals/`: offline scoring, never imported by the package.
 
 Only `app.py` and `settings.py` sit outside a layer.
+
+Each layer has a README that says what belongs there and names its files. Read it before you add a file, and update it
+in the same change.
+
+## What an agent is
+
+An agent is its `prompts/`, `skills/`, `tools/` and one file, `agent.py`, that puts them together and runs it.
+`src/garmrr/agent/` holds only those four.
+
+- Advice goes in a prompt or a skill. A rule that must hold goes in the tool that enforces it.
+- Whatever the agent needs is handed to it. `services/codebase.py` opens the code and the sandbox.
+- It imports `models`, `settings` and `adapters/symphony.py`, which runs the session. No GitHub, sandbox or credentials.
+- Anything else goes elsewhere: decisions in `services/`, rules that need no agent in `models/`.
 
 ## File names
 

@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 
@@ -340,9 +340,11 @@ class WorkerTests(unittest.TestCase):
     def test_review_is_traced_and_passes_the_sandbox(self):
         sandbox, pr = object(), {"title": "t", "review_id": "r1"}
         with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
+                patch("garmrr.services.batches.open_codebase", MagicMock()) as opened, \
                 patch("garmrr.services.batches.span") as span:
             asyncio.run(batches.review_batch(pr, [], sandbox, None))
-        self.assertEqual(run.call_args.args[1:], (pr, [], sandbox, None))
+        opened.assert_called_once_with(pr, [], sandbox)
+        self.assertEqual(run.call_args.args[1:], (pr, [], opened.return_value.__aenter__.return_value, None))
         self.assertEqual((span.call_args.args, span.call_args.kwargs), (("garmrr.review",), {"review_id": "r1"}))
 
 

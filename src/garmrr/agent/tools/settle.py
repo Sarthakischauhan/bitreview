@@ -2,9 +2,9 @@
 
 from core_harness import Tool
 
-from garmrr.agent.evidence import check, schema
 from garmrr.agent.tools.files import is_test
 from garmrr.models.diff import edits, squash
+from garmrr.models.evidence import check, schema
 from garmrr.models.text import sanitize
 
 REASON_CHARS = 600

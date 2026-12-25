@@ -20,12 +20,11 @@ from urllib.parse import unquote
 
 from evals import ROOT, grade
 from evals.cassettes import cassettes
-from garmrr import agent
 from garmrr.adapters.github.content import base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
-from garmrr.services.batches import batch_rules, select
+from garmrr.services.batches import batch_rules, review_batch, select
 from garmrr.settings import Settings, policy
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony", "garmrr"}
@@ -175,7 +174,7 @@ async def review_case(case, args, root):
             pr["rules"] = batch_rules(config, batch)
             pr["base_context"] = base_context(repo, "", "base", batch)
             with cassettes(args.cassettes, args.cassette_mode) as tape:
-                report = await agent.review(args.model, dict(pr), batch)
+                report = await review_batch(dict(pr), batch, model=args.model)
             log += tape.records
             result["summary"].append(report["summary"])
             comments += report["comments"]

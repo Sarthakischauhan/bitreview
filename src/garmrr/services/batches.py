@@ -10,6 +10,7 @@ from garmrr import agent
 from garmrr.adapters.github.content import base_context
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.diff import review_input
+from garmrr.services.codebase import open_codebase
 from garmrr.settings import Settings, policy
 
 SO_FAR = "showing what was found so far"
@@ -88,10 +89,12 @@ def select(files, config):
     return batches, skipped, excluded
 
 
-async def review_batch(pr, files, sandbox=None, seconds=None):
+async def review_batch(pr, files, sandbox=None, seconds=None, model=None):
+    """Open the code and let the agent review these files. The server, the command line and the evals all start here."""
     with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
-        report = await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+        async with open_codebase(pr, files, sandbox) as codebase:
+            report = await agent.review(model or Settings.load().model, pr, files, codebase, seconds)
         annotate(observation, output=report)
         return report
 

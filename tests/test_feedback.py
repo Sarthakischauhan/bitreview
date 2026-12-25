@@ -9,9 +9,10 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.adapters.github.pull_request import PullRequest
-from garmrr.agent import prompts, review
+from garmrr.agent import prompts
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
+from garmrr.services.batches import review_batch
 from garmrr.services.feedback import learn
 
 BOT = {"login": "app[bot]"}
@@ -84,7 +85,7 @@ class LearningTests(unittest.TestCase):
     def test_dry_run_prints_what_it_would_post(self):
         finding = dict(path="a.py", line=1, side="RIGHT", severity="high", proven=False, body="Null deref")
 
-        async def agent_review(model, pr, files, sandbox=None, seconds=None):
+        async def agent_review(model, pr, files, codebase, seconds):
             return {"summary": "Change", "comments": [finding]}
 
         posts, out = [], io.StringIO()
@@ -97,7 +98,7 @@ class LearningTests(unittest.TestCase):
     def run_process(self, broken=False):
         posts, sent = [], []
 
-        async def agent_review(model, pr, files, sandbox=None, seconds=None):
+        async def agent_review(model, pr, files, codebase, seconds):
             sent.append(pr)
             return {"summary": "Change", "comments": []}
 
@@ -118,6 +119,6 @@ class LearningTests(unittest.TestCase):
     def test_agent_sees_rejected_feedback(self):
         record = {"model": "m:x", "output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
         with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
-            asyncio.run(review("m:x", dict(pr, rejected=["Race"]), files))
+            asyncio.run(review_batch(dict(pr, rejected=["Race"]), files, model="m:x"))
         self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.REVIEW)

@@ -2,8 +2,8 @@
 
 from core_harness import Tool
 
-from garmrr.agent import evidence
 from garmrr.agent.tools.prove import Fix
+from garmrr.models import evidence
 from garmrr.models.comment import comment, heading
 
 OPTIONAL = {"side", "start_line", "suggestion", "proof"}

@@ -42,13 +42,13 @@ That reviews the pull request in one process, with no server or queue, and print
 | --- | --- |
 | `src/garmrr/app.py` | Starts the server: settings check, routes, health and Sprite cleanup |
 | `src/garmrr/settings.py` | Every setting from the environment and `runs.yaml` |
-| `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
-| `src/garmrr/cli/` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
-| `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
-| `src/garmrr/agent/` | The agent. `sessions.py` holds what it can be asked: `review` and `answer`. Beside it are its prompts, skills and tools, the code it can read (`codebase.py`) and the check on what it quotes (`evidence.py`) |
-| `src/garmrr/adapters/` | Outside systems: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
-| `src/garmrr/repositories/` | Everything stored in SQLite |
-| `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, `.garmrr.json`, verdicts, and all wording and emoji |
+| [`src/garmrr/api/`](src/garmrr/api/README.md) | The one route, `/jobs` |
+| [`src/garmrr/cli/`](src/garmrr/cli/README.md) | The `garmrr` command |
+| [`src/garmrr/services/`](src/garmrr/services/README.md) | What garmrr does: decide on a review, run it, post it, answer replies |
+| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, skills, tools and the file that runs them |
+| [`src/garmrr/adapters/`](src/garmrr/adapters/README.md) | Outside systems: GitHub, Symphony, sandboxes, Cloudflare, Langfuse |
+| [`src/garmrr/repositories/`](src/garmrr/repositories/README.md) | Everything stored in SQLite |
+| [`src/garmrr/models/`](src/garmrr/models/README.md) | Data and rules with no I/O, and all wording |
 | `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` leases pull requests, `health.mjs` checks garmrr and sends alerts, `chips.mjs` draws model names |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
 | `tests/`, `deploy/`, `site/` | Tests, deployment helpers and the website |
@@ -59,4 +59,5 @@ That reviews the pull request in one process, with no server or queue, and print
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/), such as `fix(review): ...`. CI checks every commit.
 - Say what changed, why, how and what you checked.
+- Contributions are under the [MIT license](LICENSE).
 - garmrr reviews every pull request here. Reply to a finding if you think it is wrong.

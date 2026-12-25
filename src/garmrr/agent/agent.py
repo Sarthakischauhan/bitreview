@@ -1,9 +1,8 @@
-"""What the agent can be asked to do. Each function runs one Symphony session with its own prompt."""
+"""Put the prompt and tools together and run the agent. Each function is one Symphony session."""
 
 import json
 
 from garmrr.adapters import symphony
-from garmrr.agent.codebase import open_codebase
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.label import Labeler
 from garmrr.agent.tools.prove import Prover
@@ -15,8 +14,8 @@ from garmrr.models.diff import review_input
 from garmrr.settings import policy
 
 
-async def review(model, pr, files, sandbox=None, seconds=None):
-    """Review one batch of changed files.
+async def review(model, pr, files, codebase, seconds=None):
+    """Review one batch of changed files. codebase is what the agent can read and run, see services/codebase.py.
 
     seconds is the time left for this pull request. Findings made before it runs out are kept.
     """
@@ -26,31 +25,29 @@ async def review(model, pr, files, sandbox=None, seconds=None):
         raise ValueError("Patch exceeds budget")
     limits = budget.limits("review")
     # The call budget covers exploration only, so a confirmed bug can always be reported.
-    calls = limits.pop("max_tool_calls")
+    limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
-    async with open_codebase(pr, data["patches"], calls, sandbox) as codebase:
-        prover = Prover(codebase.shell) if codebase.shell else None
-        reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
-        writer = Writer()
-        labeler = Labeler(pr.get("available_labels") or ())
-        settler = Settler(pr.get("open_findings") or (), codebase.cite)
-        tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), writer.tool(),
-                 *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
-        record = await symphony.complete(
-            model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
-                comments=reporter.comments, rejected=reporter.rejected,
-                files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, review=writer.text,
-                labels=labeler.picked, settled=settler.settled,
-            ),
-        )
-        warning = codebase.warning
+    prover = Prover(codebase.shell) if codebase.shell else None
+    reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
+    writer = Writer()
+    labeler = Labeler(pr.get("available_labels") or ())
+    settler = Settler(pr.get("open_findings") or (), codebase.cite)
+    tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), writer.tool(),
+             *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
+    record = await symphony.complete(
+        model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
+            comments=reporter.comments, rejected=reporter.rejected,
+            files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, review=writer.text,
+            labels=labeler.picked, settled=settler.settled,
+        ),
+    )
     # Replayed sessions have no live tools, so findings always come from the record.
     outcome = record["outcome"]
     coverage = dict(mode=codebase.mode, tool_calls=len(record.get("tool_calls") or ()),
                     files_read=outcome["files_read"], proofs=outcome["proofs"])
-    if warning:
-        coverage["warning"] = warning
+    if codebase.warning:
+        coverage["warning"] = codebase.warning
     session = dict(model=record["model"], session=record.get("session_id"), elapsed=record.get("elapsed"),
                    usage=record.get("usage", {}))
     stopped = record.get("stopped")

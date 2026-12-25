@@ -1,5 +1,5 @@
-"""The review agent. One Symphony loop whose tools enforce the rules."""
+"""The agent: its prompts, skills and tools, and agent.py, which puts them together and runs it."""
 
-from garmrr.agent.sessions import answer, review
+from garmrr.agent.agent import answer, review
 
 __all__ = ["answer", "review"]

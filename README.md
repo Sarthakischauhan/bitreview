@@ -50,3 +50,7 @@ flowchart TD
 ```
 
 The agent runs on [Symphony](https://github.com/Sarthakischauhan/symphony). `docker compose up` runs the same pieces on one machine. [How garmrr works](docs/architecture.md) has the details, and [evals](evals/README.md) shows how its reviews are measured.
+
+## License
+
+[MIT](LICENSE)

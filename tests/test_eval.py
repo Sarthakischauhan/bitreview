@@ -187,7 +187,7 @@ class Runner(unittest.TestCase):
     def test_tools_snapshot(self):
         seen = {}
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             root = Path(os.environ["SNAPSHOT_ROOT"])
             seen.update(pr=pr, root=root, files=files)
             seen["head"] = (root / pr["snapshot"]["head"] / "billing/invoice.py").read_text()
@@ -220,7 +220,7 @@ class Runner(unittest.TestCase):
     def test_diff_mode_and_errors(self):
         calls = []
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             calls.append(pr)
             if pr["title"].startswith("Turn job"):
                 raise RuntimeError("model failed")
@@ -248,7 +248,7 @@ class Runner(unittest.TestCase):
         case["head"]["big.txt"] = "x\n" * 30000
         args = replay.parser().parse_args(["--cassette-mode", "live"])
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with patch("garmrr.agent.review", review):
@@ -262,7 +262,7 @@ class Runner(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay.check(dict(case, defects=[dict(defect, side="RIGHT")]))
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": [
                 {"path": "guard.py", "line": 2, "side": "LEFT", "severity": "high", "body": "b"}]}
 
@@ -271,7 +271,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((out["error"], grade.grade(out)["found"]), (None, ["d"]))
 
     def test_pins(self):
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
