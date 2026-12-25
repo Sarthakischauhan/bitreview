@@ -25,6 +25,8 @@ FIXED, WITHDRAWN = "<!-- garmrr-fixed -->", "<!-- garmrr-withdrawn -->"
 UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
 
 BLOCKED = "Fix the high findings before merging."
+NOT_RESOLVED = ("<sub>GitHub did not let Garmr resolve this conversation. The app needs the **Contents: Read and write** "
+                "permission for that.</sub>")
 TREATS = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
 SETTLE = ("Garmr checks open findings again on every push. To settle one yourself, resolve its thread or 👎 it, "
           "then comment `/garmrr`.")
@@ -63,11 +65,35 @@ def reply(text):
     return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
 
 
-def settled(sha, outcome, reason):
-    """The last word on a finding, with what convinced the agent."""
-    if outcome == "fixed":
-        return f"{FIXED}\n🐾 **Fixed.** Garmr went back at `{sha[:7]}` and the scent is gone.\n\n{reason}"
-    return f"{WITHDRAWN}\n🐾 **Withdrawn.** There was no squirrel, this was not a bug.\n\n{reason}"
+def settled(sha, finding, resolved, url):
+    """The last word on a finding: what convinced the agent and the change that did it. GitHub links commit ids."""
+    stuck = None if resolved else NOT_RESOLVED
+    if finding["outcome"] != "fixed":
+        said = f"{WITHDRAWN}\n🐾 **Withdrawn.** There was no squirrel, this was not a bug."
+        return "\n\n".join(filter(None, (said, finding["reason"], stuck)))
+    fix, commit, repo = finding["fix"], finding["fixed_by"], url.rpartition("/pull/")[0]
+    where = fix and ":".join(str(part) for part in (fix["path"], fix["line"]) if part)
+    rows = "\n".join(fix["rows"]) if fix else ""
+    fence = "`" * max(3, 1 + max(map(len, re.findall("`+", rows)), default=0))
+    return "\n\n".join(filter(None, (
+        f"{FIXED}\n🐾 **Fixed{f' in {commit}' if commit else ''}.** The scent is gone.",
+        finding["reason"],
+        fix and f"What changed in `{where.replace('`', '')}`:\n\n{fence}diff\n{redact(rows)}\n{fence}",
+        f"[Everything changed since this finding]({repo}/compare/{finding['commit']}...{sha})",
+        stuck,
+    )))
+
+
+def closed(findings, url):
+    """Which earlier findings this review closed, and why."""
+    def result(finding):
+        if finding["outcome"] != "fixed":
+            return "Withdrawn, not a bug"
+        return f"Fixed in {finding['fixed_by']}" if finding["fixed_by"] else "Fixed"
+
+    rows = [f"| [{cell(title(f))}]({url}#discussion_r{f['comment']}) | {result(f)} | {cell(' '.join(f['reason'].split()))} |"
+            for f in findings]
+    return "\n".join(["**Closed since the last review**", "", "| Finding | Result | Why |", "| --- | --- | --- |", *rows])
 
 
 def chips(finding):
@@ -133,8 +159,12 @@ def cell(text):
     return text.replace("|", "\\|")
 
 
+def title(finding):
+    return finding["body"].partition("\n")[0].strip("*")
+
+
 def table(findings):
-    rows = [f"| {chips({'severity': f['severity']})} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
+    rows = [f"| {chips({'severity': f['severity']})} | {cell(title(f))} "
             f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 
@@ -145,13 +175,11 @@ def about(body):
     return found and found[1]
 
 
-def notes(sha, since, reviewed, warnings, fixed, withdrawn, skipped, excluded, images, patches_only, patchy, known):
+def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known):
     """What the review covers, and every reason that something went unchecked."""
     covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
     return [covers, *warnings, *(text for applies, text in (
         (images, f"Did not open {count(images, 'image')}"),
-        (fixed, f"{count(fixed, 'earlier bug')} fixed"),
-        (withdrawn, f"{count(withdrawn, 'earlier finding')} withdrawn"),
         (skipped, f"Skipped {count(skipped, 'file')}"),
         (excluded, f"Left out {count(excluded, 'file')} that `.garmrr.json` excludes"),
         (patches_only, "Saw only the patches, not the rest of the code"),
@@ -168,7 +196,7 @@ def started(sha, shown):
     return "\n\n".join(filter(None, [notice, earlier]))
 
 
-def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True, edge=None):
+def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True, edge=None, done=None):
     """The one comment that is kept up to date: how it went, what the agent wrote, every open finding. The rest is folded.
 
     known is False when GitHub could not say which earlier findings are still open.
@@ -178,6 +206,7 @@ def overview(marker, verdict, findings, review, details, model=None, reviewed=0,
         f"{marker}\n## 🐾 {headline(verdict, findings, reviewed, known)}",
         review and "\n".join([ABOUT[0], review, ABOUT[1]]),
         findings and table(findings),
+        done,
         fold(" ".join(filter(None, ("About this review", model and model_chip(model, edge)))),
              "\n".join(f"- {n}" for n in details)),
     ]))
