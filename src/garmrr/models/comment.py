@@ -18,9 +18,9 @@ def comment(finding, anchors, proof=None):
     path, line, side = finding["path"], finding["line"], SIDES.get(finding.get("side") or "head")
     if side is None:
         raise ValueError('side must be "head" for an added line or "base" for a removed line')
-    if (path, None, "RIGHT") in anchors:  # Only renamed, so the comment is about the whole file.
+    if (path, None, "RIGHT") in anchors:  # No lines to point at, so the comment is about the whole file.
         if finding.get("suggestion") is not None:
-            raise ValueError(f"{path} was only renamed, so describe the fix and omit suggestion")
+            raise ValueError(f"{path} has no changed lines, so describe the fix and omit suggestion")
         line, side, finding = None, "RIGHT", dict(finding, start_line=None)
     elif type(line) is not int or (path, line, side) not in anchors:
         raise ValueError(f"{path}:{line} is not a changed line. Use an added line, or a removed line with side base")

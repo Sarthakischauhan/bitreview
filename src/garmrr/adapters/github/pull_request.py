@@ -5,6 +5,7 @@ import os
 import httpx
 
 from garmrr.adapters.github.auth import pages
+from garmrr.models.diff import notice
 
 STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -57,12 +58,15 @@ class PullRequest:
         return pages(self.api, f"{self.root}/pulls/comments/{comment_id}/reactions")
 
     def files(self, base, head):
-        """Changed files with their patches. A pure rename gets a patch that says so, because GitHub sends none.
+        """Changed files with their patches. Where GitHub sends none, the patch says in words what happened, if that is safe.
 
-        An edited binary looks the same in GitHub's list, so the content must match the commit
-        the pull request started from. The base branch may have moved on since.
+        A rename and an edited binary look the same in GitHub's list, so for a rename the content must match
+        the commit the pull request started from. The base branch may have moved on since.
         """
         files = list(pages(self.api, self.path + "/files"))
+        for file in files:
+            if said := notice(file):
+                file["patch"] = said
         moved = [f for f in files if f.get("status") == "renamed" and not f.get("changes") and not f.get("patch")]
         if not moved:
             return files

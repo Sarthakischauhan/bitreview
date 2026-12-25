@@ -98,7 +98,7 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 | Looks safe to merge | Every changed file was reviewed with repository tools and no finding is open | Approves with `"approve": true` |
 | Your call | Only medium findings are open | Comment |
 | Fix before merging | A high finding is open | Requests changes with `"block": true` |
-| Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable | Comment |
+| Can't say | Files were excluded or skipped, a limit was hit or tools were unavailable. A changed binary other than an image counts as skipped | Comment |
 
 - Findings from earlier reviews count until someone resolves the thread, with write access reacts 👎, or replies as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.

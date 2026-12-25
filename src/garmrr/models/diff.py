@@ -2,11 +2,33 @@
 
 import re
 
+IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico")
+UNOPENED = "image, content not shown"
+EMPTY = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"  # Git's id for a file without content.
+
+
+def notice(file):
+    """What to say about a file that GitHub lists without any changed line, or None if that hides something.
+
+    Deleted and empty files have nothing left to read, and an image cannot run. Any other binary could, so it stays
+    unreviewed. A large text file has no patch either, but GitHub counts its changed lines.
+    """
+    if file.get("patch") or file.get("changes"):
+        return None
+    status = file.get("status")
+    if status == "removed":
+        return "deleted, it had no lines to show"
+    if file.get("sha") == EMPTY:
+        return f"{status}, the file is empty"
+    if status and file["filename"].lower().endswith(IMAGES):
+        return f"{UNOPENED}: {status}"
+    return None
+
 
 def changes(files):
     """Number every diff row. Anchors map (path, line, side) of a changed line to its hunk's first line.
 
-    A file that was only renamed has no lines, so its one anchor has line None and stands for the whole file.
+    A file without lines, such as one that was only renamed, has one anchor with line None for the whole file.
     """
     patches, anchors = [], {}
     for file in files:
