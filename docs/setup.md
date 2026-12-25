@@ -4,7 +4,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 
 ## 1. Register the GitHub App
 
-1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=write&issues=write&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment). Pick a unique name.
+1. Open [this prefilled form](https://github.com/settings/apps/new?name=garmrr&url=https://github.com/Sarthakischauhan/garmrr&public=false&webhook_active=true&pull_requests=write&contents=write&issues=write&events[]=pull_request&events[]=issue_comment&events[]=pull_request_review_comment&events[]=pull_request_review_thread). Pick a unique name.
 2. Fill in **Webhook URL** later (step 4); put any placeholder such as `https://example.com/webhook` for now.
 3. **Webhook secret:** run `openssl rand -hex 32` and paste the result. Keep it for `WEBHOOK_SECRET`.
 4. Check the form shows these, then create the app:
@@ -15,7 +15,7 @@ Run everything on your machine with Docker (step 3), or on free hosting with [Re
 | Contents | Read and write. garmrr never writes code: GitHub asks for this before an app may resolve a review conversation |
 | Issues | Read and write |
 | Metadata | Read (mandatory) |
-| Events | Pull request, Issue comment, Pull request review comment |
+| Events | Pull request, Issue comment, Pull request review comment, Pull request review thread |
 
 5. On the app page note the **App ID** and the **slug** in the public link. `BOT_LOGIN` is `<slug>[bot]`, which is `garmrr[bot]` for the `garmrr` app.
 6. Under **Display information**, upload `assets/garmrr-512.png` as the logo and set the badge background to `#6D3FD9`.

@@ -28,8 +28,8 @@ BLOCKED = "Fix the high findings before merging."
 NOT_RESOLVED = ("<sub>GitHub did not let Garmr resolve this conversation. The app needs the **Contents: Read and write** "
                 "permission for that.</sub>")
 TREATS = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
-SETTLE = ("Garmr checks open findings again on every push. To settle one yourself, resolve its thread or 👎 it, "
-          "then comment `/garmrr`.")
+SETTLE = ("Garmr checks open findings again on every push. To settle one yourself, resolve its conversation "
+          "or reply \"false positive\". After a 👎, comment `/garmrr`.")
 
 HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding with one:
 
@@ -167,6 +167,17 @@ def table(findings):
     rows = [f"| {chips({'severity': f['severity']})} | {cell(title(f))} "
             f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
+
+
+def recounted(shown, verdict, findings):
+    """An overview with a new headline and table. Everything else in it stays as the review wrote it."""
+    body = re.sub(r"\| \| Bug \| Where \|\n(?:\|.*\n)+\n", "", shown, count=1)
+    if not findings:
+        body = body.replace(f"\n- {SETTLE}\n- {TREATS}", "")
+    head = f"## 🐾 {headline(verdict, findings, reviewed=1, known=True)}"
+    body = re.sub(r"^## 🐾 .*$", lambda _: head, body, count=1, flags=re.M)
+    after = ABOUT[1] if ABOUT[1] in body else head
+    return body.replace(after, f"{after}\n\n{table(findings)}", 1) if findings else body
 
 
 def about(body):

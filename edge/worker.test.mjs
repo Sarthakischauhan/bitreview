@@ -33,6 +33,23 @@ test("enqueue only verified routing metadata and confirm matching completion", a
   assert.equal(retry, 2);
 });
 
+test("a conversation resolved by a person is queued, one resolved by an app is not", async () => {
+  const messages = [];
+  const env = {WEBHOOK_SECRET: "github", QUEUE_SECRET: "queue", BACKEND_URL: "https://example.invalid",
+               REVIEWS: {send: async msg => messages.push(msg)}};
+  const send = type => {
+    const body = JSON.stringify({action:"resolved", installation:{id:1}, repository:{full_name:"o/r"},
+                                 pull_request:{number:2}, thread:{comments:[{body:"private"}]}, sender:{type}});
+    return worker.fetch(new Request("https://worker.invalid/webhook", {method: "POST", body, headers: {
+      "X-Hub-Signature-256": sign("github", body), "X-GitHub-Event":"pull_request_review_thread", "X-GitHub-Delivery":"abc"}}), env);
+  };
+  assert.equal((await send("Bot")).status, 204);
+  assert.equal((await send("User")).status, 202);
+  assert.equal(messages.length, 1);
+  assert.deepEqual([messages[0].payload.action, messages[0].payload.pull_request.number], ["resolved", 2]);
+  assert.ok(!JSON.stringify(messages).includes("private"));
+});
+
 test("pending hands off to a delayed poll before ack, failed sends retain delivery", async t => {
   const events = [];
   const msg = {body:{delivery:"job"}, timestamp:new Date(), attempts:60,

@@ -10,6 +10,7 @@ What garmrr does. A service decides and calls the other packages for the rest, s
 | `batches.py` | Splits the files into batches and gives each to the agent |
 | `codebase.py` | Opens the code that the agent may read and run: a Sprite, a local copy or only the diff |
 | `sandbox.py` | Owns the Fly Sprite of a pull request. Nothing else creates or deletes one |
+| `overview.py` | Finds the overview comment, and counts its open bugs again when someone resolves a conversation |
 | `threads.py` | Answers replies to findings |
 | `feedback.py` | Reads what people thought of earlier findings, and which are still open |
 | `failures.py` | Tells the pull request when garmrr gave up |

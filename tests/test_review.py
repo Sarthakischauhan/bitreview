@@ -292,6 +292,7 @@ class ReviewTests(unittest.TestCase):
             patch("garmrr.adapters.github.auth.app_token", return_value="jwt"),
             patch("garmrr.services.pull_request.process") as process,
             patch("garmrr.services.threads.answer") as answer,
+            patch("garmrr.services.overview.recount") as self.recount,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
             asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), job, httpx.MockTransport(respond)))
@@ -309,6 +310,11 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(process.call_args.args[0].path, "/repos/o/r/pulls/7")
         self.assertEqual(process.call_args.args[2:], (dict(pr, number=7), True))
         answer.assert_not_called()
+        self.recount.assert_not_called()
+
+    def test_handle_a_resolved_conversation(self):
+        _, process, answer = self.handle((1, "o/r", 7, "recount"))
+        self.assertEqual((process.called, answer.called, self.recount.call_count), (False, False, 1))
 
     def test_handle_chat(self):
         _, process, answer = self.handle((1, "o/r", 7, "chat"))

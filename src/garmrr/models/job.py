@@ -7,4 +7,4 @@ class Job(NamedTuple):
     installation: int
     repo: str  # owner/name
     number: int
-    kind: Literal["review", "chat"]
+    kind: Literal["review", "chat", "recount"]
