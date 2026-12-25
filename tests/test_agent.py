@@ -23,7 +23,7 @@ BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    
 HEAD = {**BASE, "cart.py": "def total(items):\n    return sum(items) / len(items)  # simpler\n"}
 FILES = [{"filename": "cart.py", "patch": "@@ -1,4 +1,2 @@\n def total(items):\n-    if not items:\n-        return 0\n"
                                           "-    return sum(items) / len(items)\n+    return sum(items) / len(items)  # simpler"}]
-FINDING = dict(path="cart.py", line=2, side="base", severity="high", title="An empty cart crashes the report",
+FINDING = dict(path="cart.py", line=2, side="base", severity="high", happens="ordinary", title="An empty cart crashes the report",
                explanation="mean() passes an empty list, so total() now divides by zero.", fix="Restore the empty check.",
                evidence=[dict(path="report.py", revision="head", line=4, code="return total([])")])
 TEST = dict(command="python3 -c 'from cart import total; assert total([]) == 0'")
@@ -225,6 +225,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 (dict(evidence=[dict(FINDING["evidence"][0], code="return total(None)")]), "It reads: return total([])"),
                 (dict(evidence=[dict(FINDING["evidence"][0], path="gone.py")]), "does not contain that code"),
                 (dict(title=""), "title must be"),
+                (dict(happens="often"), "happens must be"),
+                (dict(happens="rare"), "a rare bug is medium"),
                 (dict(suggestion="x"), "suggestion may only replace"),
                 (dict(start_line=1), "start_line must be"),
             ):
@@ -238,7 +240,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["comments"]), 1)
         self.assertFalse(result["comments"][0]["proven"])
         self.assertNotIn("suggestion", result["comments"][0]["body"])
-        self.assertEqual(len(result["rejected"]), 11)
+        self.assertEqual(len(result["rejected"]), 13)
         self.assertNotIn("prove", self.names)
 
     async def test_real_symphony_loop_drives_the_tools(self):
@@ -318,6 +320,15 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c["severity"] for c in both["comments"]], ["high", "medium"])
         strict = await self.run_agent(script, pr=dict(min_severity="high"))
         self.assertEqual([c["severity"] for c in strict["comments"]], ["high"])
+
+    async def test_a_rare_bug_is_high_only_when_reproduced(self):
+        async def script(call):
+            await call("prove", **TEST)
+            self.assertIn("medium unless", await call("report", **dict(FINDING, happens="rare")))
+            self.assertEqual(await call("report", **dict(FINDING, happens="rare", proof="p1")), "accepted")
+            self.assertEqual(await call("report", **dict(FINDING, happens="rare", severity="medium", title="Slow")), "accepted")
+
+        self.assertEqual([c["severity"] for c in (await self.run_agent(script))["comments"]], ["high", "medium"])
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):

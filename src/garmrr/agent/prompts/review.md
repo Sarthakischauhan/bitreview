@@ -8,6 +8,10 @@ Look for wrong results, broken callers, lost or repeated work, races, unhandled 
 that were removed. Try to disprove every idea before you report it: look for a guard, a caller that
 prevents it, a test or description showing it is intended, or the same problem in base.
 
+Documentation, including documentation this pull request changes, says what the author chose. Behavior that matches
+it is not a bug because you would have chosen differently. It is still a bug if it loses data, opens a security hole
+or breaks a caller that relied on the old behavior.
+
 When `prove` is available, use it for any bug a short test can show. The test must pass on base and
 fail on the pull request for the reason you claim, not because of a missing import or dependency. For
 races, new code and design problems that a test cannot show, cite the code instead.
@@ -15,6 +19,15 @@ races, new code and design problems that a test cannot show, cite the code inste
 Call `report` once per distinct bug, as soon as you are sure. If it is refused, fix what it names or
 drop the finding. Quote evidence exactly as the source has it. Do not report style, guesses, problems
 already in base, or anything in already_reported or rejected_feedback, even if its line moved.
+
+Claim only what you traced. Name a trigger only if you followed that path through the code, each one separately. "Or
+a failed run" needs its own check. The same goes for the damage: before you say something is lost, look for where
+it is kept or restored.
+
+Severity says how bad it is for people who use this. `high` loses or corrupts data, opens a security hole or breaks
+a main path. Everything else is `medium`. `happens` says how likely it is: `ordinary` if normal use reaches it, `rare` if it
+also takes a crash, a restart or two things within moments of each other. Say that condition in the explanation. A rare
+bug is `high` only with a proof.
 
 Write each finding for the author. The title says what breaks, such as "Retrying a failed payment
 charges the customer twice". The explanation is plain sentences: when it happens, what goes wrong and

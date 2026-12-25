@@ -57,6 +57,10 @@ class Reporter:
         await check_evidence(self.cite, finding.get("evidence"))
         proof = proofs.get(key)
         result = comment(finding, self.anchors, proof and proof.text)
+        if finding["happens"] not in ("ordinary", "rare"):
+            raise ValueError("happens must be ordinary or rare")
+        if finding["happens"] == "rare" and finding["severity"] == "high" and proof is None:
+            raise ValueError("a rare bug is medium unless prove reproduced it")
         name = finding["path"], heading(result["body"])
         if name in self.known:
             raise ValueError("already reported")
@@ -94,16 +98,19 @@ class Reporter:
         revision = {"type": "string", "enum": ["head", "base"]}
         return Tool(self.report, name="report", description=(
             "Report one bug introduced by this pull request. Refused if the line did not change, "
-            "the evidence does not match the source or the proof id does not exist."
+            "the evidence does not match the source, the proof id does not exist or a rare bug without a proof is called high."
         ), parameters={
             "type": "object",
-            "required": ["path", "line", "severity", "title", "explanation", "fix", "evidence"],
+            "required": ["path", "line", "severity", "happens", "title", "explanation", "fix", "evidence"],
             "properties": {
                 "path": text("Changed file to comment on"),
                 "line": number("Changed line, as numbered in the patches. Use 1 for a file without numbered lines"),
                 "side": dict(revision, description="head for an added line (default), base for a removed line"),
                 "start_line": number("First line of the range, in the same head hunk. Omit for one line"),
-                "severity": {"type": "string", "enum": ["high", "medium"]},
+                "severity": {"type": "string", "enum": ["high", "medium"], "description": (
+                    "high: loses or corrupts data, opens a security hole or breaks a main path. medium: everything else")},
+                "happens": {"type": "string", "enum": ["ordinary", "rare"], "description": (
+                    "ordinary: normal use reaches it. rare: it also takes a crash, a restart or unlucky timing")},
                 "title": text("What breaks, in one short sentence"),
                 "explanation": text("When it happens, what goes wrong and who is affected, in plain sentences"),
                 "fix": text("The smallest change that solves it"),
