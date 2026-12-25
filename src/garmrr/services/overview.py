@@ -23,8 +23,8 @@ async def recount(pull, pr):
             [commit for commit, _ in review_markers([body])] != [sha]:
         return
     found = still_open(pull, pr)
-    if found is None:
-        return
+    if found is None:  # An approval may be out of date now, so the queue has to try again.
+        raise RuntimeError("GitHub did not say which findings are open")
     decision = verdict.decide([f["severity"] for f in found], verdict.COMPLETE in body)
     event = verdict.event(decision, load_config(pull.api, pull.root, pr["base"]["sha"]), pr)
     await coordinator.guard()
@@ -32,6 +32,8 @@ async def recount(pull, pr):
     review = dict(commit_id=sha, event=event, comments=[])
     if event == "REQUEST_CHANGES":
         review["body"] = presentation.BLOCKED
+    if not pull.is_current(sha):  # Someone pushed just now. Never approve the commit before that.
+        return
     pull.review(review, standing)
     if (counted := presentation.recounted(body, decision, found)) != body:
         pull.edit_comment(shown["id"], counted)

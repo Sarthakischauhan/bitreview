@@ -35,8 +35,14 @@ async def handle(db, job, transport=None):
             return
         if kind == "chat":
             await threads.answer(pull, store, pr, publish, pull.diff_comments())
-        if publish:  # A reply can settle a finding too.
-            await overview.recount(pull, pr)
+        if publish:
+            try:
+                await overview.recount(pull, pr)
+            except (GitHubError, RuntimeError) as error:
+                if kind == "recount":
+                    raise
+                # A reply can only settle a finding, never reopen one, and the answer is already posted.
+                print(pull.path, "not recounted after a reply", type(error).__name__, flush=True)
 
 
 async def process(pull, store, pr, publish, token=nullcontext):

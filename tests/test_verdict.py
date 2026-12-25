@@ -432,11 +432,27 @@ class VerdictTests(unittest.TestCase):
         head = github.head
         self.push(github, "b")  # Its own review is on the way.
         self.assertEqual(self.recount(github)[1], before)
-        github.head, github.broken = head, {"graphql"}  # GitHub cannot say what is open.
-        self.assertEqual(self.recount(github)[1], before)
+        github.head, github.broken = head, {"graphql"}  # GitHub cannot say what is open, so the job must fail and run again.
+        with self.assertRaises(RuntimeError):
+            self.recount(github)
+        self.assertEqual(github.overview, before)
         github.broken = set()
         github.said[0]["body"] = started = presentation.started(head, before)
         self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", started))
+
+    def test_a_push_during_a_recount_leaves_no_approval_for_the_old_commit(self):
+        github = GitHub()
+        self.review(github, bug())
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
+        before, answer = github.overview, GitHub.__call__
+
+        def pushed(github, request):
+            if "/collaborators/" in request.url.path:
+                self.push(github, "b")
+            return answer(github, request)
+
+        with patch.object(GitHub, "__call__", pushed):
+            self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))
 
     def test_an_incomplete_review_is_not_approved_by_resolving(self):
         github = GitHub()
