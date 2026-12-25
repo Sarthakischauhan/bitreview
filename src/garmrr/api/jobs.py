@@ -32,6 +32,8 @@ def route(event, payload):
         return None
     if event == "pull_request" and payload.get("action") in ACTIONS:
         return Job(installation, repo, payload["pull_request"]["number"], "review")
+    if event == "pull_request_review_thread" and payload.get("action") in ("resolved", "unresolved"):
+        return Job(installation, repo, payload["pull_request"]["number"], "recount")
     comment = payload.get("comment") or {}
     if payload.get("action") != "created" or (comment.get("user") or {}).get("type") == "Bot":
         return None

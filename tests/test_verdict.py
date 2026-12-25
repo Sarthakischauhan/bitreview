@@ -16,7 +16,7 @@ from garmrr.models import presentation, verdict
 from garmrr.models.config import validate
 from garmrr.models.diff import EMPTY, review_input
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batches, pull_request
+from garmrr.services import batches, overview, pull_request
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}
@@ -145,6 +145,12 @@ class VerdictTests(unittest.TestCase):
                 patch.object(batches, "review_batch", review):
             asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), github.pr(), True))
         return github.states()
+
+    def recount(self, github):
+        with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
+                patch.dict(os.environ, BOT_LOGIN="app[bot]"):
+            asyncio.run(overview.recount(PullRequest(api, "o/r", 1), github.pr()))
+        return github.states()[-1], github.overview
 
     def push(self, github, letter):
         github.head = letter * 40
@@ -385,6 +391,76 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("your call", github.overview)
         self.assertIn("| Slow | `a.py:1` |", github.overview)
         self.assertNotIn("Breaks", github.overview)
+
+    def test_resolving_a_conversation_updates_the_overview_without_a_review(self):
+        github = GitHub()
+        self.review(github, bug(name="First"), bug("medium", name="Second"))
+        before = github.overview
+        self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))  # Nothing changed.
+        self.assertEqual(len(github.reviews), 1)
+
+        first, second = github.threads
+        first.update(isResolved=True, resolvedBy={"login": "stranger"})
+        self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))
+        first["resolvedBy"] = {"login": "dev"}
+        state, shown = self.recount(github)
+        self.assertNotEqual(state, "CHANGES_REQUESTED")
+        self.assertIn("## 🐾 1 open bug, your call\n", shown)
+        self.assertNotIn("| First |", shown)
+        self.assertIn("| Second |", shown)
+
+        second.update(isResolved=True, resolvedBy={"login": "dev"})
+        state, shown = self.recount(github)
+        self.assertEqual(state, "APPROVED")
+        self.assertIn("## 🐾 All clear, safe to merge\n", shown)
+        self.assertNotIn("| Bug |", shown)
+        self.assertNotIn(presentation.SETTLE, shown)
+        for kept in ("\nChange\n", "About this review", f"<!-- garmrr:{github.head}:0 -->", verdict.COMPLETE):
+            self.assertIn(kept, shown)
+
+        second.update(isResolved=False, resolvedBy=None)
+        state, shown = self.recount(github)
+        self.assertEqual(state, "DISMISSED")  # The approval is taken back.
+        self.assertIn("## 🐾 1 open bug, your call\n", shown)
+        self.assertLess(shown.index("\nChange\n"), shown.index("| Second |"))
+
+    def test_only_a_finished_review_of_this_commit_is_recounted(self):
+        github = GitHub()
+        self.review(github, bug())
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
+        before = github.overview
+        head = github.head
+        self.push(github, "b")  # Its own review is on the way.
+        self.assertEqual(self.recount(github)[1], before)
+        github.head, github.broken = head, {"graphql"}  # GitHub cannot say what is open, so the job must fail and run again.
+        with self.assertRaises(RuntimeError):
+            self.recount(github)
+        self.assertEqual(github.overview, before)
+        github.broken = set()
+        github.said[0]["body"] = started = presentation.started(head, before)
+        self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", started))
+
+    def test_a_push_during_a_recount_leaves_no_approval_for_the_old_commit(self):
+        github = GitHub()
+        self.review(github, bug())
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
+        before, answer = github.overview, GitHub.__call__
+
+        def pushed(github, request):
+            if "/collaborators/" in request.url.path:
+                self.push(github, "b")
+            return answer(github, request)
+
+        with patch.object(GitHub, "__call__", pushed):
+            self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))
+
+    def test_an_incomplete_review_is_not_approved_by_resolving(self):
+        github = GitHub()
+        self.review(github, bug("medium"), tools=False)
+        github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
+        state, shown = self.recount(github)
+        self.assertNotEqual(state, "APPROVED")
+        self.assertIn("some of this went unchecked", shown)
 
     def test_only_people_who_can_write_settle_findings(self):
         def after(change, author="OWNER"):

@@ -6,7 +6,7 @@ import {sign, verify} from "./signature.mjs";
 // Wrangler finds the Durable Object classes on the entry module.
 export {Health, ReviewOwner};
 
-const events = new Set(["pull_request", "issue_comment", "pull_request_review_comment"]);
+const events = new Set(["pull_request", "issue_comment", "pull_request_review_comment", "pull_request_review_thread"]);
 const reply = status => new Response(null, {status});
 
 // GitHub calls this. Check it, keep the routing fields and queue them.
@@ -29,6 +29,8 @@ async function webhook(request, env) {
   if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
   const c = data.comment;
   if (c?.user?.type === "Bot") return reply(204);
+  // Garmrr resolves conversations itself during a review, which updates the overview anyway.
+  if (event === "pull_request_review_thread" && data.sender?.type === "Bot") return reply(204);
   // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
   const payload = {
     action: data.action, repository: {full_name: data.repository.full_name},

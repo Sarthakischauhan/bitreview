@@ -292,6 +292,7 @@ class ReviewTests(unittest.TestCase):
             patch("garmrr.adapters.github.auth.app_token", return_value="jwt"),
             patch("garmrr.services.pull_request.process") as process,
             patch("garmrr.services.threads.answer") as answer,
+            patch("garmrr.services.overview.recount") as self.recount,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
             asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), job, httpx.MockTransport(respond)))
@@ -309,6 +310,23 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(process.call_args.args[0].path, "/repos/o/r/pulls/7")
         self.assertEqual(process.call_args.args[2:], (dict(pr, number=7), True))
         answer.assert_not_called()
+        self.recount.assert_not_called()
+
+    def test_handle_a_resolved_conversation(self):
+        _, process, answer = self.handle((1, "o/r", 7, "recount"))
+        self.assertEqual((process.called, answer.called, self.recount.call_count), (False, False, 1))
+
+    def test_a_failed_recount_is_retried_but_never_undoes_an_answer(self):
+        with patch("garmrr.adapters.github.auth.app_token", return_value="jwt"), \
+                patch("garmrr.services.overview.recount", side_effect=RuntimeError), \
+                patch("garmrr.services.threads.answer") as answer, \
+                patch.object(PullRequest, "diff_comments", return_value=[]), \
+                patch.dict(os.environ, INSTALLATION_ID="1", PUBLISH="true"):
+            api = httpx.MockTransport(lambda _: httpx.Response(200, json=dict(pr, token="t1")))
+            asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), (1, "o/r", 7, "chat"), api))
+            answer.assert_called_once()
+            with self.assertRaises(RuntimeError):
+                asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), (1, "o/r", 7, "recount"), api))
 
     def test_handle_chat(self):
         _, process, answer = self.handle((1, "o/r", 7, "chat"))

@@ -11,7 +11,7 @@ from garmrr.adapters.github.pull_request import PullRequest, mine
 from garmrr.models import presentation
 from garmrr.models.commands import TRUSTED, accepted, commands, focus, helped, review_markers
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import review, threads
+from garmrr.services import overview, review, threads
 from garmrr.settings import Settings
 
 
@@ -32,8 +32,17 @@ async def handle(db, job, transport=None):
                 lease.current = partial(pull.is_current, lease.sha)
         if kind == "review":
             await process(pull, store, pr, publish, token=partial(clone_token, installation, repo, transport))
-        else:
+            return
+        if kind == "chat":
             await threads.answer(pull, store, pr, publish, pull.diff_comments())
+        if publish:
+            try:
+                await overview.recount(pull, pr)
+            except (GitHubError, RuntimeError) as error:
+                if kind == "recount":
+                    raise
+                # A reply can only settle a finding, never reopen one, and the answer is already posted.
+                print(pull.path, "not recounted after a reply", type(error).__name__, flush=True)
 
 
 async def process(pull, store, pr, publish, token=nullcontext):
@@ -45,17 +54,16 @@ async def process(pull, store, pr, publish, token=nullcontext):
     said = comments + replies(pull)
     request, full, paused, helps = commands(said)
     # GitHub is the durable record. The local database can vanish when a host restarts.
-    markers, overview = [], None
+    markers, shown = [], None
     if publish:
         acknowledge(pull, accepted(said))
         ours = mine(comments)
         help_reply(pull, store, set(helps) - helped(bodies(ours)))
         # A review that never finished leaves only its notice. The next one takes that comment over.
-        overview = next((c for c, body in reversed([*zip(ours, bodies(ours), strict=True)])
-                         if review_markers([body]) or presentation.STARTED[0] in body), None)
+        shown = overview.latest(ours)
         # Reviews from before the overview had its own comment carry markers too.
-        markers = review_markers(bodies([*reviews, *([overview] if overview else [])]))
-    target = review.Target(pull, store, pr, publish, token, request, reviews, overview)
+        markers = review_markers(bodies([*reviews, *([shown] if shown else [])]))
+    target = review.Target(pull, store, pr, publish, token, request, reviews, shown)
     if store.is_done(target.key):
         return
     config = load_config(pull.api, pull.root, target.base)

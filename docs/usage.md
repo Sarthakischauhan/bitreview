@@ -90,7 +90,7 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 
 Either way it resolves the conversation, which needs the Contents write permission. The overview lists everything the review closed.
 
-**To close one yourself**, resolve the conversation, react with 👎 (needs write access) or reply "false positive". Then comment `/garmrr`, because GitHub does not announce these.
+**To close one yourself**, resolve the conversation or reply "false positive". The overview and the approval follow within about a minute, without a new review. Reopening the conversation brings the finding back. A 👎 (needs write access) counts too, but GitHub does not announce reactions, so comment `/garmrr` after it.
 
 **Approvals** go only to pull requests from the team and cover one commit. garmrr withdraws an approval when new commits arrive, and a block once no high finding is open. If GitHub refuses, the job fails and is tried again. To close that gap, turn on **Dismiss stale approvals** in branch protection. A model reads the pull request, so keep a human approval on sensitive branches.
 
