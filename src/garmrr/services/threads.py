@@ -53,7 +53,7 @@ def unanswered(comments):
             and (last.get("user") or {}).get("type") != "Bot"
             and text
             and text not in DISMISS
-            and not is_command(last["body"])
+            and not is_command(last)
         ):
             yield thread
 

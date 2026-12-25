@@ -82,4 +82,7 @@ class RouteTests(unittest.TestCase):
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=bot)))
         self.assertIsNone(route("pull_request_review_comment", dict(reply, comment=dict(chatter, in_reply_to_id=None))))
         self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(chatter, body="/garmrr now")))[3], "review")
+        for body, kind in (("@garmrr why?", "chat"), ("@garmrr full", "review")):
+            self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(chatter, body=body)))[3], kind)
+        self.assertEqual(route("issue_comment", dict(issue, comment=dict(comment, body="@garmrr check errors")))[3], "review")
         self.assertEqual(route("pull_request_review_comment", dict(reply, comment=dict(outsider, in_reply_to_id=3)))[3], "chat")

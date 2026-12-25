@@ -43,7 +43,7 @@ HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding w
 
 Add what to look at after a review command, such as `/garmrr focus on error handling`.
 
-`/garmrr` alone fetches too, and `/garmr` works as a shorter alias."""
+`/garmrr` alone fetches too. `@garmrr` and `/garmr` work in its place."""
 
 
 def failure(kind, reason):
