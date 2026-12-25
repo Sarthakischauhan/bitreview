@@ -35,6 +35,7 @@ class Target:
     request: int
     reviews: list  # garmrr's own earlier reviews
     overview: dict | None  # the comment that is kept up to date
+    focus: str = ""  # what the command asked to look at
 
     @property
     def sha(self):
@@ -148,7 +149,7 @@ def agent_input(target, config, review_id, batches, since):
     """The pull request plus what the repository and its team have told garmrr."""
     pull = target.pull
     pr = dict(target.pr, review_id=review_id, min_severity=config.get("min_severity", "medium"),
-              exclude=config.get("exclude", []), open_findings=[])
+              exclude=config.get("exclude", []), open_findings=[], focus=target.focus)
     if not since:  # Choosing labels takes the whole pull request.
         pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
     if batches:

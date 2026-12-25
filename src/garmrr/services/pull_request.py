@@ -1,6 +1,7 @@
 """Decide whether a pull request needs a review, before spending anything on one."""
 
 from contextlib import nullcontext
+from dataclasses import replace
 from functools import partial
 
 from garmrr.adapters import coordinator, tracing
@@ -8,7 +9,7 @@ from garmrr.adapters.github.auth import GitHubError, allowed, clone_token, insta
 from garmrr.adapters.github.content import load_config
 from garmrr.adapters.github.pull_request import PullRequest, mine
 from garmrr.models import presentation
-from garmrr.models.commands import TRUSTED, accepted, commands, helped, review_markers
+from garmrr.models.commands import TRUSTED, accepted, commands, focus, helped, review_markers
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import review, threads
 from garmrr.settings import Settings
@@ -69,6 +70,8 @@ async def process(pull, store, pr, publish, token=nullcontext):
     if (target.sha, request) in markers:
         store.mark_done(target.key)
         return
+    if fresh:
+        target = replace(target, focus=next(focus(c["body"]) for c in accepted(said) if c["id"] == request))
     with store.run(pull.path, target.sha) as record, tracing.span(
         "garmrr.pull_request", "chain", **tracing.pull_request(pull, pr, publish), review_id=record["id"]
     ) as observation:

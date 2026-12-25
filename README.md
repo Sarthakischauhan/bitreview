@@ -48,12 +48,12 @@ flowchart TD
 
 ## Use it
 
-Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/garmrr` command or a reply to a Garmr comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. A PR from anyone who is not an OWNER, MEMBER or COLLABORATOR, including bots, is only reviewed after a collaborator comments `/garmrr`, once per command. Control it with a top-level PR comment containing only a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
+Open a PR or push a commit. Garmr runs on GitHub webhooks for every repository of every app installation. A PR that is opened, reopened, marked ready for review or gets new commits is reviewed, as is a `/garmrr` command or a reply to a Garmr comment. Every delivery must carry a valid `X-Hub-Signature-256` signature. Drafts wait until they are ready. A PR from anyone who is not an OWNER, MEMBER or COLLABORATOR, including bots, is only reviewed after a collaborator comments `/garmrr`, once per command. Control it with a top-level PR comment that starts with a command. GitHub must report the commenter as OWNER, MEMBER or COLLABORATOR. Events for a PR that arrive while it is already queued coalesce.
 
 - `/garmrr` or `/garmrr review` reviews now. On an already reviewed commit it reviews the whole PR again.
 - `/garmrr full` reviews the whole PR diff now.
 - `/garmrr pause` and `/garmrr resume` turn automatic reviews off and on for that PR. The latest one wins. Review commands still work while paused.
-- Commands work at the start of a PR comment or of a reply to a finding. Words after them are ignored.
+- Commands work at the start of a PR comment or of a reply to a finding. Words after a review command tell Garmr what to look at, such as `/garmrr focus on error handling`. They do not change what counts as a bug.
 - `/garmrr help` gets one reply listing the commands when PUBLISH=true.
 - Garmr reacts with 👀 when it picks up a command, before the work starts. For commands in the PR conversation this needs the Issues write permission.
 - Garmr also answers to `fetch` (review), `sniff` (full), `sit` (pause), `walk` (resume) and `speak` (help).

@@ -41,7 +41,7 @@ async def scripted(model, system, data, tools, limits, **runtime):
                       if r.split(" ", 1)[-1].startswith("+") and r.split(" +", 1)[1].strip())
     report = next(t for t in tools if t.name == "report")
     await report.execute(sink=None, args=dict(
-        path=path, line=line, severity="high", title="Breaks callers", explanation="It changes.", fix="Undo it.",
+        path=path, line=line, severity="high", happens="ordinary", title="Breaks callers", explanation="It changes.", fix="Undo it.",
         evidence=[dict(path=path, revision="head", line=line, code=code)]))
     return {
         "output_text": "Changes behavior",
