@@ -97,7 +97,6 @@ async def complete(model, system, data, tools=(), limits=None, stage="review", o
 
     async def run():
         with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as observation:
-            annotate(observation, input=data)
             options = {} if effort is None else {"reasoning_effort": effort}
             try:
                 record = await live(model, system, data, tools, dict(limits), **options)

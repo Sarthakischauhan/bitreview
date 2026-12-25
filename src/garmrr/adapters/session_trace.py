@@ -12,6 +12,7 @@ from garmrr.adapters.tracing import annotate, start
 
 ENDED = {"run_failed", "run_cancelled", "run_limit_exceeded"}
 HIDDEN = {"provider_state", "tool_call_metadata"}
+RESULT_CHARS = 1000  # Longer tool results, mostly code, are recorded once, in the input of the next turn.
 
 
 class SessionTrace(Addon):
@@ -115,6 +116,8 @@ class SessionTrace(Addon):
             annotate(tool, level="ERROR", message=status)
         elif refused:
             annotate(tool, level="WARNING", message="refused")
+        if len(result) > RESULT_CHARS:
+            result = f"{len(result)} characters, in the input of the next turn"
         annotate(tool, output=result)
         if tool is not None:
             tool.end()
