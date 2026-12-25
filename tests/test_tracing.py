@@ -102,6 +102,13 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertIn(json.dumps(self.answer), last.attributes[FIELD + "input"])
         self.assertEqual([s.name for s in spans if "private code" in s.attributes.get(FIELD + "input", "")], ["garmrr.turn"])
 
+    async def test_text_that_a_turn_may_cut_is_recorded_on_its_own_too(self):
+        self.answer = "x = 1\n" * 1000
+        with patch("garmrr.adapters.session_trace.SHARED_CHARS", 5999), patch("garmrr.adapters.symphony.SHARED_CHARS", 10):
+            spans = await self.trace("true")
+        self.assertEqual(spans[1].attributes[FIELD + "output"], self.answer)
+        self.assertIn("private code", spans[3].attributes[FIELD + "input"])
+
     async def test_content_stays_out_unless_enabled(self):
         spans = await self.trace("")
         text = "".join(s.to_json() for s in spans) + self.log.getvalue()

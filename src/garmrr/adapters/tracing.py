@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from garmrr.models.text import redact
 
 CONTENT_CHARS = 200_000
+SHARED_CHARS = CONTENT_CHARS // 4  # Text up to this size surely fits in a turn, next to the prompt and with its escaping.
 # Trace name, session, user and tags. Langfuse needs them on every span, and a trace that lost its root still has them.
 identity = ContextVar("identity", default=None)
 
