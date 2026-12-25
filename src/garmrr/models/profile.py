@@ -28,6 +28,10 @@ class Profile:
     def allows(self, tool):
         return self.tools is None or tool in self.tools
 
+    def introduce(self, rules):
+        """A system prompt. The rules come last, because a repository can write the profile but not the rules."""
+        return f"{self.instructions}\n\n# The job\n\n{rules}"
+
 
 def parse(name, text):
     """Read one profile. ValueError says what is wrong with it."""

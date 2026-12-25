@@ -7,7 +7,7 @@ from typing import Literal
 
 import yaml
 from core_ai import find_provider
-from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveFloat, PositiveInt
 
 
 def provider_key_name(provider, values):
@@ -90,6 +90,7 @@ class RunPolicy(StrictConfig):
     stages: dict[Literal["review", "answer"], Stage] = {}
     worker: PullRequestLimits = PullRequestLimits()
     sandbox: SandboxLimits = SandboxLimits()
+    subagents: NonNegativeInt | None = 6
     profile_models: list[str] = []
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
@@ -99,6 +100,10 @@ class RunPolicy(StrictConfig):
         for name, cfg in [("defaults", self.defaults), *self.stages.items()]:
             if ("provider" in cfg.model_fields_set) != ("model" in cfg.model_fields_set):
                 raise ValueError(f"{name} requires provider and model together")
+
+    def allowed(self, model):
+        """The model that a profile asks for, or None if whoever runs garmrr did not allow it."""
+        return model if model in self.profile_models else None
 
     def effort(self, stage):
         override = self.stages.get(stage)

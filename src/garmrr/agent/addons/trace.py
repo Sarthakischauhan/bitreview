@@ -19,10 +19,15 @@ RESULT_CHARS = 1000  # Longer tool results, mostly code, are recorded once, in t
 class Trace(Addon):
     name = "trace"
 
-    def __init__(self):
+    def __init__(self, profile=None):
+        self.profile = profile
         self.messages, self.seen = [], 0
         self.turn, self.tools = None, {}
         self.reset()
+
+    @property
+    def who(self):
+        return {"profile": self.profile} if self.profile else {}
 
     def reset(self):
         self.text, self.calls, self.results = "", {}, 0
@@ -31,6 +36,7 @@ class Trace(Addon):
     def attach(self, harness):
         self.id, self.effort = harness.session_id[:8], harness.reasoning_effort
         self.model = harness.model_id.partition(":")[2]  # Langfuse prices models by their bare name.
+        self.agent_id = harness.agent_id
         harness.sink.subscribe(self.event)
 
     async def before_turn(self, *, messages, **_):
@@ -40,6 +46,8 @@ class Trace(Addon):
         self.seen = 0  # The history was rewritten, so show the model's whole input again.
 
     def event(self, name, payload):
+        if payload.get("agent_id") != self.agent_id:  # A helper shares the sink of the reviewer and has its own Trace.
+            return
         if handler := getattr(self, "on_" + name, None):
             handler(payload)
         elif name in ENDED:
@@ -47,7 +55,7 @@ class Trace(Addon):
 
     def say(self, text):
         """Progress for the server log. Never include prompts, code or tool arguments."""
-        print(f"session {self.id} {text}", file=sys.stderr, flush=True)
+        print(f"session {self.id}{f' {self.profile}' if self.profile else ''} {text}", file=sys.stderr, flush=True)
 
     def on_turn_started(self, payload):
         self.reset()
@@ -55,7 +63,8 @@ class Trace(Addon):
         # Each turn repeats the whole conversation, so record only what is new to the model.
         new = [m.model_dump(mode="json", exclude_none=True, exclude=HIDDEN) for m in self.messages[self.seen:]]
         self.seen = len(self.messages) + 1  # Skip this turn's own reply, which is its output.
-        self.turn = start("garmrr.turn", "generation", turn=payload["turn"], messages_in_context=len(self.messages))
+        self.turn = start("garmrr.turn", "generation", turn=payload["turn"], messages_in_context=len(self.messages),
+                          **self.who)
         annotate(self.turn, input=new, model=self.model,
                  parameters={"reasoning_effort": self.effort} if self.effort else None)
 
@@ -102,7 +111,7 @@ class Trace(Addon):
         self.turn = None
 
     def on_tool_execution_started(self, payload):
-        tool = start(payload["tool_name"], "tool", tool_call_id=payload["tool_call_id"])
+        tool = start(payload["tool_name"], "tool", tool_call_id=payload["tool_call_id"], **self.who)
         annotate(tool, input=payload["arguments"])
         self.tools[payload["tool_call_id"]] = tool
 

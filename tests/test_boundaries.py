@@ -97,7 +97,7 @@ class Boundaries(unittest.TestCase):
     def test_an_addon_file_is_named_after_its_addon(self):
         for path in (SRC / "garmrr" / "agent" / "addons").glob("*.py"):
             if path.stem != "__init__":
-                self.assertRegex(path.read_text(), rf"class {path.stem.title()}\((Persistence)?Addon\)", path)
+                self.assertRegex(path.read_text(), rf"class {path.stem.title()}\((Persistence|Subagent)?Addon\)", path)
 
     def test_imports_are_absolute(self):
         relative = [f"{n}:{line}" for n, imports in self.modules.items()

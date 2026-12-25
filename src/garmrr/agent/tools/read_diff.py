@@ -1,4 +1,4 @@
-"""The changed files that did not fit in the first message. garmrr keeps track of what nobody opened."""
+"""The diff of one changed file. garmrr keeps track of what did not fit in the first message and nobody opened."""
 
 from core_harness import Tool
 
@@ -9,9 +9,10 @@ ROW = 4000
 
 
 class ReadDiff:
-    def __init__(self, files, limit=None):
+    def __init__(self, files, rest, limit=None):
+        """rest are the files that the first message only lists."""
         self.rows = dict(changes(files)[0])
-        self.hidden = {path: set(range(len(rows))) for path, rows in self.rows.items()}
+        self.hidden = {file["filename"]: set(range(len(self.rows[file["filename"]]))) for file in rest}
         self.room = min(CHARS, limit - 200) if limit else CHARS
 
     @property
@@ -21,7 +22,7 @@ class ReadDiff:
 
     async def read_diff(self, path=None, start=1):
         if path not in self.rows:
-            return f"error: {path} is not in more_files"
+            return f"error: {path} is not a changed file"
         if type(start) is not int or not 1 <= start <= len(self.rows[path]):
             return f"error: start must be 1 to {len(self.rows[path])}"
         shown, size = [], 0
@@ -33,13 +34,13 @@ class ReadDiff:
             shown.append(text)
             size += len(text) + 1
             if text is row:
-                self.hidden[path].discard(n)
+                self.hidden.get(path, set()).discard(n)
         return "\n".join(shown)
 
     def tool(self):
         return Tool(self.read_diff, name="read_diff", parallel=True, description=(
-            "Read the diff of one of more_files, with the line numbers that report needs."
+            "Read the diff of one changed file, with the line numbers that report needs. Files in patches are already shown."
         ), parameters={"type": "object", "required": ["path"], "properties": {
-            "path": {"type": "string", "description": "A path from more_files"},
+            "path": {"type": "string", "description": "Path of a changed file"},
             "start": {"type": "integer", "minimum": 1, "description": "First row to show, for a long diff. Default 1"},
         }})

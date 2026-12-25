@@ -225,7 +225,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-3:], ["bash", "report", "finish"])
+        self.assertEqual(self.names, ["bash", "read_diff", "report", "finish"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
@@ -343,7 +343,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "finish"])
+            self.assertEqual(self.names, ["read_diff", "report", "finish"])
             self.assertIn("does not contain", await call("report", **FINDING))
             seen = [dict(path="cart.py", revision="base", line=2, code="if not items:")]
             self.assertEqual(await call("report", **dict(FINDING, evidence=seen)), "accepted")
@@ -354,7 +354,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_sandbox_falls_back_to_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "finish"])
+            self.assertEqual(self.names, ["read_diff", "report", "finish"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
             async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:
@@ -394,7 +394,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def script(call):
             self.assertEqual([path for path, _ in self.data["patches"]], ["cart.py"])
             self.assertEqual(self.data["more_files"], [dict(path=n, rows=2001) for n in ("big.py", "other.py")])
-            for bad in (dict(path="cart.py"), dict(path="big.py", start=9000)):
+            for bad in (dict(path="gone.py"), dict(path="big.py", start=9000)):
                 self.assertIn("error", await call("read_diff", **bad))
             await call("read_diff", path="other.py")
             start = 1
@@ -412,8 +412,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), patch(__name__ + ".FILES", many):
             result = await self.run_agent(script)
         self.assertEqual(result["unread"], ["other.py"])  # Only its start was opened.
-        await self.run_agent(lambda call: call("bash", command="ls"))
-        self.assertNotIn("read_diff", self.names)
 
     async def test_a_test_that_shows_nothing_is_rejected(self):
         prover = Prover(self.shell)

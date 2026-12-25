@@ -6,11 +6,12 @@ from contextlib import aclosing
 from time import monotonic
 
 import core_ai
-from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded
+from core_harness import CompactionAddon, CoreHarness, HarnessConfig, HarnessLimitExceeded
 
 from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
 from garmrr.agent.addons.journal import Journal
 from garmrr.agent.addons.refusals import Refusals
+from garmrr.agent.addons.subagents import Subagents
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.profiles import BUNDLED, LEAD
@@ -30,7 +31,7 @@ class OutOfQuota(RuntimeError):
     """The model account cannot pay for more calls, so trying again is pointless."""
 
 
-async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None):
+async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None, addons=()):
     """Run one session and return its record. A profile adds who the agent is to the prompt.
 
     outcome() adds what the tools collected. With it, a session that hits a limit still returns, and stopped names the limit.
@@ -38,7 +39,7 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     config, settings = policy(), Settings.load()
     model, effort = settings.stage_model(stage, model), config.effort(stage)
     if profile:
-        prompt, model, effort = introduce(prompt, profile), chosen_model(profile, model), profile.effort or effort
+        prompt, model, effort = profile.introduce(prompt), config.allowed(profile.model) or model, profile.effort or effort
     started = monotonic()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
@@ -51,7 +52,8 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
                 reasoning_effort=effort,
                 system_prompt=prompt,
                 tools=list(tools),
-                addons=[Trace(), Refusals(), Watchdog(config.model_call_seconds), Journal(settings.session_dir)],
+                addons=[Trace(), Refusals(), CompactionAddon(), Watchdog(config.model_call_seconds),
+                        Journal(settings.session_dir), *addons],
                 config=HarnessConfig(**(config.limits(stage) if limits is None else limits)),
                 session_id=uuid.uuid4().hex,
             )
@@ -77,16 +79,6 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     return dict(record, model=model)
 
 
-def introduce(prompt, profile):
-    """The rules come last, because a repository can write the profile but not the rules."""
-    return f"{profile.instructions}\n\n# The job\n\n{prompt}"
-
-
-def chosen_model(profile, model):
-    """The model a profile asks for, if whoever runs garmrr allows it."""
-    return profile.model if profile.model in policy().profile_models else model
-
-
 async def review(model, pr, files, codebase, seconds=None):
     """Review changed files in one session. codebase is what the agent can read and run, see services/codebase.py.
 
@@ -96,25 +88,29 @@ async def review(model, pr, files, codebase, seconds=None):
     shown, rest = fitting(files, budget.worker.patch_chars)
     data, anchors = review_input(pr, shown, rest)
     limits = budget.limits("review")
-    diff = ReadDiff(rest, limits["tool_result_max_chars"])
+    diff = ReadDiff(files, rest, limits["tool_result_max_chars"])
     # The call budget covers exploration only, so a bug can always be reported.
     calls = limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
-    lead = (pr.get("profiles") or BUNDLED)[LEAD]
+    profiles = pr.get("profiles") or BUNDLED
+    lead = profiles[LEAD]
     prover = Prover(codebase.shell) if codebase.shell else None
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
     ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
     explore = [*codebase.tools, *([bash.tool()] if bash else [])]
-    tools = [*(tool for tool in explore if lead.allows(tool.name)), *([diff.tool()] if rest else []),
-             reporter.tool(), ending.tool()]
+    tools = [*(tool for tool in explore if lead.allows(tool.name)),
+             diff.tool(), reporter.tool(), ending.tool()]
+    team = None
+    if lead.allows("spawn_agent") and budget.subagents != 0:
+        team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
             proofs=len(prover.proofs) if prover else 0, review=ending.review,
-            labels=ending.labels, settled=ending.settled, unread=diff.unread,
-        ), profile=lead,
+            labels=ending.labels, settled=ending.settled, unread=diff.unread, helpers=team.sessions if team else [],
+        ), profile=lead, addons=[team] if team else [],
     )
     # Replayed sessions have no live tools, so findings always come from the record.
     outcome = record["outcome"]
@@ -122,7 +118,7 @@ async def review(model, pr, files, codebase, seconds=None):
     if codebase.warning:
         coverage["warning"] = codebase.warning
     session = dict(model=record["model"], session=record.get("session_id"), elapsed=record.get("elapsed"),
-                   usage=record.get("usage", {}))
+                   usage=record.get("usage", {}), helpers=outcome.get("helpers") or [])
     stopped = record.get("stopped")
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
     return dict(summary=summarize(summary), review=outcome.get("review"), labels=outcome.get("labels") or [],
