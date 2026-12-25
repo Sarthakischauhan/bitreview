@@ -1,26 +1,21 @@
 <p align="center"><img src="assets/garmrr-256.png" width="128" alt="Garmr, a white pixel wolf-dog on purple"></p>
 
-# Garmr
+# Garmrr · AI code review for GitHub pull requests
 
-## Folder structure
+Garmrr is a self-hosted GitHub App built on [Symphony](https://github.com/Sarthakischauhan/symphony).
+It investigates changes in a sandbox and posts inline findings, highest severity first.
+Reviews are comment-only by default. You can enable approvals and requests for changes. It never merges.
 
-| Path | What it holds |
-| --- | --- |
-| `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
-| `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
-| `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
-| `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
-| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `write`, `label`, `settle`) |
-| `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
-| `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
-| `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
-| `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
-| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests |
-| `tests/` and `deploy/` | Tests and deployment helpers |
+**[Run your first review](SETUP.md) · [Read a real finding](https://github.com/Sarthakischauhan/garmrr/pull/9#discussion_r4998670813) · [Evaluate the reviewer](evals/README.md)**
 
-Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
+In [PR #9](https://github.com/Sarthakischauhan/garmrr/pull/9#discussion_r4998670813), the bot flagged a retry loop in its own service.
+After three local attempts failed, later queue deliveries could keep polling the failed job even after the dependency recovered.
 
-Garmr reviews GitHub PRs using [Symphony](https://github.com/Sarthakischauhan/symphony). It posts COMMENT reviews with all eligible findings, highest severity first. It approves or requests changes only where you turn that on, and never merges.
+### Try the evaluator without credentials
+
+From a checkout with Python 3.12, run `python -m evals.control`.
+It sends nothing to GitHub or a model. It shows how generic comments can score well on line proximity alone.
+[See the results and limitations](evals/README.md#negative-control).
 
 Follow [Setup](SETUP.md) to run it with your GitHub App. See [Architecture](docs/architecture.md) for the CLI, operating limits and data flow. Working on the code? Start with [AGENTS.md](AGENTS.md).
 
@@ -160,6 +155,24 @@ python -m evals.compare evals/results/diff.json evals/results/tools.json
 ```
 
 Recording needs the model key. Replay reads only the recorded responses. No recordings are committed yet, so record a baseline first. Each run prints precision, known defect recall, false positives per PR, duplicate rate, median latency and cost per dataset.
+
+## Folder structure
+
+| Path | What it holds |
+| --- | --- |
+| `src/garmrr/app.py` | Starts the one garmrr process: settings check, routes, health and Sprite cleanup |
+| `src/garmrr/cli.py` | The `garmrr` command. `local.py` runs reviews from a laptop and `checks.py` tests the setup |
+| `src/garmrr/api/` | `/jobs`, the one route. It checks the signature and picks the job |
+| `src/garmrr/services/` | What garmrr does: decide on a review, run it, answer a thread, learn from feedback, run a job under its lease, own the sandbox |
+| `src/garmrr/agent/` | The review agent, its prompts, its skills and its tools (`files`, `prove`, `report`, `write`, `label`, `settle`) |
+| `src/garmrr/adapters/` | One module per outside system: GitHub, Symphony, sandboxes, the Cloudflare coordinator, tracing |
+| `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
+| `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
+| `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
+| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests |
+| `tests/` and `deploy/` | Tests and deployment helpers |
+
+Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
 
 ## Development
 

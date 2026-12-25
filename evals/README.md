@@ -19,6 +19,41 @@ python -m evals.grade evals/results/tools.json --write
 
 Other options: `--case ID` (repeatable), `--split dev|heldout|all`, `--model`, `--cases DIR`, `--adjudications FILE`, `--price-in` and `--price-out` in USD per million tokens (default 0.25 and 2.0). `--cassette-mode live` calls the model without storing anything. Record and replay need `--cassettes`, and replay is the default so a forgotten flag never spends money. Keep separate cassette folders per mode and model. A replay with a changed prompt, model or input misses its cassette, and the case is reported as an error.
 
+## Negative control
+
+Run `python -m evals.control` from the repository root with Python 3.12. No credentials,
+installation or model calls are required. The control uses the same scorer as replay.
+It sorts changed head paths, uses Python's SequenceMatcher to locate inserted or
+replacement lines, and attaches “Please check this line.” to the first such line per
+case or to every such line. It never reads labels to choose a line.
+
+| Strategy on 11 handmade cases | Comments | Location matches | Duplicates | Unadjudicated | Reported precision |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First addition | 11 | 2 of 7 | 0 | 9 | 100% |
+| Every addition | 77 | 7 of 7 | 12 | 58 | 100% |
+
+These are **synthetic grader probes**, not model performance. Neither strategy
+explains a defect. The scorer counts proximity matches as correct and excludes
+duplicates and unresolved comments from precision. The control bypasses the review
+pipeline and intentionally supplies no verdicts. It also prints dev and heldout
+separately. Keep the original fixtures to reproduce these counts.
+
+### Comparing diff and repository access
+
+Use the commands above with the same explicit `--model`, `--price-in`,
+`--price-out` and `--split dev` in both arms. Reserve `--split heldout` for
+the final run and use distinct output paths. Record the suite hash, commit,
+model, prompt, limits and dataset versions. Compare only runs with identical
+pins apart from the intended mode change. Report errors and unresolved counts.
+
+For a publishable quality comparison, blind the mode and inspect each comment,
+including automatic matches. Check the claimed failure, triggering input and
+consequence against the code. Keep a separate finding-level ledger because the
+built-in adjudications cannot override a location match or distinguish two bodies
+at the same line. Count a defect once per PR. Report confirmed recall, false
+positives per PR, clean-PR noise, latency and cost alongside the location metrics.
+Eleven designed cases are useful for debugging, too few for a general ranking.
+
 ## What a run does
 
 For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `garmrr.agent.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
