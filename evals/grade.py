@@ -49,7 +49,8 @@ def grade(result, verdicts=None):
             verdict, defect = "duplicate", defects[0]
         else:
             key = result["id"], finding["path"], finding["line"]
-            verdict, defect = verdicts.get(key, "unadjudicated"), None
+            repeated = any(hits(finding, wrong) for wrong in result.get("false_alarms", []))
+            verdict, defect = verdicts.get(key, "incorrect" if repeated else "unadjudicated"), None
         graded.append(dict(path=finding["path"], line=finding["line"], verdict=verdict, defect=defect))
     missed = [d["id"] for d in result["defects"] if d["id"] not in found]
     return {"findings": graded, "found": found, "missed": missed}

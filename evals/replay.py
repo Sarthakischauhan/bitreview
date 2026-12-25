@@ -143,6 +143,7 @@ async def review_case(case, args, root):
         "split": case.get("split", "dev"),
         "tags": case.get("tags", []),
         "defects": [{k: d.get(k) for k in ("id", "path", "lines", "root_cause")} for d in case["defects"]],
+        "false_alarms": case.get("false_alarms", []),
         "files": [], "skipped": [], "excluded": [], "findings": [], "summary": [], "error": None,
     }
     log = []

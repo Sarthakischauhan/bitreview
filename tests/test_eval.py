@@ -11,7 +11,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from evals import compare, grade, import_git, replay
+import httpx
+
+from evals import compare, grade, import_git, replay, sync
 from garmrr.agent import prompts
 from garmrr.models.diff import changes
 
@@ -374,18 +376,100 @@ class Importer(unittest.TestCase):
         replay.check(case)
 
 
-class MissTests(unittest.TestCase):
-    def test_every_miss_can_become_a_case(self):
-        rows = [json.loads(line) for line in (CASES.parent / "misses.jsonl").read_text().splitlines()]
+class LabelTests(unittest.TestCase):
+    def test_every_label_can_become_a_case(self):
+        rows = [json.loads(line) for line in (CASES.parent / "labels.jsonl").read_text().splitlines()]
         self.assertEqual(len({row["id"] for row in rows}), len(rows))
         for row in rows:
             with self.subTest(row["id"]):
-                for sha in (row["base"], row["head"], row["confirmed"]["fix"]):
+                for sha in (row["base"], row["head"]):
                     self.assertRegex(sha, r"^[0-9a-f]{40}$")
-                self.assertTrue(row["title"] and row["found_by"]["url"] and row["confirmed"]["test"])
-                files = {defect["path"]: "" for defect in row["defects"]}
+                self.assertTrue(row["title"] and row["found_by"]["url"] and any(row["confirmed"].values()))
+                files = {found["path"]: "" for found in row["defects"] + row.get("false_alarms", [])}
                 self.assertTrue(files)
                 replay.check(dict({k: row[k] for k in import_git.LABELS}, source="garmrr", base={}, head=files, defects=row["defects"]))
+
+
+class SyncTests(unittest.TestCase):
+    """GitHub has a 👎 on a finding and on an overview that a later review has rewritten since."""
+
+    base, first, second = "a" * 40, "b" * 40, "c" * 40
+
+    def setUp(self):
+        self.private, self.permission, self.posted = False, "admin", []
+        bot = {"user": {"login": "garmrr[bot]"}, "reactions": {"-1": 1}}
+        root = "https://api.github.com/repos/me/shop"
+        self.finding = dict(
+            bot, id=5, path="shop.py", original_start_line=2, original_line=5, side="RIGHT", body="**Wrong total**",
+            original_commit_id=self.first, url=root + "/pulls/comments/5", html_url="https://x/5", pull_request_url=root + "/pulls/7")
+        overview = dict(bot, id=6, url=root + "/issues/comments/6", html_url="https://x/6", issue_url=root + "/issues/7")
+        down = [{"content": "-1", "created_at": "2026-12-25T08:52:00Z", "user": {"login": "me"}}]
+        self.github = {
+            "/repos/me/shop/pulls/comments": [self.finding], "/repos/me/shop/issues/comments": [overview],
+            "/repos/me/shop/pulls/comments/5/reactions": down, "/repos/me/shop/issues/comments/6/reactions": down,
+            "/repos/me/shop/pulls/7": {"title": "Totals", "body": None, "base": {"sha": "d" * 40}},
+            f"/repos/me/shop/compare/{'d' * 40}...{self.first}": {"merge_base_commit": {"sha": self.base}},
+        }
+
+    def answer(self, request):
+        path = request.url.path
+        if request.url.host == "langfuse":
+            if request.method == "POST":
+                self.posted.append((path, json.loads(request.content)))
+                return httpx.Response(200, json={})
+            if request.url.params["name"] == "garmrr.session":
+                data = [{"startTime": "1", "metadata": {"attributes.model": "openai:m", "attributes.effort": "low"}}]
+            else:
+                data = [dict(traceId=trace, startTime=ended, endTime=ended, input=json.dumps({"sha": sha}),
+                             output=json.dumps({"status": "published", "verdict": "safe", "published": 0}))
+                        for trace, sha, ended in (("t2", self.second, "2026-12-25T08:55:33.814Z"),
+                                                  ("t1", self.first, "2026-12-25T08:47:54.346Z"))]
+            return httpx.Response(200, json={"data": data, "meta": {}})
+        if path == "/repos/me/shop":
+            return httpx.Response(200, json={"private": self.private})
+        if path.endswith("/permission"):
+            return httpx.Response(200, json={"permission": self.permission})
+        if "/contents/" in path:
+            self.assertEqual(request.url.params["ref"], self.first)
+            return httpx.Response(200, text="x\n" * 9) if path.endswith("/shop.py") else httpx.Response(404)
+        return httpx.Response(200, json=self.github[path])
+
+    def sync(self, *answers, labels=()):
+        api, traces = (httpx.Client(base_url=url, transport=httpx.MockTransport(self.answer))
+                       for url in ("https://api.github.com", "https://langfuse"))
+        with api, traces, patch.dict(os.environ, BOT_LOGIN="garmrr[bot]"), contextlib.redirect_stdout(io.StringIO()), \
+                patch("builtins.input", side_effect=answers):
+            found = list(sync.collect(api, traces, "me/shop", list(labels)))
+            sync.upload(traces, found)
+        return found
+
+    def test_a_confirmed_thumbs_down_becomes_a_label(self):
+        alarm, miss = self.sync("y", "The caller checks it", "y", "gone.py", "shop.py", "10", "8-9", "Off by one", "test_total")
+        for label in (alarm, miss):
+            self.assertEqual((label["base"], label["head"]), (self.base, self.first))
+            self.assertEqual((label["review"]["trace"], label["review"]["model"]), ("t1", "openai:m"))
+        self.assertEqual((alarm["defects"], alarm["false_alarms"][0]["lines"]), ([], [2, 3, 4, 5]))
+        self.assertEqual((miss["defects"][0]["path"], miss["defects"][0]["lines"]), ("shop.py", [8, 9]))
+        items = [body for path, body in self.posted if path.endswith("dataset-items")]
+        self.assertEqual([i["id"] for i in items], ["shop-7-5", "shop-7-" + "b" * 12])
+        self.assertEqual(items[1]["expectedOutput"], {"defects": miss["defects"], "false_alarms": []})
+        self.assertNotIn("Off by one", json.dumps(items[1]["input"]))
+        self.assertEqual(self.sync(labels=[alarm, miss]), [])
+
+    def test_a_thumbs_down_needs_a_yes_and_write_access(self):
+        self.assertEqual(self.sync("", "n"), [])
+        self.permission = "read"
+        self.assertEqual(self.sync(), [])
+
+    def test_a_private_repository_is_refused(self):
+        self.private = True
+        with self.assertRaises(SystemExit):
+            self.sync()
+
+    def test_a_repeated_false_alarm_counts_against_precision(self):
+        wrong = [{"path": "shop.py", "lines": [2, 3]}]
+        graded = grade.grade(result(findings=[{"path": "shop.py", "line": 3}, {"path": "shop.py", "line": 9}], false_alarms=wrong))
+        self.assertEqual([f["verdict"] for f in graded["findings"]], ["incorrect", "unadjudicated"])
 
 
 if __name__ == "__main__":

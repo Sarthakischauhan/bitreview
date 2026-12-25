@@ -99,24 +99,38 @@ The labels file is `{"id", "title", "body", "defects": [...], "tags", "split"}`.
 
 To pin a dataset, record its release tag or commit as `--dataset-version`, keep the labels file and the importer command next to it, and commit the generated cases. Reports list every `source@version` and the suite hash, so two reports are only comparable when both match. Never change a case in place: add a new id instead.
 
-## Bugs garmrr missed
+## Labels from real reviews
 
-`misses.jsonl` has one line per reviewed commit where someone else found a real bug that garmrr did not. Add a line only after a test or a reproduction confirms the bug.
+`labels.jsonl` has one line for each review that got something wrong: a bug garmrr missed, or a finding that was not a bug. To add lines, react with 👎 on GitHub and then run:
+
+```sh
+python -m evals.sync Sarthakischauhan/garmrr Sarthakischauhan/symphony
+```
+
+- A 👎 on a finding asks whether the finding is wrong.
+- A 👎 on the overview asks what garmrr missed. The overview is rewritten by every review, so the reaction is matched to the last review before it.
+
+Only a yes becomes a label. Other answers are asked again next time, unless the 👎 is removed. Reactions from people without write access are ignored, and private repositories are refused because this file is public.
+
+All labels are then copied to the Langfuse dataset `garmrr-labels`, linked to the review's trace. Edit labels in this file, because the next run overwrites the copy. Run it within 30 days on Langfuse's free plan: after that a 👎 on an overview can no longer be matched, and a finding's label has no model or trace.
+
+It needs `APP_ID`, `BOT_LOGIN`, the app key and the `LANGFUSE_` keys in `.env`, and `LANGFUSE_CAPTURE_CONTENT=true` on the server that wrote the traces.
 
 Each line is a labels object for `evals.import_git`, with these keys added:
 
 | Key | Holds |
 | --- | --- |
-| `repo`, `pull`, `base`, `head` | The commits that garmrr reviewed, before the fix |
-| `review` | The model, effort, verdict and number of findings |
-| `found_by` | Who found it, with a link |
-| `confirmed` | The fix commit and the test that fails without it |
+| `false_alarms` | Findings that were wrong. One that comes back within two lines is graded incorrect, unless an adjudication says otherwise |
+| `repo`, `pull`, `base`, `head` | The commits that garmrr reviewed, before any fix |
+| `review` | The model, effort, verdict, number of findings and trace |
+| `found_by` | Who said so, with a link |
+| `confirmed` | Why it is certain: a fix and a test for a miss, the reason for a false alarm |
 
-These keys never reach the model. To turn the last line into a case, use its `base` and `head`:
+None of these keys reach the model. To turn a line into a case, use its `base` and `head`:
 
 ```sh
-tail -n 1 evals/misses.jsonl > /tmp/labels.json
+grep '"id": "garmrr-30-caller-time-counts"' evals/labels.jsonl > /tmp/labels.json
 python -m evals.import_git --repo . --base <base> --head <head> --labels /tmp/labels.json --source garmrr
 ```
 
-One miss shows a gap, not a rate. A suite made only of misses scores garmrr too low, so mix them with other cases.
+A suite made only of mistakes scores garmrr too low, so mix these with other cases.
