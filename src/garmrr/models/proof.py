@@ -102,7 +102,7 @@ class Prover:
         if proof.path == fix.path:
             return None, ""  # The test would overwrite the fix.
         async with self.lock:
-            out = await self.shell(script("head", proof.command, proof.path, proof.content or "", fix))
+            out = await self.shell(script("head", proof.command, proof.path, proof.content or "", fix), fresh=True)
         code = exit_code(out)
         # A timeout or a killed sandbox says nothing about the fix.
         return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())

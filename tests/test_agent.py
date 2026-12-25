@@ -81,6 +81,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("still fails with your suggestion", refused)
             self.assertIn("ZeroDivisionError", refused)
             self.assertIn("still fails", await call("report", **finding, suggestion="return broken("))
+            # What the agent tries out in between must not decide whether the suggestion works.
+            await call("bash", command="echo 'raise SystemExit(1)' > cart.py")
             self.assertEqual(await call("report", **finding, suggestion=fixed), "accepted")
 
         comment, = (await self.run_agent(script))["comments"]
