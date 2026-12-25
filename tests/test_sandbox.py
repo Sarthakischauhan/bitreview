@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from sprites import NetworkPolicy
+from sprites import NetworkError, NetworkPolicy
 from sprites.exceptions import ExecError
 
 from garmrr.adapters.sandbox import sprites
@@ -202,6 +202,30 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await space.open()
 
+    async def test_one_dropped_connection_does_not_lose_the_sandbox(self):
+        async with self.review() as space:
+            await space.open()
+            run, dropped = self.sprites[0].run, NetworkError("timed out during opening handshake")
+
+            async def drop(command):
+                self.sprites[0].run = AsyncMock(side_effect=dropped)
+                with self.assertRaises(NetworkError):
+                    await space.bash(command)
+                self.assertTrue(space.lost)
+
+            await space.bash("echo forged > a.py")
+            await drop("true")
+            self.sprites[0].run = run
+            self.assertIn("a.py@head:1: head", await space.call("read_file", args={"path": "a.py"}, output_bytes=None))
+            self.assertFalse(space.lost)
+            await drop("true")  # The last call of a batch. The next batch looks again.
+            with self.assertRaises(RuntimeError):
+                await space.open()
+            self.sprites[0].run = run
+            self.assertIs(await space.open(), space)
+            self.assertFalse(space.lost)
+        self.assertEqual(len(self.sprites), 1)
+
     async def test_failed_clone_revokes_the_token_and_is_not_retried(self):
         async with self.review() as box:
             box.source["head"] = "0" * 40
@@ -233,7 +257,6 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             with played(live):
                 return (await review_batch(dict(title="t"), [], space, model="m"))["coverage"].get("warning")
 
-        from sprites import NetworkError
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)
         self.assertEqual(await warning(NetworkError("gone"), 60), codebase.SANDBOX_LOST)
         self.assertIsNone(await warning(ExecError("exit status 1", 1, b"", b""), 60))

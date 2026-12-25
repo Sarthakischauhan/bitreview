@@ -53,6 +53,8 @@ class Sandbox:
 
     async def open(self):
         async with self.lock:
+            if self.sprite and self.sprite.lost and not self.failed:
+                self.sprite.lost = not await self.sprite.succeeds("true")
             if self.lost:
                 raise RuntimeError("Sandbox is no longer available")
             if self.checkpoint is None:
