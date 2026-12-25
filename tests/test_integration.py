@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from evals import replay
 from garmrr.services.batches import review_batch
+from tests.fixtures import played
 
 CASE = ["--case", "py-return-contract-caller"]
 
@@ -31,12 +32,12 @@ async def investigator(model, system, data, tools, limits, **runtime):
         assert await use("report", path="billing/rates.py", line=11, severity="high", happens="ordinary", title="Every invoice now fails with a TypeError", explanation="invoice_total multiplies the result of find_rate, which is now a tuple.", fix="Return the rate alone and add a separate currency lookup.", evidence=[{"path": "billing/invoice.py", "revision": "head", "line": int(row.split(":")[1]),
                           "code": row.split(": ", 1)[1]}]) == "accepted"
     usage = {"prompt_tokens": 1000, "completion_tokens": 200, "reasoning_tokens": 0, "total_tokens": 1200}
-    return {"output_text": "find_rate returns a tuple.", "tool_calls": calls, "usage": usage, "elapsed": 1.0}
+    return {"output_text": "find_rate returns a tuple.", "tool_calls": calls, "usage": usage}
 
 
 class EndToEnd(unittest.TestCase):
     def run_mode(self, mode, folder):
-        with patch("garmrr.adapters.symphony.live", investigator):
+        with played(investigator):
             return replay.main([*CASE, "--mode", mode, "--cassettes", f"{folder}/{mode}",
                                 "--cassette-mode", "record", "--out", f"{folder}/{mode}.json"])
 
@@ -58,7 +59,7 @@ class ProofInDocker(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             os.environ, {"EXECUTION_BACKEND": "docker", "SNAPSHOT_ROOT": tmp}
-        ), patch("garmrr.adapters.symphony.live", investigator), patch(
+        ), played(investigator), patch(
             "garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
         ) as docker:
             payload = dict(case, snapshot=replay.snapshot(case, Path(tmp)), rules=[], guidance={},

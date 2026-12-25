@@ -7,7 +7,7 @@ from functools import partial
 
 from garmrr.adapters.coordinator import Lease, active
 from garmrr.adapters.github.auth import GitHubError
-from garmrr.adapters.symphony import OutOfQuota
+from garmrr.agent import OutOfQuota
 from garmrr.models.text import reason
 from garmrr.repositories.database import connect
 from garmrr.services import failures

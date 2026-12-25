@@ -9,13 +9,14 @@ from unittest.mock import patch
 
 from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
-from garmrr.agent import review
-from garmrr.agent.codebase import NO_CONTEXT
 from garmrr.agent.prompts import REVIEW
 from garmrr.agent.tools.prove import Fix, Proof, Prover, verdict
 from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
 from garmrr.services import sandbox
+from garmrr.services.batches import review_batch
+from garmrr.services.codebase import NO_CONTEXT
+from tests.fixtures import played
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
         "report.py": "from cart import total\n\ndef mean():\n    return total([])\n"}
@@ -61,8 +62,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         payload = dict(title="Simplify", **(pr or {}))
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
-        with patch("garmrr.adapters.symphony.live", live), patch("garmrr.agent.codebase.lazy_shell", opened):
-            return await review("m:x", payload, FILES, sandbox)
+        with played(live), patch("garmrr.services.codebase.lazy_shell", opened):
+            return await review_batch(payload, FILES, sandbox, model="m:x")
 
     async def test_suggestions_for_proven_bugs_must_fix_them(self):
         finding = dict(FINDING, side="head", proof="p1")
@@ -280,8 +281,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         payload = dict(title="Simplify", snapshot={"head": "r/head", "base": "r/base"})
         with patch("core_ai.build_default_registry", return_value=registry), \
-                patch("garmrr.agent.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
-            result = await review("fake:x", payload, FILES)
+                patch("garmrr.services.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
+            result = await review_batch(payload, FILES, model="fake:x")
         self.assertEqual(len(seen), 5)
         self.assertIn("proof id p1", seen[2])
         self.assertIn("refused: cart.py:9 is not a changed line", seen[3])
@@ -292,8 +293,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         seen.clear()
         hang = 4
         with patch("core_ai.build_default_registry", return_value=registry), \
-                patch("garmrr.agent.codebase.lazy_shell", opened):
-            result = await review("fake:x", payload, FILES, seconds=4)
+                patch("garmrr.services.codebase.lazy_shell", opened):
+            result = await review_batch(payload, FILES, seconds=4, model="fake:x")
         self.assertEqual([c["line"] for c in result["comments"]], [2])
         self.assertEqual((result["stopped"], result["summary"]),
                          ("max_runtime_seconds", "Stopped at max_runtime_seconds before finishing."))

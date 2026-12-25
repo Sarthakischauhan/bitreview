@@ -1,6 +1,5 @@
-"""The review agent. One Symphony loop whose tools enforce the rules."""
+"""The agent: its prompts, skills, tools and addons, and agent.py, which puts them together and runs it."""
 
-from garmrr.agent.responder import answer
-from garmrr.agent.reviewer import review
+from garmrr.agent.agent import OutOfQuota, answer, review
 
-__all__ = ["answer", "review"]
+__all__ = ["OutOfQuota", "answer", "review"]

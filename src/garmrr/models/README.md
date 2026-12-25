@@ -1,0 +1,15 @@
+# models
+
+Data and rules that work without the outside world: no network, files, database or settings. Everyone may import these.
+
+| | |
+| --- | --- |
+| `job.py` | One piece of work from the queue |
+| `commands.py` | What people can tell garmrr in a comment |
+| `config.py` | The rules for `.garmrr.json` |
+| `diff.py` | Patches: which lines can hold a comment, what changed since, which lines fixed a finding |
+| `evidence.py` | Whether the source really has the code that the agent quotes |
+| `comment.py` | A finding as a comment that GitHub accepts |
+| `verdict.py` | Whether a pull request looks safe to merge |
+| `presentation.py` | All wording and emoji that people see |
+| `markdown.py`, `text.py` | Make what the model wrote safe to post, and mask credentials |

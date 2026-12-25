@@ -16,13 +16,11 @@ HIDDEN = {"provider_state", "tool_call_metadata"}
 RESULT_CHARS = 1000  # Longer tool results, mostly code, are recorded once, in the input of the next turn if they fit there.
 
 
-class SessionTrace(Addon):
+class Trace(Addon):
     name = "trace"
 
-    def __init__(self, model, effort=None):
-        # Langfuse prices models by their bare name.
-        self.model, self.effort = model.partition(":")[2] or model, effort
-        self.id, self.messages, self.seen = "", [], 0
+    def __init__(self):
+        self.messages, self.seen = [], 0
         self.turn, self.tools = None, {}
         self.reset()
 
@@ -31,7 +29,8 @@ class SessionTrace(Addon):
         self.usage = dict.fromkeys(("prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens"), 0)
 
     def attach(self, harness):
-        self.id = (harness.session_id or "")[:8]
+        self.id, self.effort = harness.session_id[:8], harness.reasoning_effort
+        self.model = harness.model_id.partition(":")[2]  # Langfuse prices models by their bare name.
         harness.sink.subscribe(self.event)
 
     async def before_turn(self, *, messages, **_):
@@ -123,11 +122,6 @@ class SessionTrace(Addon):
         annotate(tool, output=result)
         if tool is not None:
             tool.end()
-
-    def close(self):
-        """End whatever Symphony left open, so every observation reaches Langfuse."""
-        if self.turn or self.tools:
-            self.abort("interrupted")
 
     def abort(self, reason):
         self.say(f"stopped: {reason}")

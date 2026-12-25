@@ -3,38 +3,10 @@
 from core_harness import Tool
 
 from garmrr.agent.tools.prove import Fix
+from garmrr.models import evidence
 from garmrr.models.comment import comment, heading
-from garmrr.models.diff import squash
 
-NEARBY = 2
 OPTIONAL = {"side", "start_line", "suggestion", "proof"}
-
-
-async def check_evidence(cite, evidence):
-    """ValueError unless every quoted line really is in the source."""
-    if not isinstance(evidence, list) or not evidence:
-        raise ValueError("cite at least one line of code as evidence")
-    for item in evidence:
-        path, revision, line, code = (item.get(k) for k in ("path", "revision", "line", "code"))
-        if revision not in ("head", "base") or type(line) is not int or line < 1 or not str(code or "").strip():
-            raise ValueError("evidence needs path, revision (head or base), line and code")
-        found = await cite(path, revision, max(1, line - NEARBY), line + NEARBY)
-        # Long source lines are clipped when read, so compare only their start.
-        wanted = squash(str(code).strip().splitlines()[0])[:200]
-        if not any(wanted in squash(text) for text in found.values()):
-            shown = found.get(line)
-            raise ValueError(f"{path}@{revision}:{line} does not contain that code"
-                             + (f". It reads: {shown.strip()}" if shown is not None else ""))
-
-
-def evidence_schema(*revisions):
-    return {"type": "array", "minItems": 1, "items": {
-        "type": "object", "required": ["path", "revision", "line", "code"], "properties": {
-            "path": {"type": "string", "description": "File"},
-            "revision": {"type": "string", "enum": list(revisions)},
-            "line": {"type": "integer", "minimum": 1, "description": "Line"},
-            "code": {"type": "string", "description": "That line, copied exactly"},
-        }}}
 
 
 class Reporter:
@@ -51,7 +23,7 @@ class Reporter:
             raise ValueError(f"proof {key!r} does not exist. Use an id that prove returned, or omit it")
         if self.min_severity == "high" and finding.get("severity") != "high":
             raise ValueError("this repository only wants high severity findings")
-        await check_evidence(self.cite, finding.get("evidence"))
+        await evidence.check(self.cite, finding.get("evidence"))
         proof = proofs.get(key)
         result = comment(finding, self.anchors, proof and proof.text)
         if finding["happens"] not in ("ordinary", "rare"):
@@ -114,6 +86,6 @@ class Reporter:
                 "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
                                    "include them all with their indentation"),
                 "proof": text("Id returned by prove"),
-                "evidence": evidence_schema("head", "base"),
+                "evidence": evidence.schema("head", "base"),
             },
         })

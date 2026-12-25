@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github.content import validate
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent.tools.label import Labeler
 from garmrr.models import presentation, verdict
+from garmrr.models.config import validate
 from garmrr.models.diff import EMPTY, review_input
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import batches, pull_request

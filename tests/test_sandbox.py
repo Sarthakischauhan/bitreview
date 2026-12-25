@@ -17,9 +17,10 @@ from sprites import NetworkPolicy
 from sprites.exceptions import ExecError
 
 from garmrr.adapters.sandbox import sprites
-from garmrr.agent import codebase, review
 from garmrr.agent.tools import files as repository
-from garmrr.services import sandbox
+from garmrr.services import codebase, sandbox
+from garmrr.services.batches import review_batch
+from tests.fixtures import played
 
 CODE = Path(repository.__file__).read_bytes()
 
@@ -229,8 +230,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                     await tools[0].func(path="a.py")
                 return dict(output_text="s")
 
-            with patch("garmrr.adapters.symphony.live", live):
-                return (await review("m", dict(title="t"), [], space))["coverage"].get("warning")
+            with played(live):
+                return (await review_batch(dict(title="t"), [], space, model="m"))["coverage"].get("warning")
 
         from sprites import NetworkError
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)

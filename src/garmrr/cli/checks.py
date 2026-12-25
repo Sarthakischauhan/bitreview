@@ -5,9 +5,7 @@ import time
 from importlib.util import find_spec
 from pathlib import Path
 
-import httpx
-
-from garmrr.adapters.github.auth import app_token
+from garmrr.adapters.github.auth import app_token, last_commits
 from garmrr.services.sandbox import HOME, Sandbox
 from garmrr.settings import STAGES, Settings, provider_key_name
 
@@ -42,8 +40,7 @@ def doctor():
 
 async def sandbox_check(repository):
     """Clone the last two commits of a public repository, attack the copy and confirm it recovers."""
-    api = f"https://api.github.com/repos/{repository}/commits"
-    head, base = (c["sha"] for c in httpx.get(api, params={"per_page": 2}, timeout=30).raise_for_status().json())
+    head, base = last_commits(repository, 2)
     started = time.monotonic()
 
     def step(name, passed=True):

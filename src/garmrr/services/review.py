@@ -9,12 +9,13 @@ from typing import Any
 
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import GitHubError
-from garmrr.adapters.github.content import GUIDANCE, guidance
+from garmrr.adapters.github.content import guidance
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.agent.tools.label import MOST as MOST_LABELS
 from garmrr.models import presentation, verdict
 from garmrr.models.comment import rank
+from garmrr.models.config import GUIDANCE
 from garmrr.models.diff import UNOPENED, shown_fix
 from garmrr.repositories.reviews import Reviews
 from garmrr.services.batches import Results, review_batches, select

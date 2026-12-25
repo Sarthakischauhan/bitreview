@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from itertools import count
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ import httpx
 from evals import compare, grade, import_git, replay, sync
 from garmrr.agent import prompts
 from garmrr.models.diff import changes
+from tests.fixtures import played
 
 CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 
@@ -47,7 +49,6 @@ async def scripted(model, system, data, tools, limits, **runtime):
         "output_text": "Changes behavior",
         "tool_calls": [{"name": "read_file", "arguments": {"path": "x"}}],
         "usage": {"prompt_tokens": 2000, "completion_tokens": 400},
-        "elapsed": 3.0,
     }
 
 
@@ -187,7 +188,7 @@ class Runner(unittest.TestCase):
     def test_tools_snapshot(self):
         seen = {}
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             root = Path(os.environ["SNAPSHOT_ROOT"])
             seen.update(pr=pr, root=root, files=files)
             seen["head"] = (root / pr["snapshot"]["head"] / "billing/invoice.py").read_text()
@@ -220,7 +221,7 @@ class Runner(unittest.TestCase):
     def test_diff_mode_and_errors(self):
         calls = []
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             calls.append(pr)
             if pr["title"].startswith("Turn job"):
                 raise RuntimeError("model failed")
@@ -248,7 +249,7 @@ class Runner(unittest.TestCase):
         case["head"]["big.txt"] = "x\n" * 30000
         args = replay.parser().parse_args(["--cassette-mode", "live"])
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with patch("garmrr.agent.review", review):
@@ -262,7 +263,7 @@ class Runner(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay.check(dict(case, defects=[dict(defect, side="RIGHT")]))
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": [
                 {"path": "guard.py", "line": 2, "side": "LEFT", "severity": "high", "body": "b"}]}
 
@@ -271,7 +272,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((out["error"], grade.grade(out)["found"]), (None, ["d"]))
 
     def test_pins(self):
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
@@ -302,11 +303,13 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("garmrr.adapters.symphony.live", scripted):
+            with played(scripted), patch("garmrr.agent.agent.monotonic", count(0, 3).__next__):  # Each session takes 3 seconds.
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("garmrr.adapters.symphony.live", offline):
+            for path in Path(folder, "c").glob("*.json"):  # Older recordings do not name the model.
+                path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "model"}))
+            with played(offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")

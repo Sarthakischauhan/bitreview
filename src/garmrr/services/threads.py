@@ -5,7 +5,7 @@ from garmrr.adapters import coordinator, tracing
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import read
 from garmrr.adapters.github.pull_request import mine
-from garmrr.adapters.symphony import OutOfQuota
+from garmrr.agent import OutOfQuota
 from garmrr.models import presentation
 from garmrr.models.commands import DISMISS, TRUSTED, is_command
 from garmrr.models.text import reason
@@ -23,7 +23,7 @@ async def answer(pull, store, pr, publish, comments):
         try:
             with tracing.span("garmrr.reply", "chain", **tracing.pull_request(pull, pr, publish)) as observation:
                 tracing.annotate(observation, input=last["body"])
-                text = presentation.reply(await ask(question(pull, pr, thread)))
+                text = presentation.reply(await agent.answer(Settings.load().model, question(pull, pr, thread)))
                 tracing.annotate(observation, output=text)
                 if publish:
                     await coordinator.guard()
@@ -34,10 +34,6 @@ async def answer(pull, store, pr, publish, comments):
             raise
         except Exception as error:  # One broken thread does not stop the others.
             print(pull.path, "thread", finding["id"], reason(error), flush=True)
-
-
-async def ask(payload):
-    return await agent.answer(Settings.load().model, payload)
 
 
 def unanswered(comments):

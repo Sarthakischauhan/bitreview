@@ -1,4 +1,4 @@
-# Garmrr on Render Free
+# garmrr on Render Free
 
 **Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. garmrr runs the Symphony agent in that same process. A SQLite-backed Durable Object coordinates each PR. Each pull request gets one Fly Sprite. It clones the pinned commits from GitHub itself, then serves the file tools and runs tests. No tunnel or paid database is needed.
 
@@ -64,7 +64,7 @@ Supply these secret environment variables through the dashboard. Nothing secret 
 | APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
 | QUEUE_SECRET | New random value from step 1 |
 | SPRITES_TOKEN | Prefix-limited Fly token |
-| OPENAI_API_KEY | For [Vercel AI Gateway](../SETUP.md#vercel-ai-gateway), replace this key in render.yaml with AI_GATEWAY_API_KEY. Include both for mixed routing. |
+| OPENAI_API_KEY | For [Vercel AI Gateway](setup.md#vercel-ai-gateway), replace this key in render.yaml with AI_GATEWAY_API_KEY. Include both for mixed routing. |
 
 The Blueprint uses garmrr[bot], one job worker and PUBLISH=false. Use the deployed origin shown by Render. Wait for readiness before connecting GitHub.
 
@@ -107,7 +107,7 @@ npx wrangler@4 secret put ALERT_URL --config edge/wrangler.jsonc
 
 The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. Three failed attempts stop new claims for that delivery, and one is enough when the model account is out of quota. The next poll posts a comment saying that the job failed and then ends polling. If the comment cannot be posted, polling continues. A run that dies without reporting counts as one when its lease is reclaimed, including Render restarts. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Watch the queue, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
 
-Render Free sleeps after idle time and can restart unexpectedly. Local SQLite can disappear. The overview comment carries a hidden marker with the commit and command it covers, so redeliveries, old commands, help replies and incremental reviews all continue correctly from GitHub alone. Dry runs post nothing, so a redelivery after a restart repeats model work. A crash between posting and recording is recovered from the marker. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. garmrr also deletes expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.adapters.sandbox.sprites` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+Render Free sleeps after idle time and can restart unexpectedly. Local SQLite can disappear. The overview comment carries a hidden marker with the commit and command it covers, so redeliveries, old commands, help replies and incremental reviews all continue correctly from GitHub alone. Dry runs post nothing, so a redelivery after a restart repeats model work. A crash between posting and recording is recovered from the marker. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. garmrr also deletes expired timestamped garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.adapters.sandbox.sprites` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
 
 ## Alerts
 

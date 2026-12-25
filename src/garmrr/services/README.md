@@ -1,0 +1,17 @@
+# services
+
+What garmrr does. A service decides and calls the other packages for the rest, so it has no HTTP calls, SQL or environment variables.
+
+| | |
+| --- | --- |
+| `jobs.py` | Runs one job from the queue under the lease of its pull request |
+| `pull_request.py` | Decides whether a pull request needs a review |
+| `review.py` | Reviews one commit: chooses the files, gets the findings, decides the verdict and posts it |
+| `batches.py` | Splits the files into batches and gives each to the agent |
+| `codebase.py` | Opens the code that the agent may read and run: a Sprite, a local copy or only the diff |
+| `sandbox.py` | Owns the Fly Sprite of a pull request. Nothing else creates or deletes one |
+| `threads.py` | Answers replies to findings |
+| `feedback.py` | Reads what people thought of earlier findings, and which are still open |
+| `failures.py` | Tells the pull request when garmrr gave up |
+
+A job goes `jobs` → `pull_request` → `review` → `batches` → the agent.
