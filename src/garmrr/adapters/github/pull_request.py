@@ -138,6 +138,11 @@ class PullRequest:
     def edit_comment(self, comment_id, body):
         self.api.patch(f"{self.root}/issues/comments/{comment_id}", json={"body": body}).raise_for_status()
 
+    def react(self, comment, content):
+        """GitHub keeps one reaction of each kind per account, so doing this twice changes nothing."""
+        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
+        self.api.post(f"{self.root}/{kind}/comments/{comment['id']}/reactions", json={"content": content}).raise_for_status()
+
     def reply(self, comment_id, body):
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
 

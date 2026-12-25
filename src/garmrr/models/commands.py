@@ -20,15 +20,19 @@ def is_command(body):
     return (body or "").split()[:1] in [[name] for name in COMMANDS]
 
 
+def accepted(comments):
+    """Comments that are a command from someone garmrr listens to, oldest first."""
+    said = (c for c in comments if c.get("author_association") in TRUSTED and is_command(c.get("body")))
+    return sorted(said, key=lambda c: (c.get("created_at") or "", c["id"]))
+
+
 def commands(comments):
     """Latest review request id, full flag, pause state and help comment ids.
 
     Words after a command are ignored, and /garmrr followed by anything else asks for a review.
     """
     request, full, paused, helps = 0, False, False, []
-    for c in sorted(comments, key=lambda c: (c.get("created_at") or "", c["id"])):
-        if c.get("author_association") not in TRUSTED or not is_command(c.get("body")):
-            continue
+    for c in accepted(comments):
         word = " ".join(c["body"].split()[1:2]).lower().strip(".,!?:")
         kind = TRICKS.get(word, word)
         if kind in ("pause", "resume"):

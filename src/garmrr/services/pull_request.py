@@ -8,7 +8,7 @@ from garmrr.adapters.github.auth import GitHubError, allowed, clone_token, insta
 from garmrr.adapters.github.content import load_config
 from garmrr.adapters.github.pull_request import PullRequest, mine
 from garmrr.models import presentation
-from garmrr.models.commands import TRUSTED, commands, helped, review_markers
+from garmrr.models.commands import TRUSTED, accepted, commands, helped, review_markers
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import review, threads
 from garmrr.settings import Settings
@@ -41,10 +41,12 @@ async def process(pull, store, pr, publish, token=nullcontext):
     if pr["draft"]:
         return
     comments = pull.conversation()
-    request, full, paused, helps = commands(comments + replies(pull))
+    said = comments + replies(pull)
+    request, full, paused, helps = commands(said)
     # GitHub is the durable record. The local database can vanish when a host restarts.
     markers, overview = [], None
     if publish:
+        acknowledge(pull, accepted(said))
         ours = mine(comments)
         help_reply(pull, store, set(helps) - helped(bodies(ours)))
         overview = next((c for c in reversed(ours) if review_markers(bodies([c]))), None)
@@ -93,6 +95,16 @@ def replies(pull):
     except GitHubError as error:
         print(pull.path, "replies not read", type(error).__name__, flush=True)
         return []
+
+
+def acknowledge(pull, orders):
+    """Prick up our ears at the newest command. GitHub has no dog among its reactions."""
+    if not orders or (orders[-1].get("reactions") or {}).get("eyes"):
+        return
+    try:
+        pull.react(orders[-1], "eyes")
+    except GitHubError as error:  # Only a courtesy, so the review goes on.
+        print(pull.path, "command not acknowledged", type(error).__name__, flush=True)
 
 
 def help_reply(pull, store, helps):
