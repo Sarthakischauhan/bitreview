@@ -374,5 +374,19 @@ class Importer(unittest.TestCase):
         replay.check(case)
 
 
+class MissTests(unittest.TestCase):
+    def test_every_miss_can_become_a_case(self):
+        rows = [json.loads(line) for line in (CASES.parent / "misses.jsonl").read_text().splitlines()]
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        for row in rows:
+            with self.subTest(row["id"]):
+                for sha in (row["base"], row["head"], row["confirmed"]["fix"]):
+                    self.assertRegex(sha, r"^[0-9a-f]{40}$")
+                self.assertTrue(row["title"] and row["found_by"]["url"] and row["confirmed"]["test"])
+                files = {defect["path"]: "" for defect in row["defects"]}
+                self.assertTrue(files)
+                replay.check(dict({k: row[k] for k in import_git.LABELS}, source="garmrr", base={}, head=files, defects=row["defects"]))
+
+
 if __name__ == "__main__":
     unittest.main()
