@@ -1,4 +1,4 @@
-"""Client for the per-PR lease held by the Cloudflare Durable Object."""
+"""Client for the Cloudflare Worker: the lease its Durable Object holds for a pull request, and its webhook."""
 
 import asyncio
 import hashlib
@@ -84,6 +84,18 @@ class Lease:
     async def check(self):
         if await self.confirm("renew") != "renewed":
             raise RuntimeError("Review lease lost")
+
+
+def send_event(url, event, delivery):
+    """Post a pull request event to a Worker, signed as GitHub would. Return the status, or None if nothing listens."""
+    body = json.dumps(event).encode()
+    signature = hmac.new(os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest()
+    try:
+        return httpx.post(url, content=body, timeout=10, headers={
+            "Content-Type": "application/json", "X-GitHub-Event": "pull_request",
+            "X-GitHub-Delivery": delivery, "X-Hub-Signature-256": "sha256=" + signature}).status_code
+    except httpx.TransportError:
+        return None
 
 
 async def guard():

@@ -14,7 +14,7 @@ Hosts restart and lose their disk. GitHub is the durable record, and every step 
 Calls go one way: `api` → `services` → `agent`, `adapters`, `repositories`. Everyone may use `models`.
 
 - `services/`: use cases. They decide. No HTTP calls and no environment variables here.
-- `cli/`: the `garmrr` command. Like `api`, it only calls down.
+- `cli/`: the `garmrr` command. It makes no HTTP calls itself.
 - `adapters/`: one module or package per outside system. No decisions, no eval code.
   All reads and writes on a pull request go through `adapters/github/pull_request.py`.
 - `settings.py`: every setting from the environment and `runs.yaml`. Only adapters read their own credentials.

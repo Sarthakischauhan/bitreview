@@ -1,7 +1,5 @@
 """Try garmrr from this machine: review a pull request or a local diff, or send an event to a running edge."""
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -9,8 +7,7 @@ import subprocess
 import tempfile
 import uuid
 
-import httpx
-
+from garmrr.adapters.coordinator import send_event
 from garmrr.adapters.github.auth import installation_client, installation_of
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
@@ -66,18 +63,13 @@ async def review(link, publish=False, sandbox=None, model=None):
 def send(link, url):
     """Sign the event GitHub would send for this pull request and post it to a local edge."""
     installation, repo, number = find(link)
-    body = json.dumps({
+    delivery = "local-" + uuid.uuid4().hex
+    status = send_event(url, {
         "action": "opened", "installation": {"id": installation}, "repository": {"full_name": repo},
         "pull_request": {"number": number, "head": {"sha": head(installation, repo, number)}},
-    }).encode()
-    signature = hmac.new(os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest()
-    delivery = "local-" + uuid.uuid4().hex
-    try:
-        status = httpx.post(url, content=body, timeout=10, headers={
-            "Content-Type": "application/json", "X-GitHub-Event": "pull_request",
-            "X-GitHub-Delivery": delivery, "X-Hub-Signature-256": "sha256=" + signature}).status_code
-    except httpx.TransportError:
-        raise SystemExit(f"Nothing is listening on {url}. Run: docker compose up -d --build --wait edge garmrr") from None
+    }, delivery)
+    if status is None:
+        raise SystemExit(f"Nothing is listening on {url}. Run: docker compose up -d --build --wait edge garmrr")
     if status != 202:
         raise SystemExit(f"The edge answered {status}" + (". Check WEBHOOK_SECRET" if status == 401 else ""))
     return delivery

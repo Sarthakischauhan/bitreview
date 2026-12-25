@@ -109,7 +109,9 @@ After an incomplete review, `/garmrr full` checks everything again.
 
 Before each review garmrr reads how people responded to its findings on that pull request:
 
-- 👎, 😕 or a reply such as "false positive" from the team: rejected.
-- 👍, ❤️ or 🎉: accepted. If there is both, rejected wins.
+- 👎 or 😕 from anyone, or a reply such as "false positive" from the team: rejected.
+- 👍, ❤️ or 🎉 from anyone: accepted. If there is both, rejected wins.
 
-The 15 most recent rejected findings of the repository go to the model, so that it stops repeating them.
+This only teaches garmrr what to stop repeating. Closing a finding with 👎 needs write access.
+
+The 15 most recent rejected findings of the repository go to the model, so that it stops repeating them. If GitHub does not return this feedback, the review goes on without it.

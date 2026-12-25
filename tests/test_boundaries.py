@@ -118,6 +118,10 @@ class Boundaries(unittest.TestCase):
         for path in (SRC / "garmrr" / "services").glob("*.py"):
             self.assertNotRegex(path.read_text(), r"import httpx|os\.(environ|getenv)|\bapi\.(get|post|put|patch|delete)\(", path)
 
+    def test_the_command_line_leaves_http_to_adapters(self):
+        for path in (SRC / "garmrr" / "cli").glob("*.py"):
+            self.assertNotRegex(path.read_text(), r"import (httpx|requests|urllib)", path)
+
     def test_only_repositories_write_sql(self):
         for path in (SRC / "garmrr").rglob("*.py"):
             if path.parent.name != "repositories":

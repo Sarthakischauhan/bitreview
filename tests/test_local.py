@@ -38,7 +38,7 @@ class Local(unittest.IsolatedAsyncioTestCase):
 
     async def test_closed_pull_requests_cost_nothing(self):
         self.state = "closed"
-        with patch.object(local.pull_request, "handle") as handle, patch.object(local.httpx, "post") as post:
+        with patch.object(local.pull_request, "handle") as handle, patch.object(httpx, "post") as post:
             with self.assertRaises(SystemExit):
                 await local.review("me/shop#7")
             with self.assertRaises(SystemExit):
@@ -64,10 +64,10 @@ class Local(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[2][1], "true")
 
     def test_send_signs_the_event(self):
-        with patch.object(local.httpx, "post", return_value=httpx.Response(202)) as post:
+        with patch.object(httpx, "post", return_value=httpx.Response(202)) as post:
             local.send("me/shop#7", "http://edge/webhook")
         body, headers = post.call_args.kwargs["content"], post.call_args.kwargs["headers"]
         self.assertEqual(headers["X-Hub-Signature-256"], "sha256=" + hmac.new(b"hook", body, hashlib.sha256).hexdigest())
         self.assertEqual(json.loads(body)["pull_request"], {"number": 7, "head": {"sha": "a" * 40}})
-        with patch.object(local.httpx, "post", return_value=httpx.Response(401)), self.assertRaises(SystemExit):
+        with patch.object(httpx, "post", return_value=httpx.Response(401)), self.assertRaises(SystemExit):
             local.send("me/shop#7", "http://edge/webhook")
