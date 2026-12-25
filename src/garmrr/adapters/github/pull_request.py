@@ -133,7 +133,7 @@ class PullRequest:
     # Writing
 
     def comment(self, body):
-        self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status()
+        return self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status().json()
 
     def edit_comment(self, comment_id, body):
         self.api.patch(f"{self.root}/issues/comments/{comment_id}", json={"body": body}).raise_for_status()

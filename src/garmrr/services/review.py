@@ -4,10 +4,11 @@ import json
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from garmrr.adapters import coordinator
+from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import GUIDANCE, guidance
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.github.snapshot import prepare
@@ -72,6 +73,8 @@ async def run(target, config, record, since, full):
     files = pull.files(target.base, sha)
     scope, since = incremental(target, files, since, full)
     batches, skipped, excluded = select(scope, config)
+    if publish and batches:
+        target = replace(target, overview=await announce(target))
     pr = agent_input(target, config, record["id"], batches, since)
     results = Results(record["batches"], review=presentation.about(target.shown) if since else None)
     machine, whole_code = open_source(target, pr, batches)
@@ -114,6 +117,19 @@ async def run(target, config, record, since, full):
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
     target.store.complete((target.key, target.run_id), target.scope, sha)
+
+
+async def announce(target):
+    """Say that a review has started, in the comment that will hold its result. Return that comment."""
+    await coordinator.guard()
+    body = presentation.started(target.sha, target.shown)
+    try:
+        if not target.overview:
+            return target.pull.comment(body)
+        target.pull.edit_comment(target.overview["id"], body)
+    except GitHubError as error:  # Only a courtesy, so the review goes on.
+        print(target.pull.path, "start not announced", type(error).__name__, flush=True)
+    return target.overview
 
 
 def incremental(target, files, since, full):

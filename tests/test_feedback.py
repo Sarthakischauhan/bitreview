@@ -40,7 +40,7 @@ def github(broken=False, posts=None):
             return httpx.Response(404)
         if req.method == "POST":
             posts.append(req)
-            return httpx.Response(201, json={})
+            return httpx.Response(201, json={"id": 1})
         if path == "/repos/o/r/pulls/1/comments":
             return httpx.Response(500) if broken else httpx.Response(200, json=comments)
         if path.endswith("/reactions"):

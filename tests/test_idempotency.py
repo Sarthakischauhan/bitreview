@@ -43,6 +43,7 @@ class GitHub:
         if path == "/repos/o/r/issues/1/comments":
             if post:
                 self.comments.append(dict(id=len(self.comments) + 1, user=BOT, author_association="NONE", body=body["body"]))
+                return httpx.Response(201, json=self.comments[-1])
             return httpx.Response(200, json=self.comments)
         if path.startswith("/repos/o/r/issues/comments/"):
             next(c for c in self.comments if c["id"] == int(path.rsplit("/", 1)[-1]))["body"] = json.loads(request.content)["body"]
