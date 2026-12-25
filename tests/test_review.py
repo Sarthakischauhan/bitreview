@@ -150,7 +150,8 @@ class ReviewTests(unittest.TestCase):
                 self.reactions.append((path, None))
                 return httpx.Response(204)
             if path.endswith("/reactions"):
-                return httpx.Response(200, json=list(eyes))
+                added = [dict(id=8, content=body["content"], user={"login": "app[bot]"}) for at, body in self.reactions if at == path]
+                return httpx.Response(200, json=[*eyes, *added])
             if path.endswith("/comments"):
                 listed = issue if "issues" in path else inline
                 return httpx.Response(200, json=list(listed))
@@ -210,7 +211,7 @@ class ReviewTests(unittest.TestCase):
         eyes = [("/repos/o/r/issues/comments/5/reactions", {"content": "eyes"})]
         for name, options, expected in (
             ("the newest one", dict(issue=[dict(order, id=4), order]), eyes),
-            ("already done", dict(issue=[dict(order, reactions={"eyes": 1})]), []),
+            ("already done", dict(issue=[order], eyes=[dict(id=8, content="hooray", user={"login": "app[bot]"})]), []),
             ("from a stranger", dict(issue=[dict(order, author_association="NONE")]), []),
             ("only mentioned", dict(issue=[dict(order, body="nice /garmrr")]), []),
             ("in a thread", dict(inline=[dict(order, path="a.py", in_reply_to_id=1)]),
@@ -219,7 +220,7 @@ class ReviewTests(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertEqual([p for p, _ in self.bot(self.state(), **options)], POSTED)
-                self.assertEqual(self.reactions, expected)
+                self.assertEqual(self.reactions[:1], expected)
 
     def test_eyes_become_done_once_the_command_is_dealt_with(self):
         order = dict(id=5, body="/garmrr", author_association="OWNER")
@@ -232,12 +233,13 @@ class ReviewTests(unittest.TestCase):
 
         added = [("/repos/o/r/issues/comments/5/reactions", {"content": "eyes"})]
         for name, options, expected in (
-            ("a new command", dict(issue=[order]), added + swapped(5)),
+            ("a new command", dict(issue=[order], eyes=()), added + swapped(5)),
             ("in a thread", dict(inline=[dict(seen, path="a.py")]), swapped(5, "pulls")),
             ("an older one that was interrupted", dict(issue=[dict(seen, id=4), seen]), swapped(4) + swapped(5)),
             ("one that asks for no review", dict(issue=[dict(seen, body="/garmrr pause")]), swapped(5)),
-            ("done before", dict(issue=[dict(order, reactions={"hooray": 1})]), []),
-            ("eyes from someone else", dict(issue=[seen], eyes=eyes[1:]), []),
+            ("done before", dict(issue=[order], eyes=[dict(eyes[0], content="hooray")]), []),
+            ("eyes from someone else", dict(issue=[seen], eyes=eyes[1:]), added + swapped(5)),
+            ("celebrated by someone else", dict(issue=[order], eyes=[dict(eyes[1], content="hooray")]), added + swapped(5)),
             ("new commits arrived", dict(issue=[seen], now="def"), []),
             ("without the permission", dict(issue=[seen], refuse="/reactions"), swapped(5)[:1]),
         ):

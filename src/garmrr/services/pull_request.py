@@ -124,10 +124,11 @@ def replies(pull):
 
 def acknowledge(pull, orders):
     """Prick up our ears at the newest command. GitHub has no dog among its reactions."""
-    if not orders or reacted(orders[-1], EYES) or reacted(orders[-1], DONE):
+    if not orders:
         return
     try:
-        pull.react(orders[-1], EYES)
+        if not any(r["content"] in (EYES, DONE) for r in mine(pull.reactions(orders[-1]))):
+            pull.react(orders[-1], EYES)
     except GitHubError as error:  # Only a courtesy, so the review goes on.
         print(pull.path, "command not acknowledged", type(error).__name__, flush=True)
 
@@ -137,17 +138,13 @@ def finish(pull, orders):
     try:
         for order in orders:
             # The newest one may have got its eyes after we read it.
-            if not reacted(order, EYES) and (order is not orders[-1] or reacted(order, DONE)):
+            if order is not orders[-1] and not (order.get("reactions") or {}).get(EYES):
                 continue
             for eyes in [r for r in mine(pull.reactions(order)) if r["content"] == EYES]:
                 pull.react(order, DONE)  # First, so a crash in between leaves both and a retry cleans up.
                 pull.unreact(order, eyes)
     except GitHubError as error:  # Only a courtesy, the review is already posted.
         print(pull.path, "command not marked as done", type(error).__name__, flush=True)
-
-
-def reacted(comment, content):
-    return (comment.get("reactions") or {}).get(content)
 
 
 def help_reply(pull, store, helps):
