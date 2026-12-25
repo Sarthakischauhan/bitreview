@@ -12,7 +12,7 @@ LAYERS = {
     "models": {"models"},
     "repositories": {"repositories"},
     "adapters": {"adapters", "models", "settings"},
-    "agent": {"agent", "adapters", "models", "settings"},  # Of the adapters only Symphony, see below.
+    "agent": {"agent", "adapters", "models", "settings"},  # Of the adapters only tracing, see below.
     "services": {"services", "agent", "adapters", "repositories", "models", "settings"},
     "cli": {"cli", "services", "adapters", "repositories", "models", "settings"},
     "api": {"api", "services", "adapters", "repositories", "models", "settings"},
@@ -94,6 +94,11 @@ class Boundaries(unittest.TestCase):
             if path.stem not in ("__init__", "files"):  # files.py holds every tool that reads the repository.
                 self.assertIn(f'name="{path.stem}"', path.read_text(), path)
 
+    def test_an_addon_file_is_named_after_its_addon(self):
+        for path in (SRC / "garmrr" / "agent" / "addons").glob("*.py"):
+            if path.stem != "__init__":
+                self.assertRegex(path.read_text(), rf"class {path.stem.title()}\((Persistence)?Addon\)", path)
+
     def test_imports_are_absolute(self):
         relative = [f"{n}:{line}" for n, imports in self.modules.items()
                     for target, _, line in imports if target.startswith("relative")]
@@ -103,15 +108,15 @@ class Boundaries(unittest.TestCase):
         for layer, allowed in LAYERS.items():
             self.assertEqual(self.violations({layer}, lambda dep, _: dep not in allowed), [])
 
-    def test_the_agent_is_prompts_skills_tools_and_the_file_that_runs_them(self):
+    def test_the_agent_is_prompts_skills_tools_addons_and_the_file_that_runs_them(self):
         held = {p.name for p in (SRC / "garmrr" / "agent").iterdir() if p.name != "__pycache__"}
-        self.assertEqual(held, {"README.md", "__init__.py", "agent.py", "prompts", "skills", "tools"})
+        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "prompts", "skills", "tools"})
 
-    def test_the_agent_reaches_only_symphony(self):
+    def test_the_agent_reaches_only_tracing(self):
         # So no GitHub, no credentials and no sandbox. What it may read and run is handed to it.
         used = {targets(t, a) for name, imports in self.modules.items() if area(name) == "agent"
                 for t, a, _ in imports if t.startswith("garmrr.adapters")}
-        self.assertEqual(used, {"garmrr.adapters.symphony"})
+        self.assertEqual(used, {"garmrr.adapters.tracing"})
 
     def test_every_layer_has_a_readme_that_names_its_files(self):
         for layer in LAYERS:

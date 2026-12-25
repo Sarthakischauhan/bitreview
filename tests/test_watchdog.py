@@ -12,7 +12,8 @@ from unittest.mock import patch
 from core_ai import ModelRegistry
 from core_ai.types import StreamEvent
 
-from garmrr.adapters import symphony
+from garmrr.agent.addons.watchdog import watched
+from garmrr.agent.agent import run
 from garmrr.settings import RunPolicy
 
 LIMIT = 0.2
@@ -76,7 +77,7 @@ class Watchdog(unittest.IsolatedAsyncioTestCase):
             config.write_text(f"model_call_seconds: {LIMIT}")
             with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), \
                     patch("core_ai.build_default_registry", return_value=registry):
-                return await symphony.complete("fake:m", "", {}, **options)
+                return await run("fake:m", "", {}, **options)
 
     async def test_a_stuck_call_is_started_again(self):
         for stuck in (silent, endless):
@@ -98,7 +99,7 @@ class Watchdog(unittest.IsolatedAsyncioTestCase):
     async def test_time_spent_by_the_caller_does_not_count(self):
         provider = Provider(lambda: (text("a"), LIMIT / 20, *answer()))
         seen = []
-        async for event in symphony.watched(provider.stream, LIMIT)("m", []):
+        async for event in watched(provider.stream, LIMIT)("m", []):
             seen.append(event.type)
             await asyncio.sleep(LIMIT * 1.2)
         self.assertEqual(seen, ["text_delta", "text_delta", "done"])

@@ -1,6 +1,9 @@
 """What GitHub answers, shared by the tests."""
 
 import base64
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
 
 files = [{"filename": "a.py", "changes": 2, "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
 finding = {"path": "a.py", "line": 5, "body": "Invalid return", "severity": "high"}
@@ -21,3 +24,19 @@ def encode(content):
         "type": "file",
         "encoding": "base64",
     }
+
+
+def played(play):
+    """Let play(model, system, data, tools, limits) act as the model, in place of Symphony's harness."""
+    class Harness:
+        def __init__(self, *, model_id, system_prompt, tools, config, session_id, **_):
+            self.args, self.session_id = (model_id, system_prompt, tools, config), session_id
+
+        async def run(self, text):
+            model, system, tools, config = self.args
+            record = await play(model, system, json.loads(text), tools, config.model_dump(exclude_unset=True))
+            usage = record.get("usage", {})
+            return SimpleNamespace(output_text=record["output_text"], usage=SimpleNamespace(model_dump=lambda: usage),
+                                   tool_calls=[SimpleNamespace(**call) for call in record.get("tool_calls", ())])
+
+    return patch("garmrr.agent.agent.CoreHarness", Harness)

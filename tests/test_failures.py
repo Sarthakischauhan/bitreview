@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters import symphony
 from garmrr.adapters.coordinator import Lease
 from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.agent.agent import OutOfQuota, run
 from garmrr.models.text import out_of_quota, reason
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import failures, jobs, threads
@@ -96,11 +96,11 @@ class Quota(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\n", text)
 
     async def test_only_a_quota_error_from_the_model_is_marked(self):
-        for text, kind in ((SPENT, symphony.OutOfQuota), ("Bad request", RuntimeError)):
+        for text, kind in ((SPENT, OutOfQuota), ("Bad request", RuntimeError)):
             with patch.dict(os.environ, OPENAI_API_KEY="unused"), \
                     patch("core_harness.CoreHarness.run", side_effect=RuntimeError(text)), \
                     self.assertRaises(RuntimeError) as caught:
-                await symphony.live("openai:gpt-6.1-terra", "", {}, (), {})
+                await run("openai:gpt-6.1-terra", "", {})
             self.assertIs(type(caught.exception), kind)
 
     async def test_a_reply_without_quota_fails_the_job(self):
@@ -110,11 +110,11 @@ class Quota(unittest.IsolatedAsyncioTestCase):
         pr = dict(state="open", draft=False, title="t", head={"sha": SHA})
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, BOT_LOGIN="app[bot]", STATE_DB=root + "/db"), \
                 patch.object(threads, "current_code", return_value=None), jobs.connect() as db:
-            for error in (symphony.OutOfQuota(SPENT), RuntimeError("Bad request")):
+            for error in (OutOfQuota(SPENT), RuntimeError("Bad request")):
                 with patch.object(threads.agent, "answer", side_effect=error):
                     run = threads.answer(PullRequest(None, "o/r", 2), Reviews(db), pr, True, comments)
-                    if isinstance(error, symphony.OutOfQuota):
-                        with self.assertRaises(symphony.OutOfQuota):
+                    if isinstance(error, OutOfQuota):
+                        with self.assertRaises(OutOfQuota):
                             await run
                     else:
                         await run  # One broken thread does not stop the others.
@@ -136,7 +136,7 @@ class Quota(unittest.IsolatedAsyncioTestCase):
         return sent[-1], logs.output[0]
 
     async def test_the_coordinator_learns_that_retrying_is_pointless(self):
-        sent, line = await self.release(symphony.OutOfQuota(SPENT))
+        sent, line = await self.release(OutOfQuota(SPENT))
         self.assertEqual((sent["action"], sent["reason"]), ("release", "quota"))
         self.assertIn(SPENT, line)
         sent, line = await self.release(RuntimeError("Sprite expired"))

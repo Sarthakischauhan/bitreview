@@ -57,7 +57,7 @@ Run `uv sync --locked --all-extras` and activate the environment.
 
 - Add the `sprites` extra for Fly Sprites and `tracing` for Langfuse. The Docker image includes both.
 - Use `REVIEW_MODEL_REVIEW` and `REVIEW_MODEL_ANSWER` to override `REVIEW_MODEL`. Model caching depends on the provider.
-- Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/data/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files through garmrr’s store. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
+- Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/data/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
 - `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only and has no `prove` tool. `docker` runs proofs in a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `adapters/sandbox/` only wraps Docker and Fly calls.
 - Each of the four runs behind a proof has 20 seconds by default. Missing dependencies can make a proof inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
 

@@ -11,20 +11,20 @@ from core_harness import Checkpoint
 
 from evals.replay import write_tree
 from garmrr.adapters.sandbox.docker import lazy_shell
-from garmrr.adapters.symphony_journal import CheckpointJournal
 from garmrr.adapters.tracing import span
+from garmrr.agent.addons.journal import Checkpoints
 from garmrr.agent.tools.files import RepoTools
 
 
 class Adapters(unittest.IsolatedAsyncioTestCase):
     async def test_journal_writes_checkpoints(self):
         with TemporaryDirectory() as directory:
-            await CheckpointJournal(directory).save_checkpoint(
+            await Checkpoints(directory).save_checkpoint(
                 checkpoint=Checkpoint(session_id="run", turn=1, status="completed"))
             written = (Path(directory) / "run.checkpoints.jsonl").read_text()
             self.assertEqual(json.loads(written)["status"], "completed")
             with self.assertRaises(ValueError):
-                CheckpointJournal(directory).path("../escape")
+                Checkpoints(directory).path("../escape")
 
     def test_langfuse_v4_exporter_headers(self):
         from garmrr.adapters.tracing import provider, tracer

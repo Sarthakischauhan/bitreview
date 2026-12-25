@@ -103,7 +103,7 @@ class ThreadTests(unittest.TestCase):
 
     def test_agent_answer(self):
         record = {"output_text": "  It was wrong.  "}
-        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
+        with patch("garmrr.agent.agent.run", return_value=record) as run:
             result = asyncio.run(answer_question("m:x", dict(question="Why?", thread=[{}], title="t")))
         self.assertEqual(result, "It was wrong.")
         self.assertNotIn("findings", run.call_args.args[1])

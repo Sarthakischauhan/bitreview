@@ -14,9 +14,10 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-from garmrr.adapters import symphony, tracing
+from garmrr.adapters import tracing
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
+from garmrr.agent.agent import run
 
 SECRET = "ghp_" + "a1" * 15
 FIELD = "langfuse.observation."
@@ -68,7 +69,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 contextlib.suppress(HarnessLimitExceeded), \
                 span("garmrr.pull_request", "chain", **tracing.pull_request(PullRequest(None, "me/shop", 7), {"user": {"login": "ann"}}, False)):
             data = {"patch": "private code"}
-            await symphony.complete("fake:m", "Be careful.", data, [Tool(report)], limits)
+            await run("fake:m", "Be careful.", data, [Tool(report)], limits)
         provider.shutdown()
         return exporter.get_finished_spans()
 
@@ -104,7 +105,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
 
     async def test_text_that_a_turn_may_cut_is_recorded_on_its_own_too(self):
         self.answer = "\"" * 1001  # Twice as long once encoded.
-        with patch("garmrr.adapters.symphony_trace.SHARED_CHARS", 2000), patch("garmrr.adapters.symphony.SHARED_CHARS", 10):
+        with patch("garmrr.agent.addons.trace.SHARED_CHARS", 2000), patch("garmrr.agent.agent.SHARED_CHARS", 10):
             spans = await self.trace("true")
         self.assertEqual(spans[1].attributes[FIELD + "output"], self.answer)
         self.assertIn("private code", spans[3].attributes[FIELD + "input"])

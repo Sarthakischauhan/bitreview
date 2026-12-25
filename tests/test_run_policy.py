@@ -56,7 +56,7 @@ worker: {patch_chars: 4, batches: 1}
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_routing_and_effort(self):
-        from garmrr.adapters import symphony
+        from garmrr.agent.agent import run
         from garmrr.settings import Settings
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -71,10 +71,10 @@ stages:
                 cfg = Settings.load()
                 self.assertEqual(cfg.model, "anthropic:example")
                 self.assertIsNone(policy().effort("answer"))
-                with patch("core_harness.CoreHarness") as harness:
+                with patch("garmrr.agent.agent.CoreHarness") as harness:
                     from unittest.mock import AsyncMock, MagicMock
                     harness.return_value.run = AsyncMock(return_value=MagicMock())
-                    await symphony.complete(cfg.model, "test", {}, stage="review")
+                    await run(cfg.model, "test", {}, stage="review")
                     self.assertEqual(harness.call_args.kwargs["model_id"], "openai:gpt-5.4-mini")
                     self.assertEqual(harness.call_args.kwargs["reasoning_effort"], "high")
                 os.environ["REVIEW_MODEL_REVIEW"] = "custom:test"
@@ -90,7 +90,7 @@ stages:
 
         from core_harness import CoreHarness
 
-        from garmrr.adapters import symphony
+        from garmrr.agent.agent import run
         from garmrr.settings import Settings, provider_key_name
 
         async def respond(harness, message):
@@ -107,4 +107,4 @@ stages:
                 env = {"GARMRR_RUN_CONFIG": str(path), name: "fixture"}
                 with patch.dict(os.environ, env, clear=True), patch.object(CoreHarness, "run", respond):
                     self.assertEqual(provider_key_name("vercel", env), name)
-                    await symphony.complete(Settings.load().model, "test", {})
+                    await run(Settings.load().model, "test", {})

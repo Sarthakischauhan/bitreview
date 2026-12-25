@@ -16,6 +16,7 @@ from garmrr.models.diff import changes, edits, patch_lines, shown_fix
 from garmrr.services import sandbox
 from garmrr.services.batches import review_batch
 from garmrr.services.codebase import NO_CONTEXT
+from tests.fixtures import played
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
         "report.py": "from cart import total\n\ndef mean():\n    return total([])\n"}
@@ -61,7 +62,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         payload = dict(title="Simplify", **(pr or {}))
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
-        with patch("garmrr.adapters.symphony.live", live), patch("garmrr.services.codebase.lazy_shell", opened):
+        with played(live), patch("garmrr.services.codebase.lazy_shell", opened):
             return await review_batch(payload, FILES, sandbox, model="m:x")
 
     async def test_suggestions_for_proven_bugs_must_fix_them(self):

@@ -30,12 +30,13 @@ in the same change.
 
 ## What an agent is
 
-An agent is its `prompts/`, `skills/`, `tools/` and one file, `agent.py`, that puts them together and runs it.
-`src/garmrr/agent/` holds only those four.
+An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.py`, that gives them to Symphony's
+`CoreHarness` with a model and runs it. `src/garmrr/agent/` holds only those five.
 
 - Advice goes in a prompt or a skill. A rule that must hold goes in the tool that enforces it.
 - Whatever the agent needs is handed to it. `services/codebase.py` opens the code and the sandbox.
-- It imports `models`, `settings` and `adapters/symphony.py`, which runs the session. No GitHub, sandbox or credentials.
+- Use what Symphony has before writing your own. What it lacks is an addon, a subclass of its `Addon`, in `addons/`.
+- It imports `models`, `settings` and `adapters/tracing.py`. No GitHub, sandbox or credentials.
 - Anything else goes elsewhere: decisions in `services/`, rules that need no agent in `models/`.
 
 ## File names
@@ -43,7 +44,7 @@ An agent is its `prompts/`, `skills/`, `tools/` and one file, `agent.py`, that p
 - Name a file after what it holds or does, in the words the code uses: `verdict.py`, `feedback.py`.
   Not after a role (`responder.py`, `helpers.py`, `manager.py`). If no plain name fits, the code belongs somewhere else.
 - A tool file has the name of its tool: `agent/tools/settle.py` holds `settle`.
-- Files that help one adapter start with its name, such as `symphony_trace.py`.
+- An addon file has the name of its addon: `agent/addons/trace.py` holds `Trace`.
 - Python files use snake_case. Guides go in `docs/`. The root holds only what GitHub or a tool looks for there.
 
 `tests/test_boundaries.py` enforces this and where code goes. If it fails, move the code instead of loosening the test.

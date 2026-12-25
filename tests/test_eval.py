@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from itertools import count
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ import httpx
 from evals import compare, grade, import_git, replay, sync
 from garmrr.agent import prompts
 from garmrr.models.diff import changes
+from tests.fixtures import played
 
 CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 
@@ -47,7 +49,6 @@ async def scripted(model, system, data, tools, limits, **runtime):
         "output_text": "Changes behavior",
         "tool_calls": [{"name": "read_file", "arguments": {"path": "x"}}],
         "usage": {"prompt_tokens": 2000, "completion_tokens": 400},
-        "elapsed": 3.0,
     }
 
 
@@ -302,11 +303,11 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("garmrr.adapters.symphony.live", scripted):
+            with played(scripted), patch("garmrr.agent.agent.monotonic", count(0, 3).__next__):  # Each session takes 3 seconds.
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("garmrr.adapters.symphony.live", offline):
+            with played(offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")

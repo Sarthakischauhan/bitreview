@@ -45,8 +45,8 @@ That reviews the pull request in one process, with no server or queue, and print
 | [`src/garmrr/api/`](src/garmrr/api/README.md) | The one route, `/jobs` |
 | [`src/garmrr/cli/`](src/garmrr/cli/README.md) | The `garmrr` command |
 | [`src/garmrr/services/`](src/garmrr/services/README.md) | What garmrr does: decide on a review, run it, post it, answer replies |
-| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, skills, tools and the file that runs them |
-| [`src/garmrr/adapters/`](src/garmrr/adapters/README.md) | Outside systems: GitHub, Symphony, sandboxes, Cloudflare, Langfuse |
+| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, skills, tools, addons and the file that runs them |
+| [`src/garmrr/adapters/`](src/garmrr/adapters/README.md) | Outside systems: GitHub, sandboxes, Cloudflare, Langfuse |
 | [`src/garmrr/repositories/`](src/garmrr/repositories/README.md) | Everything stored in SQLite |
 | [`src/garmrr/models/`](src/garmrr/models/README.md) | Data and rules with no I/O, and all wording |
 | `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` leases pull requests, `health.mjs` checks garmrr and sends alerts, `chips.mjs` draws model names |

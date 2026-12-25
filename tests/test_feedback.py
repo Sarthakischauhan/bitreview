@@ -118,7 +118,7 @@ class LearningTests(unittest.TestCase):
 
     def test_agent_sees_rejected_feedback(self):
         record = {"model": "m:x", "output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
-        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
+        with patch("garmrr.agent.agent.run", return_value=record) as run:
             asyncio.run(review_batch(dict(pr, rejected=["Race"]), files, model="m:x"))
         self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.REVIEW)

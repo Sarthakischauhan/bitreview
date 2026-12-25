@@ -1,8 +1,18 @@
-"""Put the prompt and tools together and run the agent. Each function is one Symphony session."""
+"""Put the model, prompt, tools and addons together and run the agent on Symphony."""
 
 import json
+import uuid
+from contextlib import aclosing
+from time import monotonic
 
-from garmrr.adapters import symphony
+import core_ai
+from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded
+
+from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
+from garmrr.agent.addons.journal import Journal
+from garmrr.agent.addons.refusals import Refusals
+from garmrr.agent.addons.trace import Trace
+from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.label import Labeler
 from garmrr.agent.tools.prove import Prover
@@ -11,7 +21,57 @@ from garmrr.agent.tools.settle import Settler
 from garmrr.agent.tools.write_review import Writer
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import review_input
-from garmrr.settings import policy
+from garmrr.models.text import out_of_quota
+from garmrr.settings import Settings, policy
+
+
+class OutOfQuota(RuntimeError):
+    """The model account cannot pay for more calls, so trying again is pointless."""
+
+
+async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None):
+    """Run one session and return its record.
+
+    outcome() adds what the tools collected. With it, a session that hits a limit still returns, and stopped names the limit.
+    """
+    config, settings = policy(), Settings.load()
+    model, effort = settings.stage_model(stage, model), config.effort(stage)
+    started = monotonic()
+    with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
+        text = json.dumps(data, ensure_ascii=False)
+        if len(json.dumps(text)) > SHARED_CHARS:  # Otherwise the first turn shows all of it.
+            annotate(session, input=data)
+        async with aclosing(core_ai.build_default_registry()) as registry:
+            harness = CoreHarness(
+                registry=registry,
+                model_id=model,
+                reasoning_effort=effort,
+                system_prompt=prompt,
+                tools=list(tools),
+                addons=[Trace(), Refusals(), Watchdog(config.model_call_seconds), Journal(settings.session_dir)],
+                config=HarnessConfig(**(config.limits(stage) if limits is None else limits)),
+                session_id=uuid.uuid4().hex,
+            )
+            try:
+                result = await harness.run(text)
+            except HarnessLimitExceeded as reached:
+                if not outcome:
+                    raise
+                record = dict(output_text="", tool_calls=[], usage={}, stopped=reached.limit)
+            except Exception as error:
+                if out_of_quota(str(error)):
+                    raise OutOfQuota(str(error)) from error
+                raise
+            else:
+                record = dict(output_text=result.output_text, usage=result.usage.model_dump(),
+                              tool_calls=[dict(name=c.name, arguments=c.arguments) for c in result.tool_calls],
+                              session_id=harness.session_id, elapsed=round(monotonic() - started, 3))
+        if outcome:
+            record["outcome"] = outcome()
+        stopped = record.get("stopped")
+        annotate(session, output={k: record.get(k) for k in ("output_text", "outcome", "stopped")},
+                 level="WARNING" if stopped else None, message=stopped)
+    return dict(record, model=model)
 
 
 async def review(model, pr, files, codebase, seconds=None):
@@ -35,7 +95,7 @@ async def review(model, pr, files, codebase, seconds=None):
     settler = Settler(pr.get("open_findings") or (), codebase.cite)
     tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), writer.tool(),
              *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
-    record = await symphony.complete(
+    record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
             files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, review=writer.text,
@@ -60,7 +120,7 @@ async def review(model, pr, files, codebase, seconds=None):
 
 async def answer(model, question):
     """Answer a reply to one of garmrr's comments."""
-    record = await symphony.complete(model, ANSWER, question, stage="answer")
+    record = await run(model, ANSWER, question, stage="answer")
     text = record["output_text"].strip()
     if not text:
         raise ValueError("Empty answer")

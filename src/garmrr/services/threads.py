@@ -5,7 +5,7 @@ from garmrr.adapters import coordinator, tracing
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import read
 from garmrr.adapters.github.pull_request import mine
-from garmrr.adapters.symphony import OutOfQuota
+from garmrr.agent import OutOfQuota
 from garmrr.models import presentation
 from garmrr.models.commands import DISMISS, TRUSTED, is_command
 from garmrr.models.text import reason
