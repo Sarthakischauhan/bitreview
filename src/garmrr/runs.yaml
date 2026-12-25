@@ -25,6 +25,6 @@ worker:
   review_seconds: 1800  # Whole pull request. Then post what was found so far. null disables it.
 sandbox:
   commands: null
-  lifetime_seconds: 120
+  lifetime_seconds: 2400  # One Docker container. Longer than review_seconds, so it lasts the whole review.
   workspace_seconds: 3600  # One hosted Sprite covers the whole pull request
-  command_seconds: 20  # Each of the four runs behind one proof
+  command_seconds: 60  # One command of the agent, or one of the four runs behind a proof

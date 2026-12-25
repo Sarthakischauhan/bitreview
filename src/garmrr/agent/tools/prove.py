@@ -86,8 +86,9 @@ class Prover:
             return "error: path must stay in the repository and content under 20000 characters"
         async with self.lock:
             runs = {"head": [], "base": []}
-            for revision in ("head", "base", "head", "base"):
-                runs[revision].append(await self.shell(script(revision, command, path, content or "")))
+            for n, revision in enumerate(("head", "base", "head", "base")):
+                # The agent may have edited its copy, so a proof starts from a clean one.
+                runs[revision].append(await self.shell(script(revision, command, path, content or ""), fresh=n == 0))
             proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
             text = reason + "".join(f"\n\n{r} output:\n{runs[r][0][-SHOWN:].strip()}" for r in ("head", "base"))
             if not proven:

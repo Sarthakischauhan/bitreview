@@ -7,7 +7,7 @@ The agent and nothing else: what it is told, what it can do, and the file that p
 | `agent.py` | Builds Symphony's `CoreHarness` from a model, a prompt, tools and addons, and runs it. `review` reviews a batch of files, `answer` replies in a thread |
 | `prompts/` | `review.md` and `answer.md`, one for each |
 | `skills/` | Longer instructions for one part of the job, each a `SKILL.md`. The prompt includes them |
-| `tools/` | What the agent can call. A file has the name of its tool. `files.py` holds all the tools that read the repository, in one file because it is copied into the sandbox |
+| `tools/` | What the agent can call. A file has the name of its tool. `bash.py` is how the agent explores. `files.py` holds the read-only tools it gets instead when there is no sandbox |
 | `addons/` | What garmrr adds to a Symphony session: `trace` for Langfuse and the log, `refusals` to stop a stuck agent, `watchdog` for model calls that never end, `journal` for private checkpoints |
 
 **Use Symphony first.** It already runs the loop, the tools, the time and token limits, retries and persistence. Write an addon only for what it lacks.

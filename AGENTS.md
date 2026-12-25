@@ -55,7 +55,8 @@ An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.
 - `services/sandbox.py` alone owns Sprites. The Sprite clones the repository itself.
 - Pull request code runs only in the sandbox and nothing it returns is trusted.
 - Limits live in `runs.yaml`. Reaching one posts what was found so far.
-- `agent/tools/files.py` is copied into the sandbox, so it stays one file using only the standard library.
+- `adapters/sandbox/guest.py` is copied into the Sprite, so it uses only the standard library.
+- With a sandbox the agent explores through `bash`. Do not add a tool for something a command can do.
 - Subtract before you add. No dead code, one-caller wrappers or second way to run the same thing.
 - Fix the root cause, not the symptom.
 - Validate outside data where it enters, then trust it inside.

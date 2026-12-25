@@ -36,7 +36,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             write_tree(self.root / ("r/" + name), tree)
         self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)))
 
-    async def shell(self, command):
+    async def shell(self, command, fresh=False):
         """Run the real wrapper against the two trees, as a sandbox would."""
         done = await asyncio.to_thread(subprocess.run, bounded(command, 10), cwd=self.root / "r/head", capture_output=True)
         return done.stdout.decode()
@@ -97,7 +97,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_fix_test_that_never_finished_is_inconclusive(self):
         for code, expected in ((0, True), (1, False), (124, None), (137, None), (125, None)):
-            async def shell(command):
+            async def shell(command, fresh=False):
                 return f"exit={code}"
             works, _ = await Prover(shell).fixes(Proof("", "true", None, None), Fix("a.py", 1, 1, "x"))
             self.assertIs(works, expected, code)
@@ -154,7 +154,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         # The line the finding is about is gone, or GitHub could not compare the commits.
         for unclear in (files(f"-{line}"), None):
             self.assertEqual((await settle(unclear, {}))[0], ["accepted"])
-        await self.run_agent(lambda call: call("read_file", path="cart.py"))
+        await self.run_agent(lambda call: call("bash", command="ls"))
         self.assertNotIn("settle", self.names)
 
     def test_moved_and_indented_lines_are_not_edits(self):
@@ -197,7 +197,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
-            self.assertIn("report.py", await call("find_callers", symbol="total"))
+            self.assertIn("report.py", await call("bash", command="grep -rn 'total(' ."))
             proof = await call("prove", **TEST)
             self.assertTrue(proof.startswith("proof id p1. proven"), proof)
             self.assertIn("ZeroDivisionError", proof)
@@ -248,7 +248,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         seen, hang = [], None
         script = [
-            ("read_file", dict(path="cart.py")),
+            ("bash", dict(command="diff -u ../base/cart.py cart.py")),
             ("prove", TEST),
             ("report", dict(FINDING, line=9, proof="p1")),
             ("report", dict(FINDING, proof="p1")),
@@ -284,6 +284,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 patch("garmrr.services.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
             result = await review_batch(payload, FILES, model="fake:x")
         self.assertEqual(len(seen), 5)
+        self.assertIn("simpler", seen[1])
         self.assertIn("proof id p1", seen[2])
         self.assertIn("refused: cart.py:9 is not a changed line", seen[3])
         self.assertEqual([c["line"] for c in result["comments"]], [2])
@@ -350,15 +351,29 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_call_budget_never_blocks_reporting(self):
         async def script(call):
-            await call("read_file", path="cart.py")
-            self.assertIn("budget", await call("read_file", path="cart.py"))
+            args = dict(command="cat cart.py") if "bash" in self.names else dict(path="cart.py")
+            self.assertIn("simpler", await call(self.names[0], **args))
+            self.assertIn("budget", await call(self.names[0], **args))
             self.assertEqual(await call("report", **FINDING), "accepted")
 
         config = self.root / "runs.yaml"
         config.write_text("stages: {review: {max_tool_calls: 1}}")
         with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)):
-            self.assertEqual(len((await self.run_agent(script))["comments"]), 1)
+            for shell in (True, False):
+                self.assertEqual(len((await self.run_agent(script, shell=shell))["comments"]), 1)
         self.assertNotIn("max_tool_calls", self.limits)
+
+    async def test_a_shell_replaces_the_file_tools(self):
+        async def script(call):
+            self.assertIn("return total([])", await call("bash", command="grep -rn 'total(' --include=*.py ."))
+            self.assertIn("error", await call("bash", command=" "))
+
+        result = await self.run_agent(script)
+        self.assertEqual((self.names[0], result["coverage"]["mode"]), ("bash", "shell"))
+        self.assertNotIn("read_file", self.names)
+        result = await self.run_agent(lambda call: call("read_file", path="cart.py"), shell=False)
+        self.assertNotIn("bash", self.names)
+        self.assertEqual(result["coverage"]["mode"], "tools")
 
     async def test_prove_rejects_what_it_cannot_show(self):
         prover = Prover(self.shell)

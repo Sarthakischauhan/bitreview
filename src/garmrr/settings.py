@@ -82,9 +82,9 @@ class PullRequestLimits(StrictConfig):
 
 class SandboxLimits(StrictConfig):
     commands: PositiveInt | None = None
-    lifetime_seconds: PositiveInt = 120
+    lifetime_seconds: PositiveInt = 2400
     workspace_seconds: PositiveInt = 3600
-    command_seconds: PositiveInt = 20
+    command_seconds: PositiveInt = 60
 
 
 class RunPolicy(StrictConfig):

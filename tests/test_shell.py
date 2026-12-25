@@ -13,7 +13,10 @@ class Shell(unittest.TestCase):
         for code in (0, 3):
             out = run(f"seq 1 50000; echo 'SUMMARY done'; exit {code}")
             self.assertTrue(out.endswith(f"SUMMARY done\n\nexit={code}\n"), out[-60:])
-            self.assertLess(len(out), 8100)
+            self.assertTrue(out.startswith("1\n2\n"))
+            self.assertIn("\n[the middle of the output is left out]\n", out)
+            self.assertLess(len(out), 30100)
+        self.assertEqual(run("seq 1 3"), "1\n2\n3\n\nexit=0\n")
 
     def test_quoting_stderr_and_timeout(self):
         self.assertEqual(run("printf '%s' \"it's\" >&2"), "it's\nexit=0\n")

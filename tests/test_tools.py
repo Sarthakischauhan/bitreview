@@ -53,8 +53,7 @@ class ToolTests(unittest.TestCase):
     def test_schemas(self):
         tools = self.tools().tools()
         names = [t.name for t in tools]
-        self.assertEqual(names, ["read_file", "search_code", "find_references", "find_callers",
-                                 "read_base_version", "git_history", "find_related_tests"])
+        self.assertEqual(names, ["read_file", "search_code", "git_history"])
         for tool in tools:
             schema = tool.get_schema()["parameters"]
             self.assertEqual(schema["type"], "object")
@@ -73,15 +72,10 @@ class ToolTests(unittest.TestCase):
         self.assertIn("continue with start_line=401", text)
         self.assertIn("past the end", t.read_file("pricing.py", 50))
         self.assertIn("not found", t.read_file("nope.py"))
-        self.assertEqual(t.reads, {"pricing.py"})
+        self.assertEqual(t.text("pricing.py", "base")[3], "    return 0.0")
+        self.assertEqual((t.text("secret/keys.py", "head"), t.text("logo.png", "head")), ([], []))
         self.assertIn("unavailable", RepoTools(self.head).read_file("pricing.py", revision="base"))
         self.assertIn("revision", t.read_file("pricing.py", revision="main"))
-
-    def test_read_base_version(self):
-        t = self.tools()
-        self.assertIn("pricing.py@base:4:     return 0.0", t.read_base_version("pricing.py"))
-        self.assertEqual(t.read_base_version("coupons.py"), "coupons.py is new in head; it has no base version")
-        self.assertIn("not found", t.read_base_version("missing.py"))
 
     def test_search_code(self):
         for rg in ("/usr/bin/rg", None):
@@ -103,7 +97,7 @@ class ToolTests(unittest.TestCase):
         for path in ("secret/keys.py", "/etc/passwd", "../base/pricing.py", "a/../../x", ""):
             self.assertTrue(t.read_file(path).startswith("error:"), path)
         self.assertIn("not found", t.read_file("secret/keys.py"))
-        self.assertNotIn("secret", t.find_references("TOKEN"))
+        self.assertIn("no matches", t.search_code("TOKEN"))
         self.assertIn("not found", t.git_history("secret/keys.py"))
         os.symlink(self.base / "pricing.py", self.head / "link.py")
         os.symlink(self.base, self.head / "linked")
@@ -126,43 +120,6 @@ class ToolTests(unittest.TestCase):
         self.assertIn("budget exhausted", t.read_file("pricing.py"))
         self.assertLessEqual(t.used, 60)
 
-    def test_references_and_callers(self):
-        t = self.tools()
-        refs = t.find_references("discount")
-        self.assertIn("checkout.py@head:1: from pricing import discount", refs)
-        self.assertIn("pricing.py@head:1: def discount(total):", refs)
-        self.assertIn("identifier", t.find_references("a.b"))
-        callers = t.find_callers("discount")
-        self.assertEqual(callers, "checkout.py@head:6 in checkout(): return round(total - discount(total), 2)")
-        code = {
-            "lib.js": "export function load(x) {\n  return x\n}\nconst run = async () => {\n  await load(1)\n}\nload(2)\n",
-            "svc.py": "class Svc:\n    def load(self):\n        pass\n\n    def go(self):\n        self.load()\n",
-            "main.go": "func (s *S) load() int {\n  return 1\n}\nfunc start() {\n  s.load()\n}\n",
-        }
-        mixed = RepoTools(write_tree(self.root / "o__r/mixed", code)).find_callers("load")
-        self.assertEqual(mixed.splitlines(), [
-            "lib.js@head:5 in run(): await load(1)",
-            "lib.js@head:7 in <module>: load(2)",
-            "main.go@head:5 in start(): s.load()",
-            "svc.py@head:6 in go(): self.load()",
-        ])
-
-    def test_related_tests(self):
-        t = self.tools()
-        self.assertEqual(t.find_related_tests("checkout.py"),
-                         "tests/test_checkout.py@head:1: from checkout import checkout")
-        self.assertIn("no related tests", t.find_related_tests("coupons.py"))
-        files = {
-            "src/parser.py": "def parse(text):\n    return text\n",
-            "src/__tests__/parser.test.js": "import { parse } from '../parser'\n",
-            "tests/test_other.py": "from src.util import parse\n",
-            "pkg/parser_test.go": "func TestParser(t *testing.T) {}\n",
-            "docs/parser.md": "parse\n",
-        }
-        found = RepoTools(write_tree(self.root / "o__r/p", files)).find_related_tests("src/parser.py")
-        self.assertEqual([line.split("@")[0] for line in found.splitlines()],
-                         ["src/__tests__/parser.test.js", "tests/test_other.py"])
-
     def test_history(self):
         t = self.tools()
         self.assertEqual(t.git_history("pricing.py"), "history unavailable")
@@ -183,20 +140,6 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(resolve("o__r/head.history.json"), self.root / "o__r/head.history.json")
             for bad in ("/etc", "o__r/../o__r/head", "o__r/missing", "o__r/evil", "", None, "o__r//head"):
                 self.assertIsNone(resolve(bad), bad)
-
-    def test_return_contract_fixture(self):
-        """A changed return contract leads from the changed function to an unchanged caller and its test."""
-        t = self.tools()
-        self.assertIn("return None", t.read_file("pricing.py"))
-        self.assertIn("return 0.0", t.read_base_version("pricing.py"))
-        callers = t.find_callers("discount")
-        caller = callers.split("@")[0]
-        self.assertEqual(caller, "checkout.py")
-        self.assertIn("in checkout()", callers)
-        self.assertEqual(BASE[caller], HEAD[caller])
-        self.assertIn("tests/test_checkout.py", t.find_related_tests(caller))
-        self.assertIn("checkout([5])", t.read_file("tests/test_checkout.py"))
-        self.assertEqual(t.reads, {"pricing.py", "tests/test_checkout.py"})
 
 
 def tarball(entries):
@@ -268,7 +211,7 @@ class SnapshotTests(unittest.TestCase):
         with patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root)):
             tools = RepoTools(resolve(result["head"]), resolve(result["base"]),
                               history=resolve(result["history"]))
-            self.assertIn("src/app.py@base:1: print(1)", tools.read_base_version("src/app.py"))
+            self.assertIn("src/app.py@base:1: print(1)", tools.read_file("src/app.py", revision="base"))
             self.assertIn("fix: src/app.py", tools.git_history("src/app.py"))
 
     def test_failures(self):

@@ -1,11 +1,9 @@
-"""Standalone stdlib entry point copied to a Sprite. It clones the pinned commits, then serves file tools."""
+"""Standalone stdlib program copied to a Sprite. It clones the pinned commits, base next to head."""
 
-import base64
 import json
 import os
 import shutil
 import subprocess
-import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -41,7 +39,7 @@ def clone(url, base, head, exclude, paths):
                 path = Path(folder, file)
                 if any(fnmatchcase(path.relative_to(tree).as_posix(), p) for p in exclude):
                     path.unlink()
-    (HOME / "history.json").write_text(json.dumps(history(git, repo, head, exclude, paths)))
+    (ROOT / "history.json").write_text(json.dumps(history(git, repo, head, exclude, paths)))
     # Excluded files stay in the object store, so drop it once both trees exist.
     shutil.rmtree(repo)
 
@@ -61,24 +59,5 @@ def history(git, repo, head, exclude, paths):
     return entries
 
 
-def main():
-    encoded = (HOME / "request").read_text() if sys.argv[1] == "@request" else sys.argv[1]
-    payload = json.loads(base64.b64decode(encoded))
-    if payload["op"] == "clone":
-        clone(**payload["args"])
-        return
-    sys.path.insert(0, str(HOME))
-    from repository import RepoTools
-
-    repo = RepoTools(ROOT / "head", ROOT / "base", history=HOME / "history.json",
-                     output_bytes=payload["output_bytes"])
-    methods = {fn.__name__: fn for fn in (
-        repo.read_file, repo.read_base_version, repo.search_code, repo.find_references,
-        repo.find_callers, repo.find_related_tests, repo.git_history,
-    )}
-    text = methods[payload["op"]](**payload["args"])
-    print(json.dumps({"text": text, "reads": sorted(repo.reads)}))
-
-
 if __name__ == "__main__":
-    main()
+    clone(**json.loads((HOME / "request").read_text()))

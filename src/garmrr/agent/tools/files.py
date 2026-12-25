@@ -1,7 +1,4 @@
-"""Read-only repository tools over pinned base and head snapshots. No network, no credentials.
-
-This file is copied into the sandbox, so it stays one file and imports only the standard library at the top.
-"""
+"""Read-only tools over pinned base and head snapshots, for a review without a sandbox. With one the agent has a shell."""
 
 import json
 import os
@@ -12,6 +9,8 @@ import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from core_harness import Tool
+
 MAX_FILE = 1_000_000
 MAX_FILES = 20_000
 PER_CALL = 32_000
@@ -19,18 +18,6 @@ LINE = 300
 SEARCH_SECONDS = 10
 TESTS = ("test_*", "*_test.*", "*.test.*", "*.spec.*")
 TEST_DIRS = {"tests", "test", "__tests__"}
-DEFINES = r"(?:def|function|class|fn|func|fun|sub|struct|interface|trait|enum|type|const|let|var)"
-ENCLOSING = re.compile(
-    r"^\s*(?:(?:export|default|pub|public|private|protected|static|async|override)\s+)*"
-    r"(?:def|function\*?|fn|func|fun|sub)\s+(?:\([^)]*\)\s*)?([A-Za-z_$][\w$]*)"
-    r"|^\s*(?:(?:export|const|let|var)\s+)*([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>)"
-)
-TOP_LEVEL = re.compile(
-    r"^(?:(?:export|default|pub|public|async)\s+)*"
-    r"(?:def|class|function|fn|func|fun|struct|interface|trait|enum|type|const|let|var)\s+([A-Za-z_$][\w$]*)"
-)
-IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*")
-
 
 class ToolError(Exception):
     pass
@@ -95,7 +82,6 @@ class RepoTools:
         self.max_calls, self.max_bytes = max_calls, max_bytes
         self.history = Path(history) if history else None
         self.calls = self.used = 0
-        self.reads = set()
         self._files = {}
 
     # boundaries
@@ -191,29 +177,26 @@ class RepoTools:
 
     # search engine: ripgrep with a Python fallback, both filtered through the same boundaries
 
-    def scan(self, revision, pattern, limit, regex=False, word=False, accept=None, glob=None):
+    def scan(self, revision, pattern, limit, regex=False, glob=None):
         allowed = set(self.files(revision))
         if glob:
             allowed = {rel for rel in allowed if fnmatchcase(rel, glob)}
         hits = []
-        for rel, line_no, text in self.matches(revision, pattern, regex, word, allowed):
-            if accept is None or accept(text):
-                hits.append((rel, line_no, text))
-                if len(hits) >= limit:
-                    return hits, True
+        for hit in self.matches(revision, pattern, regex, allowed):
+            hits.append(hit)
+            if len(hits) >= limit:
+                return hits, True
         return hits, False
 
-    def matches(self, revision, pattern, regex, word, allowed):
+    def matches(self, revision, pattern, regex, allowed):
         if shutil.which("rg"):
-            yield from self.ripgrep(revision, pattern, regex, word, allowed)
+            yield from self.ripgrep(revision, pattern, regex, allowed)
             return
         if regex:
             try:
                 test = re.compile(pattern).search
             except re.error as error:
                 raise ToolError(f"invalid regex: {error}") from None
-        elif word:
-            test = re.compile(r"(?<![\w$])" + re.escape(pattern) + r"(?![\w$])").search
         else:
             test = lambda line: pattern in line  # noqa: E731
         deadline = time.monotonic() + SEARCH_SECONDS
@@ -224,10 +207,10 @@ class RepoTools:
                 if test(line):
                     yield rel, i, line
 
-    def ripgrep(self, revision, pattern, regex, word, allowed):
+    def ripgrep(self, revision, pattern, regex, allowed):
         command = ["rg", "--json", "--no-config", "--no-messages", "--no-ignore", "--hidden", "--no-follow",
                    "--max-filesize", str(MAX_FILE), "--max-count", "200", "--sort", "path"]
-        command += (["-w"] if word else []) + ([] if regex else ["-F"]) + ["-e", pattern]
+        command += ([] if regex else ["-F"]) + ["-e", pattern]
         deadline = time.monotonic() + SEARCH_SECONDS
         proc = subprocess.Popen(command, cwd=self.root(revision), stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
@@ -274,27 +257,10 @@ class RepoTools:
             return f"{rel}@{revision} has {len(lines)} lines; start_line {start} is past the end"
         if end < start:
             raise ToolError("end_line must not be before start_line")
-        self.reads.add(rel)
         body = [f"{rel}@{revision}:{n}: {clip(lines[n - 1])}" for n in range(start, end + 1)]
         if end < len(lines):
             body.append(f"[{rel}@{revision} has {len(lines)} lines; continue with start_line={end + 1}]")
         return "\n".join(body)
-
-    def read_base_version(self, path, start_line=1, end_line=None):
-        def go():
-            rel = clean(path)
-            self.root("base")
-            try:
-                self.locate("base", rel)
-            except ToolError:
-                try:
-                    self.locate("head", rel)
-                except ToolError:
-                    raise ToolError(f"{rel} not found at base or head") from None
-                return f"{rel} is new in head; it has no base version"
-            return self.excerpt(rel, start_line, end_line, "base")
-
-        return self.run("read_base_version", go)
 
     def search_code(self, pattern, path_glob=None, revision="head", regex=False):
         def go():
@@ -320,42 +286,6 @@ class RepoTools:
 
         return self.run("search_code", go)
 
-    def find_references(self, symbol, revision="head"):
-        def go():
-            name = identifier(symbol)
-            hits, more = self.scan(revision, name, 60, word=True, accept=word_match(name))
-            if not hits:
-                return f"no references to {name} at {revision}"
-            out = [f"{rel}@{revision}:{n}: {clip(text.strip())}" for rel, n, text in hits]
-            if more:
-                out.append("[60 references shown; use search_code with path_glob to narrow]")
-            return "\n".join(out)
-
-        return self.run("find_references", go)
-
-    def find_callers(self, symbol, revision="head"):
-        def go():
-            name = identifier(symbol)
-            call = re.compile(r"(?<![\w$])" + re.escape(name) + r"\s*\(")
-            define = re.compile(
-                r"\b" + DEFINES + r"\s+(?:\*\s*)?" + re.escape(name) + r"(?![\w$])"
-                r"|\bfunc\s*\([^)]*\)\s*" + re.escape(name) + r"\s*\("
-                r"|^\s*(?:(?:async|static|public|private|protected|override)\s+)*" + re.escape(name)
-                + r"\s*\([^)]*\)\s*(?::[^{=]*)?\{\s*$"
-            )
-            hits, more = self.scan(revision, name, 40, word=True,
-                                   accept=lambda text: bool(call.search(text)) and not define.search(text))
-            if not hits:
-                return f"no call sites of {name} at {revision} (definitions excluded)"
-            out = []
-            for rel, n, text in hits:
-                out.append(f"{rel}@{revision}:{n} in {enclosing(self.lines(revision, rel) or [], n)}: {clip(text.strip())}")
-            if more:
-                out.append("[40 call sites shown]")
-            return "\n".join(out)
-
-        return self.run("find_callers", go)
-
     def git_history(self, path):
         def go():
             rel = clean(path)
@@ -378,55 +308,9 @@ class RepoTools:
 
         return self.run("git_history", go)
 
-    def find_related_tests(self, path):
-        def go():
-            rel = clean(path)
-            revision = "head"
-            try:
-                self.locate("head", rel)
-            except ToolError:
-                if self.roots["base"] is None:
-                    raise
-                self.locate("base", rel)
-                revision = "base"
-            stem = rel.rsplit("/", 1)[-1].split(".", 1)[0]
-            if stem in ("index", "__init__", "mod", "main", "lib"):
-                stem = rel.rsplit("/", 2)[-2] if "/" in rel else stem
-            symbols = [
-                m[1] for line in self.lines(revision, rel) or [] if (m := TOP_LEVEL.match(line))
-                and not m[1].startswith("_") and len(m[1]) > 2
-            ][:20]
-            terms = list(dict.fromkeys(t for t in [stem, *symbols] if IDENTIFIER.fullmatch(t)))
-            if not terms:
-                return f"no identifiers to search for in {rel}"
-            module = re.compile(r"(?<![\w$])" + re.escape(stem) + r"(?![\w$])")
-            names = "|".join(map(re.escape, terms[1:] or ["(?!)"]))
-            used = re.compile(r"(?<![\w$.])(?:" + names + r")\s*\(|\b(?:import|from|require|use|include)\b.*(?<![\w$])(?:"
-                              + names + r")(?![\w$])")
-            found = []
-            for test in self.files(revision):
-                if test == rel or not is_test(test):
-                    continue
-                for n, line in enumerate(self.lines(revision, test) or (), 1):
-                    if (direct := bool(module.search(line))) or used.search(line):
-                        found.append((not direct and stem.lower() not in test.lower(), test, n, line))
-                        break
-            if not found:
-                return f"no related tests found for {rel} (searched for {', '.join(terms[:8])})"
-            found.sort()
-            out = []
-            for _, test, n, line in found[:15]:
-                out.append(f"{test}@{revision}:{n}: {clip(line.strip())}")
-            return "\n".join(out)
-
-        return self.run("find_related_tests", go)
-
-    def tools(self, wrap=None):
-        from core_harness import Tool
-
+    def tools(self):
         line = lambda text: {"type": "integer", "minimum": 1, "description": text}  # noqa: E731
         path = string("Repository-relative file path, for example src/app.py.")
-        symbol = string("An identifier such as parse_config or UserService. No dots or parentheses.")
         specs = [
             (self.read_file, "Read lines of a file at head (the PR) or base. Returns up to 400 lines prefixed "
              "path@revision:LINE. Use it to check a hypothesis about code outside the patch.",
@@ -439,46 +323,11 @@ class RepoTools:
               "path_glob": string("Optional glob on the repository path, for example src/*.py. A star also matches slashes."),
               "revision": REVISION, "regex": {"type": "boolean", "description": "Treat pattern as a regex. Default false."}},
              ["pattern"]),
-            (self.find_references, "Find whole-word uses of an identifier (definitions, imports, calls, mentions). "
-             "Up to 60 lines.", {"symbol": symbol, "revision": REVISION}, ["symbol"]),
-            (self.find_callers, "Find call sites of a function or method, excluding its definitions, each with the "
-             "enclosing function name. Use it after a changed signature or return value to check unchanged callers. "
-             "Up to 40 calls.", {"symbol": symbol, "revision": REVISION}, ["symbol"]),
-            (self.read_base_version, "Read a file as it was before the PR, to compare old and new behavior. Says when "
-             "the file is new in head.", {"path": path, "start_line": line("First line, default 1."),
-                                          "end_line": line("Last line, default start_line + 199.")}, ["path"]),
             (self.git_history, "Recent commits that touched a changed file: sha, date and subject, up to 10.",
              {"path": path}, ["path"]),
-            (self.find_related_tests, "Find test files that mention a file's module name or its top-level symbols. "
-             "Up to 15 paths with the first matching line.", {"path": path}, ["path"]),
         ]
         return [
-            Tool(wrap(fn.__name__) if wrap else fn, name=fn.__name__, description=text,
+            Tool(fn, name=fn.__name__, description=text,
                  parameters={"type": "object", "properties": props, "required": required})
             for fn, text, props, required in specs
         ]
-
-
-def identifier(symbol):
-    if not isinstance(symbol, str) or not IDENTIFIER.fullmatch(symbol) or len(symbol) > 100:
-        raise ToolError("symbol must be a single identifier such as parse_config")
-    return symbol
-
-
-def word_match(name):
-    return re.compile(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])").search
-
-
-def enclosing(lines, line_no):
-    if not 0 < line_no <= len(lines):
-        return "<module>"
-    text = lines[line_no - 1]
-    indent = len(text) - len(text.lstrip())
-    for i in range(line_no - 1, -1, -1):
-        row = lines[i]
-        if not row.strip():
-            continue
-        level = len(row) - len(row.lstrip())
-        if (m := ENCLOSING.match(row)) and (level < indent or i == line_no - 1):
-            return (m[1] or m[2]) + "()"
-    return "<module>"

@@ -1,7 +1,6 @@
 """What the agent can read and run for one review: a hosted sandbox, a local snapshot or only the diff."""
 
 import asyncio
-import json
 from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -18,7 +17,7 @@ SANDBOX_LOST = "Sandbox unavailable for part of this review, findings may be mis
 class PatchCodebase:
     """Only the diff. Evidence must be visible in it."""
 
-    mode, tools, shell, reads = "diff", (), None, frozenset()
+    mode, tools, shell = "diff", (), None
 
     def __init__(self, patches, warning=None):
         self.lines, self.warning = patch_lines(patches), warning
@@ -28,12 +27,11 @@ class PatchCodebase:
 
 
 class Codebase:
-    """Pinned head and base revisions behind the file tools."""
+    """Pinned head and base revisions. With a shell the agent needs no other way to read them."""
 
-    mode = "tools"
-
-    def __init__(self, tools, reads, text, shell, lost=lambda: False):
-        self.tools, self.reads, self.text, self.shell, self.lost = tools, reads, text, shell, lost
+    def __init__(self, text, tools=(), shell=None, lost=lambda: False):
+        self.text, self.shell, self.lost = text, shell, lost
+        self.tools, self.mode = ((), "shell") if shell else (tools, "tools")
 
     @property
     def warning(self):
@@ -44,54 +42,29 @@ class Codebase:
         return dict(list(enumerate(lines, 1))[start - 1:end])
 
 
-def local(pr, calls):
+def local(pr):
     snapshot = pr.get("snapshot") or {}
     head = resolve(snapshot.get("head"))
     if head is None or not Path(head).is_dir():
         return None
     base, history = (resolve(snapshot[k]) if snapshot.get(k) else None for k in ("base", "history"))
     budget = policy()
-    return RepoTools(head, base, exclude=tuple(pr.get("exclude") or ()), history=history, max_calls=calls,
-                     max_bytes=budget.repository_bytes, output_bytes=budget.tool_output_bytes)
-
-
-def hosted(sandbox, calls):
-    """Same tool schemas, but every call runs in the Sprite that holds the source."""
-    budget = policy()
-    left = {"calls": calls, "bytes": budget.repository_bytes}
-    reads, lock = set(), asyncio.Lock()
-
-    def wrap(name):
-        async def invoke(**args):
-            async with lock:
-                if 0 in left.values():
-                    return "Repository tool budget exhausted"
-                if left["calls"] is not None:
-                    left["calls"] -= 1
-                limit = min((v for v in (left["bytes"], budget.tool_output_bytes) if v is not None), default=None)
-                result = json.loads(await sandbox.call(name, args=args, output_bytes=limit))
-                text = result["text"]
-                if left["bytes"] is not None:
-                    text = text.encode()[:left["bytes"]].decode(errors="ignore")
-                    left["bytes"] -= len(text.encode())
-                reads.update(result["reads"])
-                return text
-        return invoke
-
-    return Codebase(RepoTools(".").tools(wrap=wrap), reads, sandbox.text, sandbox.bash, lambda: sandbox.lost)
+    return RepoTools(head, base, exclude=tuple(pr.get("exclude") or ()), history=history,
+                     max_calls=budget.limits("review")["max_tool_calls"], max_bytes=budget.repository_bytes,
+                     output_bytes=budget.tool_output_bytes)
 
 
 @asynccontextmanager
 async def open_codebase(pr, files, sandbox=None):
-    calls = policy().limits("review")["max_tool_calls"]
     async with AsyncExitStack() as stack:
         codebase = None
         try:
             if sandbox:
-                codebase = hosted(await sandbox.open(), calls)
-            elif repo := local(pr, calls):
+                await sandbox.open()
+                codebase = Codebase(sandbox.text, shell=sandbox.bash, lost=lambda: sandbox.lost)
+            elif repo := local(pr):
                 shell = await stack.enter_async_context(lazy_shell(repo))
-                codebase = Codebase(repo.tools(), repo.reads, partial(asyncio.to_thread, repo.text), shell)
+                codebase = Codebase(partial(asyncio.to_thread, repo.text), repo.tools(), shell)
         except Exception as error:
             print("codebase unavailable", type(error).__name__, flush=True)
         wanted = sandbox or pr.get("snapshot")

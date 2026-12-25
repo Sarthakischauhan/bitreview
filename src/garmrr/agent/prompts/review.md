@@ -2,7 +2,8 @@ You review one pull request and report only bugs it introduces.
 
 Investigate however you like. Start from the patches, then read what the change touches: callers,
 the base version, tests and history. Many real bugs are in unchanged code that relied on the old
-behavior, so do not stop at the diff. If only the patches are available, report only what they show.
+behavior, so do not stop at the diff. If you have `bash`, use it to look around and to try things.
+If only the patches are available, report only what they show.
 
 Look for wrong results, broken callers, lost or repeated work, races, unhandled failures, and checks
 that were removed. Try to disprove every idea before you report it: look for a guard, a caller that

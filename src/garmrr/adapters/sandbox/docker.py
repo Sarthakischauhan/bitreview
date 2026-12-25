@@ -47,9 +47,10 @@ async def docker_shell(data, budget):
         )
 
         async def execute(command):
-            return await docker(
-                "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
-            )
+            async with asyncio.timeout(budget.command_seconds + 4):  # A process left in the background holds the output open.
+                return await docker(
+                    "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
+                )
 
         yield execute
     finally:
@@ -74,25 +75,33 @@ def archive(repository):
                 if total > 100_000_000:
                     raise ValueError("sandbox upload budget exceeded")
                 bundle.add(path, arcname=revision + "/" + name, recursive=False)
+        if repository.history and repository.history.is_file():
+            bundle.add(repository.history, arcname="history.json")
     return stream.getvalue()
 
 
 @asynccontextmanager
 async def lazy_shell(repository):
-    """Yield run(command), or None unless Docker is enabled. The container starts on first use."""
+    """Yield run(command, fresh=False), or None unless Docker is enabled.
+
+    The container starts on first use. fresh replaces it with a new one, without anything earlier commands did.
+    """
     if Settings.load().backend != "docker":
         yield None
         return
     budget = policy().sandbox
     remaining, run, lock = budget.commands, None, asyncio.Lock()
     async with AsyncExitStack() as stack:
-        async def shell(command):
+        async def shell(command, fresh=False):
             nonlocal remaining, run
             async with lock:
                 if remaining == 0:
                     raise RuntimeError("Sandbox command budget exhausted")
                 if remaining is not None:
                     remaining -= 1
+                if fresh and run is not None:
+                    await stack.aclose()
+                    run = None
                 if run is None:
                     data = await asyncio.to_thread(archive, repository)
                     run = await stack.enter_async_context(docker_shell(data, budget))

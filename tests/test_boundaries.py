@@ -154,10 +154,9 @@ class Boundaries(unittest.TestCase):
         for path in (SRC / "garmrr").rglob("*.py"):
             self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
 
-    def test_guest_modules_stand_alone(self):
-        # These are copied into the sandbox, which has no garmrr package.
-        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.guest"):
-            self.assertEqual(self.modules[name], [])
+    def test_the_guest_program_stands_alone(self):
+        # It is copied into the sandbox, which has no garmrr package.
+        self.assertEqual(self.modules["garmrr.adapters.sandbox.guest"], [])
 
     def test_no_private_names_across_packages(self):
         bad = []

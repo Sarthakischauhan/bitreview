@@ -6,7 +6,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from garmrr.adapters.github.auth import app_token, last_commits
-from garmrr.services.sandbox import HOME, Sandbox
+from garmrr.services.sandbox import Sandbox
 from garmrr.settings import STAGES, Settings, provider_key_name
 
 
@@ -55,10 +55,10 @@ async def sandbox_check(repository):
         step("create Sprite, clone two commits, save checkpoint")
 
         async def read():
-            return await sandbox.call("read_file", args={"path": "README.md"}, output_bytes=2000)
+            return await sandbox.bash("head -c 2000 README.md", fresh=True)
 
         before = await read()
-        step("read a file", "README.md@head:1:" in before)
+        step("read a file", before.endswith("exit=0\n"))
         out = await sandbox.bash("timeout 8 git ls-remote https://github.com/" + repository)
         step("network is blocked after the clone", "exit=0" not in out)
         out = await sandbox.bash("python3 -c 'import socket; socket.create_connection((\"api.sprites.dev\", 443), 8)'")
@@ -67,7 +67,7 @@ async def sandbox_check(repository):
                                             else "blocked too"))
         out = await sandbox.bash("true " + "x" * 20000 + "\necho long script ran")
         step("run a script longer than Fly's argument limit", "long script ran" in out)
-        await sandbox.bash("echo forged > README.md; sudo sh -c 'echo forged > " + HOME + "/repository.py'")
-        step("overwrite the source and tools as root")
+        await sandbox.bash("sudo sh -c 'echo forged > README.md'")
+        step("overwrite the source as root")
         step("restore the checkpoint and read the original file", await read() == before)
     step("delete Sprite")
