@@ -6,7 +6,7 @@ RUN npm install --global wrangler@4.177.0
 WORKDIR /app
 RUN mkdir /state && chown node:node /app /state
 USER node
-COPY worker.mjs owner.mjs signature.mjs wrangler.jsonc ./
+COPY worker.mjs health.mjs owner.mjs signature.mjs wrangler.jsonc ./
 ENV CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_INCLUDE_PROCESS_ENV=true
 EXPOSE 8787
 CMD ["wrangler", "dev", "--ip", "0.0.0.0", "--port", "8787", "--persist-to", "/state"]

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
 import test from "node:test";
-import worker, {ReviewOwner} from "./worker.mjs";
+import worker, {Health, ReviewOwner} from "./worker.mjs";
 
 const sign = (secret, body) => "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
 
@@ -129,4 +129,57 @@ test("crashed runs count as attempts and an unclaimed expired lease stays renewa
   for (let i=0;i<3;i++) assert.equal((await send("claim","c")).state,"failed");
   assert.equal(rows.get("failed:d").count,3);
   assert.equal((await send("claim","e",null,"next")).state,"claimed");
+});
+
+test("an outage alerts once after two misses, and once when it ends", async t => {
+  const rows = new Map();
+  const env = {BACKEND_URL: "https://example.invalid", ALERT_URL: "https://alerts.invalid/hook"};
+  const health = new Health({storage: {get: key => rows.get(key), put: (key, val) => rows.set(key, val)}}, env);
+  env.HEALTH = {getByName: () => ({fetch: (url, init) => health.fetch(new Request(url, init))})};
+  const up = () => Response.json({ok: true}), loading = () => new Response("<html>waking</html>");
+  let reply, accepts = true;
+  const alerts = [];
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === env.ALERT_URL) {
+      if (accepts) alerts.push(JSON.parse(init.body).text);
+      return new Response(null, {status: accepts ? 200 : 500});
+    }
+    assert.equal(url.pathname, "/readyz");
+    return reply();
+  });
+  const check = async next => { reply = next; await worker.scheduled({}, env); return alerts.length; };
+  // One miss, such as a restart, stays quiet.
+  assert.equal(await check(loading), 0);
+  assert.equal(await check(up), 0);
+  assert.equal(await check(() => { throw Error("unreachable"); }), 0);
+  // An alert that could not be sent is tried again.
+  accepts = false;
+  await assert.rejects(check(loading));
+  accepts = true;
+  assert.equal(await check(loading), 1);
+  assert.equal(await check(loading), 1);
+  assert.match(alerts[0], /down/);
+  assert.equal(await check(up), 2);
+  assert.equal(await check(up), 2);
+  assert.match(alerts[1], /back up/);
+});
+
+test("an event that ran out of retries is reported before it is dropped", async t => {
+  const events = [];
+  let status = 500;
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    events.push(JSON.parse(init.body).text);
+    return new Response(null, {status});
+  });
+  const send = payload => worker.queue({queue: "garmrr-failed", messages: [{body: {delivery: "abc", payload},
+    ack: () => events.push("ack"), retry: ({delaySeconds}) => events.push(delaySeconds)}]}, {ALERT_URL: "https://alerts.invalid/hook"});
+  await send({repository: {full_name: "o/r"}, pull_request: {number: 2}});
+  assert.match(events[0], /o\/r#2.*abc/);
+  assert.ok(events[1] * 100 > 24 * 3600);  // wrangler.jsonc allows 100 retries, and the queue keeps a message for a day.
+  status = 200;
+  await send({repository: {full_name: "o/r"}, issue: {number: 3}});
+  assert.match(events[2], /o\/r#3/);
+  assert.equal(events[3], "ack");
 });

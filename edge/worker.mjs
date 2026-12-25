@@ -1,8 +1,9 @@
+import {alert, Health, ping} from "./health.mjs";
 import {ReviewOwner} from "./owner.mjs";
 import {sign, verify} from "./signature.mjs";
 
-// Wrangler finds the Durable Object class on the entry module.
-export {ReviewOwner};
+// Wrangler finds the Durable Object classes on the entry module.
+export {Health, ReviewOwner};
 
 const events = new Set(["pull_request", "issue_comment", "pull_request_review_comment"]);
 const reply = status => new Response(null, {status});
@@ -53,6 +54,21 @@ async function lease(request, env) {
   return env.OWNERS.getByName(message.scope).fetch("https://owner.internal/", {method: "POST", body});
 }
 
+// Queues moves an event here once its retries run out. Nothing else will review it.
+async function lost(batch, env) {
+  for (const msg of batch.messages) {
+    const {delivery, payload} = msg.body;
+    const number = (payload.pull_request ?? payload.issue)?.number;
+    try {
+      await alert(env, `Garmrr gave up on ${payload.repository.full_name}#${number}. Comment /garmrr there to try again. GitHub delivery: ${delivery}`);
+      msg.ack();
+    } catch {
+      // 100 retries at this pace outlast the day that the queue keeps a message.
+      msg.retry({delaySeconds: 900});
+    }
+  }
+}
+
 const routes = {"/webhook": webhook, "/lease": lease};
 
 export default {
@@ -61,8 +77,15 @@ export default {
     return route ? route(request, env) : reply(404);
   },
 
+  // The schedule in wrangler.jsonc runs this.
+  async scheduled(controller, env) {
+    const body = JSON.stringify({up: await ping(env)});
+    await env.HEALTH.getByName("garmrr").fetch("https://health.internal/", {method: "POST", body});
+  },
+
   // Send each queued event to garmrr until it says that the job is done.
   async queue(batch, env) {
+    if (batch.queue === "garmrr-failed") return lost(batch, env);
     for (const msg of batch.messages) {
       try {
         const origin = new URL(env.BACKEND_URL);
