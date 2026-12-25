@@ -45,7 +45,7 @@ One JSON file per case in `cases/`:
 }
 ```
 
-- `source` is one of `handmade`, `cr-bench`, `swe-prbench` or `symphony`. Metrics are reported per source and overall.
+- `source` is one of `handmade`, `cr-bench`, `swe-prbench`, `symphony` or `garmrr`. Metrics are reported per source and overall.
 - `base` and `head` hold files that differ, `common` holds unchanged files shared by both trees. A path missing from head is a deletion. Paths are relative and may not contain `..`.
 - `defects` lines are head line numbers on the lines that introduce the defect. For a defect caused by a removed line, use base line numbers and add `"side": "LEFT"`. Clean cases have `"defects": []`.
 - `split` is `dev` (default) or `heldout`. Tune prompts with `--split dev` only and report held-out results separately.
@@ -98,3 +98,25 @@ python -m evals.import_git --repo ~/src/symphony --base <base-sha> --head <head-
 The labels file is `{"id", "title", "body", "defects": [...], "tags", "split"}`. Only those keys and each defect's `id`, `path`, `lines`, `root_cause` and `description` are copied, so fix commits and review comments in a downloaded label are dropped. Unchanged text files go into `common` (use `--context changed` to keep only changed files for diff-only runs). Binary files and files over `--max-bytes` are left out of both trees. History contains only commits reachable from base.
 
 To pin a dataset, record its release tag or commit as `--dataset-version`, keep the labels file and the importer command next to it, and commit the generated cases. Reports list every `source@version` and the suite hash, so two reports are only comparable when both match. Never change a case in place: add a new id instead.
+
+## Bugs garmrr missed
+
+`misses.jsonl` has one line per reviewed commit where someone else found a real bug that garmrr did not. Add a line only after a test or a reproduction confirms the bug.
+
+Each line is a labels object for `evals.import_git`, with these keys added:
+
+| Key | Holds |
+| --- | --- |
+| `repo`, `pull`, `base`, `head` | The commits that garmrr reviewed, before the fix |
+| `review` | The model, effort, verdict and number of findings |
+| `found_by` | Who found it, with a link |
+| `confirmed` | The fix commit and the test that fails without it |
+
+These keys never reach the model. To turn the last line into a case, use its `base` and `head`:
+
+```sh
+tail -n 1 evals/misses.jsonl > /tmp/labels.json
+python -m evals.import_git --repo . --base <base> --head <head> --labels /tmp/labels.json --source garmrr
+```
+
+One miss shows a gap, not a rate. A suite made only of misses scores garmrr too low, so mix them with other cases.

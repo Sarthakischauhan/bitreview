@@ -27,7 +27,7 @@ from garmrr.models.comment import rank
 from garmrr.services.batches import batch_rules, select
 from garmrr.settings import Settings, policy
 
-SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
+SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony", "garmrr"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
