@@ -64,7 +64,7 @@ class Reviews:
     def run(self, path, sha):
         """Keep a report of one review run, including runs that fail."""
         key = uuid.uuid4().hex
-        data = {"id": key, "batches": [], "status": "interrupted", "published": 0}
+        data = {"id": key, "session": None, "status": "interrupted", "published": 0}
         with self.db:
             self.db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,0)", (key, path, sha, "running", time.time(), "{}"))
         try:

@@ -18,7 +18,7 @@ from sprites.exceptions import ExecError
 
 from garmrr.adapters.sandbox import sprites
 from garmrr.services import codebase, sandbox
-from garmrr.services.batches import review_batch
+from garmrr.services.session import review_files
 from tests.fixtures import played
 
 
@@ -268,7 +268,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 return dict(output_text="s")
 
             with played(live):
-                return (await review_batch(dict(title="t"), [], space, model="m"))["coverage"].get("warning")
+                return (await review_files(dict(title="t"), [], space, model="m"))["coverage"].get("warning")
 
         self.assertEqual(await warning(None, 0), codebase.SANDBOX_LOST)
         self.assertEqual(await warning(NetworkError("gone"), 60), codebase.SANDBOX_LOST)

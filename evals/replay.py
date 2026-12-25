@@ -20,14 +20,15 @@ from urllib.parse import unquote
 
 from evals import ROOT, grade
 from evals.cassettes import cassettes
-from garmrr.adapters.github.content import base_context, guidance, load_config
+from garmrr.adapters.github.content import guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
-from garmrr.services.batches import batch_rules, review_batch, select
+from garmrr.services.session import file_rules, review_files, select
 from garmrr.settings import Settings, policy
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony", "garmrr"}
+KEPT = ("path", "line", "side", "start_line", "body", "proven")
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -152,8 +153,8 @@ async def review_case(case, args, root):
     try:
         repo = Contents(base)
         config = load_config(repo, "", "base")
-        batches = select(files, config)[0]
-        sent = {f["filename"] for batch in batches for f in batch}
+        chosen = select(files, config)[0]
+        sent = {f["filename"] for f in chosen}
         excluded = config.get("exclude", [])
         result["excluded"] = [f["filename"] for f in files if any(fnmatchcase(f["filename"], p) for p in excluded)]
         result["files"] = sorted(sent)
@@ -164,25 +165,19 @@ async def review_case(case, args, root):
             "min_severity": config.get("min_severity", "medium"),
             "guidance": guidance(repo, "", "base", config.get("guidance", GUIDANCE)),
             "rejected": [],
+            "rules": file_rules(config, chosen),
         }
         if excluded:
             pr["exclude"] = excluded
         if args.mode == "tools":
             pr["snapshot"] = snapshot(case, root)
-        comments = []
-        for batch in batches:
-            pr["rules"] = batch_rules(config, batch)
-            pr["base_context"] = base_context(repo, "", "base", batch)
+        if chosen:
             with cassettes(args.cassettes, args.cassette_mode) as tape:
-                report = await review_batch(dict(pr), batch, model=args.model)
+                report = await review_files(pr, chosen, model=args.model)
             log += tape.records
             result["summary"].append(report["summary"])
-            comments += report["comments"]
-            for name in ("coverage", "rejected"):
-                if name in report:
-                    result.setdefault(name, []).append(report[name])
-        keep = ("path", "line", "side", "start_line", "body", "proven")
-        result["findings"] = [{k: c[k] for k in keep if k in c} for c in rank(comments)]
+            result.update({name: [report[name]] for name in ("coverage", "rejected") if name in report})
+            result["findings"] = [{k: c[k] for k in KEPT if k in c} for c in rank(report["comments"])]
     except Exception as error:
         result["error"] = f"{type(error).__name__}: {error}"[:500]
         result["findings"] = []

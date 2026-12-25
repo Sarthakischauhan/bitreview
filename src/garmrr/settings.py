@@ -75,8 +75,6 @@ class Stage(Budget):
 
 class PullRequestLimits(StrictConfig):
     patch_chars: PositiveInt | None = 42000
-    batches: PositiveInt | None = None
-    context_files: PositiveInt | None = 5
     review_seconds: PositiveFloat | None = 1800
 
 
@@ -94,7 +92,6 @@ class RunPolicy(StrictConfig):
     sandbox: SandboxLimits = SandboxLimits()
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
-    request_chars: PositiveInt | None = None
     model_call_seconds: PositiveFloat | None = 120
 
     def model_post_init(self, context):

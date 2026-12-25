@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from evals import replay
-from garmrr.services.batches import review_batch
+from garmrr.services.session import review_files
 from tests.fixtures import played
 
 CASE = ["--case", "py-return-contract-caller"]
@@ -65,8 +65,8 @@ class ProofInDocker(unittest.IsolatedAsyncioTestCase):
             "garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
         ) as docker:
             payload = dict(case, snapshot=replay.snapshot(case, Path(tmp)), rules=[], guidance={},
-                           min_severity="medium", base_context={})
-            result = await review_batch(payload, replay.changed_files(*replay.trees(case)))
+                           min_severity="medium")
+            result = await review_files(payload, replay.changed_files(*replay.trees(case)))
             self.assertEqual(result["session"]["model"], "openai:gpt-5.4-mini")
             self.assertEqual(len(result["comments"]), 1)
             commands = [call.args for call in docker.await_args_list]

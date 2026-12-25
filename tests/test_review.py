@@ -9,10 +9,9 @@ import httpx
 
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.models import presentation
-from garmrr.models.diff import review_input
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.settings import RunPolicy, policy
+from garmrr.settings import policy
 from tests.fixtures import encode, files, finding, pr
 
 # The start, the findings, and the overview in place of the start.
@@ -37,36 +36,17 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("\nChange\n", overview(posts))
         self.assertNotIn("body", review)
 
-    def test_request_budget_splits_and_skips_only_oversized_files(self):
-        budget = RunPolicy(request_chars=700)
-        changed = [dict(filename=name, patch="@@ -0,0 +1 @@\n+" + "x" * n)
-                   for name, n in [("huge", 800), ("escaped", 680), ("a", 300), ("b", 300)]]
-        with patch("garmrr.services.batches.policy", return_value=budget), patch(__name__ + ".files", changed):
-            posts = self.simulate("abc", True)
-        self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
-        self.assertIn("Skipped 2 files", overview(posts))
+    def test_files_the_agent_never_opened_count_as_skipped(self):
+        many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py")]
 
-    def test_batches_share_one_overview(self):
-        limited = policy().model_copy(deep=True)
-        limited.worker.patch_chars = 1
-        many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py", "d.py")]
-        reports = [dict(summary="Adds a.", labels=["bug"], comments=[]),
-                   dict(summary="Adds a and b.", review="second", labels=[], comments=[]),
-                   dict(summary="Adds a, b and c.", labels=[], comments=[]),
-                   dict(summary="Stopped at max_tokens before finishing.", stopped="max_tokens", comments=[])]
-        seen = []
+        async def review(pr, sent, sandbox=None, seconds=None):
+            return dict(summary="Adds a.", comments=[], unread=["b.py", "c.py"])
 
-        async def review(pr, batch, sandbox=None, seconds=None):
-            seen.append(review_input(pr, batch)[0].get("so_far"))
-            return reports[len(seen) - 1]
-
-        with patch("garmrr.services.batches.policy", return_value=limited), patch(__name__ + ".files", many):
+        with patch(__name__ + ".files", many):
             body = overview(self.simulate("abc", True, review=review))
-        self.assertEqual(seen, [None, dict(review="Adds a.", labels=["bug"]),
-                                dict(review="second", labels=["bug"]), dict(review="second", labels=["bug"])])
-        self.assertIn("-->\nsecond\n<!--", body)
-        self.assertNotIn("Adds a", body)
-        self.assertIn("Stopped at max_tokens", body)
+        self.assertIn("Skipped 2 files", body)
+        self.assertIn("Covers `abc`: 1 file\n", body)
+        self.assertIn("some of this went unchecked", body)
 
     def test_a_review_that_stops_first_does_not_describe_the_change(self):
         async def review(model, pr, batch, *_):
@@ -116,7 +96,7 @@ class ReviewTests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.batches.review_batch",
+                "garmrr.services.session.review_files",
                 side_effect=review,
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
@@ -172,7 +152,7 @@ class ReviewTests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.batches.review_batch",
+                "garmrr.services.session.review_files",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -258,20 +238,21 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual([p for p, _ in self.bot(db, issue=said)], POSTED)
             self.assertEqual(self.bot(db, head="def", issue=said), [])
 
-    def test_time_limit_posts_what_was_found(self):
+    def test_the_session_gets_the_time_that_is_left(self):
         limited = policy().model_copy(deep=True)
-        limited.worker.patch_chars, limited.worker.review_seconds = 1, 60
-        two = files + [dict(files[0], filename="b.py")]
-        with patch("garmrr.services.batches.policy", return_value=limited), \
-                patch("garmrr.services.review.time") as start, \
-                patch("garmrr.services.batches.time") as now:
-            start.monotonic.return_value, now.monotonic.side_effect = 0, [10, 70]
-            _, (_, review), (_, shown) = self.bot(self.state(), changed=two)
-        self.assertEqual(self.review.call_count, 1)
-        self.assertEqual(self.review.call_args.args[3], 50)
-        self.assertEqual(len(review["comments"]), 1)
-        self.assertIn("Skipped 1 file", shown["body"])
-        self.assertIn("Time limit reached", shown["body"])
+        limited.worker.review_seconds = 60
+        for passed, seconds in ((10, 50), (70, None)):
+            with patch("garmrr.services.session.policy", return_value=limited), \
+                    patch("garmrr.services.review.time") as start, patch("garmrr.services.session.time") as now:
+                start.monotonic.return_value, now.monotonic.return_value = 0, passed
+                posts = self.bot(self.state())
+            if seconds:
+                self.assertEqual(self.review.call_args.args[3], seconds)
+                self.assertEqual(len(posts[1][1]["comments"]), 1)
+            else:  # Setting up took all of it.
+                self.review.assert_not_called()
+                self.assertIn("Skipped 1 file", posts[-1][1]["body"])
+                self.assertIn("Time limit reached", posts[-1][1]["body"])
 
     def test_incremental(self):
         two = files + [dict(files[0], filename="b.py")]

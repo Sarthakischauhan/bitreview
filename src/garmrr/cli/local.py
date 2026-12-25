@@ -15,7 +15,7 @@ from garmrr.models.job import Job
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.services.batches import review_batch, select
+from garmrr.services.session import review_files, select
 
 LINK = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)([1-9]\d*)(?:[/?#].*)?")
 
@@ -90,7 +90,7 @@ async def review_diff(base):
         ).decode(errors="replace")
         i = patch.find("\n@@ ")
         files.append({"filename": path, "patch": patch[i + 1 :] if i >= 0 else ""})
-    batches, skipped, _ = select(files, {})
+    chosen, skipped, _ = select(files, {})
     with span("garmrr.local_review", "chain"):
-        results = [await review_batch({"title": "Local diff against " + ref}, batch) for batch in batches]
-    return {"reports": results, "skipped": skipped}
+        report = await review_files({"title": "Local diff against " + ref}, chosen) if chosen else None
+    return {"report": report, "skipped": skipped}

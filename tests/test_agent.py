@@ -14,8 +14,8 @@ from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
 from garmrr.models.proof import Fix, Proof, Prover, verdict
 from garmrr.services import sandbox
-from garmrr.services.batches import review_batch
 from garmrr.services.codebase import NO_CONTEXT
+from garmrr.services.session import review_files
 from tests.fixtures import played
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -68,7 +68,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
         with played(live), patch("garmrr.services.codebase.lazy_shell", opened):
-            return await review_batch(payload, FILES, sandbox, model="m:x")
+            return await review_files(payload, FILES, sandbox, model="m:x")
 
     async def test_suggestions_for_proven_bugs_must_fix_them(self):
         finding = dict(FINDING, side="head", test=TEST)
@@ -296,7 +296,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         payload = dict(title="Simplify", snapshot={"head": "r/head", "base": "r/base"})
         with patch("core_ai.build_default_registry", return_value=registry), \
                 patch("garmrr.services.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
-            result = await review_batch(payload, FILES, model="fake:x")
+            result = await review_files(payload, FILES, model="fake:x")
         self.assertEqual(len(seen), 4)
         self.assertIn("simpler", seen[1])
         self.assertIn("refused: cart.py:9 is not a changed line", seen[2])
@@ -308,7 +308,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         hang = 3
         with patch("core_ai.build_default_registry", return_value=registry), \
                 patch("garmrr.services.codebase.lazy_shell", opened):
-            result = await review_batch(payload, FILES, seconds=4, model="fake:x")
+            result = await review_files(payload, FILES, seconds=4, model="fake:x")
         self.assertEqual([c["line"] for c in result["comments"]], [2])
         self.assertEqual((result["stopped"], result["summary"]),
                          ("max_runtime_seconds", "Stopped at max_runtime_seconds before finishing."))
@@ -386,6 +386,34 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await self.run_agent(lambda call: call("read_file", path="cart.py"), shell=False)
         self.assertNotIn("bash", self.names)
         self.assertEqual(result["coverage"]["mode"], "tools")
+
+    async def test_the_agent_opens_what_did_not_fit_and_the_rest_is_reported(self):
+        wide = "@@ -0,0 +1,2000 @@\n" + "\n".join(f"+value_{n} = {n}" for n in range(2000))
+        many = [*FILES, *({"filename": name, "patch": wide} for name in ("big.py", "other.py"))]
+
+        async def script(call):
+            self.assertEqual([path for path, _ in self.data["patches"]], ["cart.py"])
+            self.assertEqual(self.data["more_files"], [dict(path=n, rows=2001) for n in ("big.py", "other.py")])
+            for bad in (dict(path="cart.py"), dict(path="big.py", start=9000)):
+                self.assertIn("error", await call("read_diff", **bad))
+            await call("read_diff", path="other.py")
+            start = 1
+            while start:
+                shown = await call("read_diff", path="big.py", start=start)
+                self.assertLess(len(shown), 32000)
+                _, _, start = shown.partition("Continue with start=")
+                start = int(start.rstrip("]") or 0)
+            self.assertIn("2000 +value_1999 = 1999", shown)
+            evidence = [dict(path="cart.py", revision="head", line=1, code="def total")]
+            self.assertEqual(await call("report", **dict(FINDING, path="big.py", line=2000, side="head", evidence=evidence)), "accepted")
+
+        config = self.root / "runs.yaml"
+        config.write_text("worker: {patch_chars: 500}")
+        with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), patch(__name__ + ".FILES", many):
+            result = await self.run_agent(script)
+        self.assertEqual(result["unread"], ["other.py"])  # Only its start was opened.
+        await self.run_agent(lambda call: call("bash", command="ls"))
+        self.assertNotIn("read_diff", self.names)
 
     async def test_a_test_that_shows_nothing_is_rejected(self):
         prover = Prover(self.shell)

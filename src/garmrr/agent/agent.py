@@ -16,9 +16,10 @@ from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import Finish
+from garmrr.agent.tools.read_diff import ReadDiff
 from garmrr.agent.tools.report import Reporter
 from garmrr.models.comment import rank, summarize
-from garmrr.models.diff import review_input
+from garmrr.models.diff import fitting, review_input
 from garmrr.models.proof import Prover
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
@@ -74,15 +75,15 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
 
 
 async def review(model, pr, files, codebase, seconds=None):
-    """Review one batch of changed files. codebase is what the agent can read and run, see services/codebase.py.
+    """Review changed files in one session. codebase is what the agent can read and run, see services/codebase.py.
 
     seconds is the time left for this pull request. Findings made before it runs out are kept.
     """
-    data, anchors = review_input(pr, files)
     budget = policy()
-    if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
-        raise ValueError("Patch exceeds budget")
+    shown, rest = fitting(files, budget.worker.patch_chars)
+    data, anchors = review_input(pr, shown, rest)
     limits = budget.limits("review")
+    diff = ReadDiff(rest, limits["tool_result_max_chars"])
     # The call budget covers exploration only, so a bug can always be reported.
     calls = limits.pop("max_tool_calls")
     if seconds is not None:
@@ -91,12 +92,13 @@ async def review(model, pr, files, codebase, seconds=None):
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
     ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
-    tools = [*codebase.tools, *([bash.tool()] if bash else []), reporter.tool(), ending.tool()]
+    tools = [*codebase.tools, *([bash.tool()] if bash else []), *([diff.tool()] if rest else []),
+             reporter.tool(), ending.tool()]
     record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
             proofs=len(prover.proofs) if prover else 0, review=ending.review,
-            labels=ending.labels, settled=ending.settled,
+            labels=ending.labels, settled=ending.settled, unread=diff.unread,
         ),
     )
     # Replayed sessions have no live tools, so findings always come from the record.
@@ -110,7 +112,7 @@ async def review(model, pr, files, codebase, seconds=None):
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
     return dict(summary=summarize(summary), review=outcome.get("review"), labels=outcome.get("labels") or [],
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
-                settled=outcome.get("settled") or [],
+                settled=outcome.get("settled") or [], unread=outcome.get("unread") or [],
                 coverage=coverage, session=session)
 
 

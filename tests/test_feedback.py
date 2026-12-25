@@ -12,8 +12,8 @@ from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent import prompts
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.services.batches import review_batch
 from garmrr.services.feedback import learn
+from garmrr.services.session import review_files
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]
@@ -119,6 +119,6 @@ class LearningTests(unittest.TestCase):
     def test_agent_sees_rejected_feedback(self):
         record = {"model": "m:x", "output_text": "Change", "outcome": dict(comments=[], rejected=[], files_read=0, proofs=0)}
         with patch("garmrr.agent.agent.run", return_value=record) as run:
-            asyncio.run(review_batch(dict(pr, rejected=["Race"]), files, model="m:x"))
+            asyncio.run(review_files(dict(pr, rejected=["Race"]), files, model="m:x"))
         self.assertEqual(run.call_args.args[2]["rejected_feedback"], ["Race"])
         self.assertIn("rejected_feedback", prompts.REVIEW)

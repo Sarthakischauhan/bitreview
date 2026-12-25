@@ -16,7 +16,7 @@ from garmrr.models import presentation, verdict
 from garmrr.models.config import validate
 from garmrr.models.diff import EMPTY, review_input
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batches, overview, pull_request
+from garmrr.services import overview, pull_request, session
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}
@@ -142,7 +142,7 @@ class VerdictTests(unittest.TestCase):
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
                 patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=str(tools).lower(), EXECUTION_BACKEND="snapshot"), \
                 patch("garmrr.services.review.prepare", return_value={"head": "h"}), \
-                patch.object(batches, "review_batch", review):
+                patch.object(session, "review_files", review):
             asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), github.pr(), True))
         return github.states()
 
@@ -530,7 +530,7 @@ class VerdictTests(unittest.TestCase):
         self.push(github, "b")
         self.setUp()  # GitHub alone is enough to go on from.
         self.review(github, bug(name="Second"))
-        self.assertEqual(self.sent["so_far"], dict(review="| Before | After |", labels=[]))
+        self.assertEqual(self.sent["so_far"], "| Before | After |")
         self.assertEqual([c["id"] for c in github.said], [first])
         for text in ("2 open bugs", "| Breaks |", "| Second |", "-->\n| Before | After |\n<!--", "Covers `bbbbbbb`"):
             self.assertIn(text, github.overview)

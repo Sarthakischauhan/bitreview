@@ -13,7 +13,7 @@ import httpx
 from garmrr.adapters.github import auth
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import batches, pull_request
+from garmrr.services import pull_request, session
 
 BOT, OWNER = {"login": "app[bot]"}, {"login": "dev"}
 PULL = "/repos/o/r/pulls/1"
@@ -76,7 +76,7 @@ class RestartTests(unittest.TestCase):
 
         db = sqlite3.connect(":memory:")
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(self.github)) as api, \
-                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(batches, "review_batch", review):
+                patch.dict(os.environ, BOT_LOGIN="app[bot]", **env), patch.object(session, "review_files", review):
             asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(db), self.github.pr(), True))
         db.close()
 
@@ -122,7 +122,7 @@ class RestartTests(unittest.TestCase):
         self.event()
         self.assertEqual(len(self.reviewed), 1)
 
-    def test_every_batch_shares_one_sandbox(self):
+    def test_a_large_pull_request_is_one_session_in_one_sandbox(self):
         made = []
 
         def sandbox(*args):
@@ -132,7 +132,7 @@ class RestartTests(unittest.TestCase):
         self.github.files = [{"filename": f"{n}.py", "patch": PATCH + "z" * 30000} for n in range(3)]
         with patch("garmrr.services.review.Sandbox", sandbox):
             self.event(EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
-        self.assertEqual(len(self.reviewed), 3)
+        self.assertEqual(self.reviewed, [["0.py", "1.py", "2.py"]])
         (repository, base, head, _, paths, *_), = made
         self.assertEqual((repository, base, head, len(paths)), ("o/r", "c" * 40, "a" * 40, 3))
 
