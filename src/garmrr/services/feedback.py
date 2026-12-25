@@ -6,7 +6,8 @@ from functools import cache
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.pull_request import mine
 from garmrr.models.commands import DISMISS, TRUSTED
-from garmrr.models.presentation import FIXED, plain, posted
+from garmrr.models.diff import squash
+from garmrr.models.presentation import FIXED, WITHDRAWN, plain, posted
 
 DISMISSED = re.compile("|".join(map(re.escape, DISMISS)), re.I)
 REJECT = {"-1", "confused"}
@@ -23,6 +24,8 @@ def learn(pull, store):
             if (c.get("in_reply_to_id") in ours and c.get("author_association") in TRUSTED
                     and DISMISSED.search(c.get("body") or "")):
                 verdicts[c["in_reply_to_id"]] = "rejected"
+            elif c["id"] in ours and WITHDRAWN in (c.get("body") or ""):
+                verdicts[c.get("in_reply_to_id")] = "rejected"
         for id in ours.keys() - verdicts.keys():
             if verdict := judged(pull.reactions(id)):
                 verdicts[id] = verdict
@@ -74,7 +77,7 @@ def still_open(pull, pr):
         if thread["isResolved"] and resolver and (resolver == author or writes(resolver)):
             return True
         replies = thread["replies"]["nodes"]
-        if any(FIXED in (r["body"] or "") and wrote(r) for r in replies):
+        if any(marker in (r["body"] or "") for marker in (FIXED, WITHDRAWN) for r in replies if wrote(r)):
             return True
         if any(r["authorAssociation"] in TRUSTED and DISMISSED.search(r["body"] or "") for r in replies):
             return True
@@ -85,11 +88,19 @@ def still_open(pull, pr):
             return []
         firsts = ((thread, next(iter(thread["finding"]["nodes"]), None)) for thread in pull.threads())
         return [dict(posted(thread["path"], thread["line"], first["body"]), thread=thread["id"], comment=first["databaseId"],
-                     commit=(first["originalCommit"] or {}).get("oid")) for thread, first in firsts
+                     commit=(first["originalCommit"] or {}).get("oid"), replies=said(thread, first),
+                     # The hunk ends with the line that the finding is about.
+                     code=squash((first.get("diffHunk") or "").rpartition("\n")[2][1:])) for thread, first in firsts
                 if first and wrote(first) and not handled(thread, first)]
     except (GitHubError, ValueError, KeyError, TypeError) as error:
         print(pull.path, "open findings unknown", type(error).__name__, flush=True)
         return None
+
+
+def said(thread, first):
+    """What garmrr and the team wrote below a finding, newest last."""
+    return [dict(role="reviewer" if wrote(r) else "team", body=plain(r["body"])[:2000]) for r in thread["replies"]["nodes"]
+            if r["body"] != first["body"] and (wrote(r) or r["authorAssociation"] in TRUSTED)][-6:]
 
 
 def wrote(comment):

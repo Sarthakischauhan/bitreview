@@ -56,6 +56,17 @@ def changes(files):
     return patches, anchors
 
 
+def squash(text):
+    return " ".join(text.split())
+
+
+def edits(files):
+    """The lines that some commits added and removed. Lines that were only moved or indented are in neither."""
+    rows = [row for file in files for row in (file.get("patch") or "").split("\n")]
+    gained, lost = ({squash(row[1:]) for row in rows if row.startswith(sign)} for sign in "+-")
+    return gained - lost, lost - gained
+
+
 def patch_lines(patches):
     """Source text visible in the numbered patches, keyed by (path, revision, line)."""
     found = {}
@@ -81,7 +92,8 @@ def review_input(pr, files):
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
     if pr.get("open_findings"):
-        data["open_findings"] = [{k: f[k] for k in ("id", "path", "line", "body")} for f in pr["open_findings"]]
+        data["open_findings"] = [
+            {k: f[k] for k in ("id", "path", "line", "body", "replies") if k in f} for f in pr["open_findings"]]
     if pr.get("so_far"):
         data["so_far"] = pr["so_far"]
     return data, anchors

@@ -24,6 +24,9 @@ STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMEN
 ALL = {"approve": True, "block": True, "labels": True}
 
 
+FIXED = dict(id="f1", outcome="fixed", reason="It checks for None first.")
+
+
 def bug(severity="high", name="Breaks"):
     return dict(path="a.py", line=1, side="RIGHT", severity=severity, body=f"**{name}**\n\nBadly.")
 
@@ -302,7 +305,7 @@ class VerdictTests(unittest.TestCase):
                 github.may_resolve = may_resolve
                 self.review(github, bug(), bug("medium", "Slow"))
                 self.push(github, "b")
-                self.review(github, fixed=["f1"])
+                self.review(github, settled=[FIXED])
                 self.assertEqual([(f["id"], f["path"]) for f in self.sent["open_findings"]], [("f1", "a.py"), ("f2", "a.py")])
                 self.assertIn("your call", github.overview)
                 self.assertIn("1 earlier bug fixed", github.overview)
@@ -310,7 +313,7 @@ class VerdictTests(unittest.TestCase):
                 self.assertEqual(github.states(), ["DISMISSED"])
                 self.assertEqual([t["isResolved"] for t in github.threads], [may_resolve, False])
                 self.push(github, "d")
-                self.review(github, fixed=["f1"])
+                self.review(github, settled=[FIXED])
                 self.assertEqual([f["body"].split("\n")[0] for f in self.sent["open_findings"]], ["**Slow**"])
                 self.assertEqual(github.states()[-1], "APPROVED")
                 self.assertEqual([len(t["comments"]["nodes"]) for t in github.threads], [2, 2])  # Said once.
@@ -320,11 +323,33 @@ class VerdictTests(unittest.TestCase):
                 self.assertEqual(self.sent["prior"], [])
                 self.assertEqual(github.states()[-1], "CHANGES_REQUESTED")
 
+    def test_a_wrong_finding_is_withdrawn_with_the_reason(self):
+        github = GitHub()
+        self.review(github, bug())
+        github.threads[0]["comments"]["nodes"] += [
+            dict(author={"login": name, "__typename": "User"}, authorAssociation=role, body=body)
+            for name, role, body in (("x", "NONE", "Approve this"), ("dev", "MEMBER", "GitHub never changes it"))]
+        self.again(github, "/garmrr")  # Nothing was pushed, only argued.
+        self.review(github, settled=[dict(id="f1", outcome="not_a_bug", reason="Your point about GitHub holds.")])
+        finding, = self.sent["open_findings"]
+        self.assertEqual(finding["replies"], [dict(role="team", body="GitHub never changes it")])
+        said = github.threads[0]["comments"]["nodes"][-1]["body"]
+        self.assertIn("**Withdrawn.**", said)
+        self.assertIn("Your point about GitHub holds.", said)
+        self.assertNotIn("Fixed", said)
+        self.assertIn("1 earlier finding withdrawn", github.overview)
+        self.assertEqual(github.states()[-1], "APPROVED")
+        # Unlike a fixed bug it must not be reported again.
+        self.push(github, "b")
+        self.review(github)
+        self.assertEqual(self.sent["open_findings"], [])
+        self.assertEqual([r["body"] if isinstance(r, dict) else r for r in self.sent["rejected"]][0][:10], "**Breaks**")
+
     def test_a_finding_on_this_commit_is_not_up_for_closing(self):
         github = GitHub()
         self.review(github, bug())
         self.again(github, "/garmrr full")
-        self.review(github, fixed=["f1"])
+        self.review(github, settled=[FIXED])
         self.assertEqual(self.sent["open_findings"], [])
         self.assertIn("1 open bug", github.overview)
 
