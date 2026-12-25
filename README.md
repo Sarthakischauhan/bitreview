@@ -101,7 +101,7 @@ Every review says whether the pull request looks safe to merge. Fixed rules deci
 | Open bugs to fix before merging | A high finding is open | Requests changes with `"block": true` |
 | Some of this went unchecked | Files were excluded or skipped, a limit was hit or tools were unavailable. A changed binary other than an image counts as skipped | Comment |
 
-- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. It closes one as "Fixed" only if code changed since, or as "Withdrawn" if the finding was wrong. Either way it quotes the code, says in the thread what convinced it, including your reply if that did it, and resolves the thread if GitHub lets the app do that.
+- Findings from earlier reviews count until they are fixed or settled. On every new commit the agent checks the open ones again. It closes one as "Fixed" only if code changed since (a fix that only changes indentation is left for you to settle), or as "Withdrawn" if the finding was wrong. Either way it quotes the code, says in the thread what convinced it, including your reply if that did it, and resolves the thread if GitHub lets the app do that.
 - People settle a finding by resolving its thread, by reacting 👎 with write access, or by replying as a collaborator with a dismissal such as "false positive". Then comment `/garmrr`, because GitHub does not tell Garmr about those.
 - Only pull requests from an OWNER, MEMBER or COLLABORATOR can be approved.
 - An approval covers one commit. Garmr withdraws it when new commits arrive, and withdraws a block once no high finding is open. If GitHub refuses, the job fails and retries. To close the gap, also turn on **Dismiss stale approvals** in branch protection.

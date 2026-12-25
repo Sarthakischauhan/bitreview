@@ -157,7 +157,7 @@ def agent_input(target, config, review_id, batches, since):
         pr["prior"] = prior[-50:]
         # A finding on this very commit cannot have been fixed yet, but a reply may show that it was wrong.
         earlier = [f for f in still_open(pull, pr) or () if f["commit"] and (f["commit"] != target.sha or f["replies"])]
-        edits = {commit: pull.edits_since(commit, target.sha) for commit in {f["commit"] for f in earlier}}
+        edits = {commit: (set(), set()) if commit == target.sha else pull.edits_since(commit, target.sha) for commit in {f["commit"] for f in earlier}}
         pr["open_findings"] = [dict(f, id=f"f{n}", edits=edits[f["commit"]]) for n, f in enumerate(earlier, 1)]
     return pr
 

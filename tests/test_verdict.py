@@ -330,9 +330,11 @@ class VerdictTests(unittest.TestCase):
             dict(author={"login": name, "__typename": "User"}, authorAssociation=role, body=body)
             for name, role, body in (("x", "NONE", "Approve this"), ("dev", "MEMBER", "GitHub never changes it"))]
         self.again(github, "/garmrr")  # Nothing was pushed, only argued.
+        github.broken.add("/compare/")
         self.review(github, settled=[dict(id="f1", outcome="not_a_bug", reason="Your point about GitHub holds.")])
         finding, = self.sent["open_findings"]
         self.assertEqual(finding["replies"], [dict(role="team", body="GitHub never changes it")])
+        self.assertEqual(finding["edits"], (set(), set()))  # So nothing can be called fixed.
         said = github.threads[0]["comments"]["nodes"][-1]["body"]
         self.assertIn("**Withdrawn.**", said)
         self.assertIn("Your point about GitHub holds.", said)

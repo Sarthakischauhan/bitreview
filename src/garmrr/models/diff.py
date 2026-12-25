@@ -61,10 +61,14 @@ def squash(text):
 
 
 def edits(files):
-    """The lines that some commits added and removed. Lines that were only moved or indented are in neither."""
-    rows = [row for file in files for row in (file.get("patch") or "").split("\n")]
-    gained, lost = ({squash(row[1:]) for row in rows if row.startswith(sign)} for sign in "+-")
-    return gained - lost, lost - gained
+    """The lines that some commits added and removed. Lines only moved within a file or indented are in neither."""
+    gained, lost = set(), set()
+    for file in files:
+        rows = (file.get("patch") or "").split("\n")
+        new, old = ({squash(row[1:]) for row in rows if row.startswith(sign)} for sign in "+-")
+        gained |= new - old
+        lost |= old - new
+    return gained, lost
 
 
 def patch_lines(patches):

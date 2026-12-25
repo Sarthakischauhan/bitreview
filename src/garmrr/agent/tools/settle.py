@@ -26,7 +26,8 @@ class Settler:
                 raise ValueError("quote code from head")
             if outcome == "fixed" and not changed(self.open[id], evidence):
                 raise ValueError("nothing you quoted changed since the finding, so it was not fixed there. Quote a whole line of "
-                                 "the change that fixes it. If the code was right all along, the outcome is not_a_bug")
+                                 "the change that fixes it. If the code was right all along, the outcome is not_a_bug. If "
+                                 "only its indentation changed, leave the finding open")
         except (ValueError, TypeError, AttributeError) as error:
             return f"refused: {error}"
         del self.open[id]

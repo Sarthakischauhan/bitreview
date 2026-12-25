@@ -150,6 +150,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     def test_moved_and_indented_lines_are_not_edits(self):
         patch = "@@ -1,3 +1,3 @@\n-    base = old()\n-gone()\n same()\n+# Why\n+        base = old()"
         self.assertEqual(edits([{"filename": "a.py", "patch": patch}, {"filename": "b.py"}]), ({"# Why"}, {"gone()"}))
+        # The same line in another file is a change of its own.
+        files = [{"filename": "a.py", "patch": "@@ -1 +0,0 @@\n-send()"}, {"filename": "b.py", "patch": "@@ -0,0 +1 @@\n+send()"}]
+        self.assertEqual(edits(files), ({"send()"}, {"send()"}))
 
     async def test_writes_the_review_in_a_form_of_its_own(self):
         text = "An empty cart now fails:\n\n```python\ntotal([])  # ZeroDivisionError\n```"
