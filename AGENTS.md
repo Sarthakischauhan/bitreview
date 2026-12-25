@@ -43,7 +43,7 @@ An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.
 
 - Name a file after what it holds or does, in the words the code uses: `verdict.py`, `feedback.py`.
   Not after a role (`responder.py`, `helpers.py`, `manager.py`). If no plain name fits, the code belongs somewhere else.
-- A tool file has the name of its tool: `agent/tools/settle.py` holds `settle`.
+- A tool file has the name of its tool: `agent/tools/finish.py` holds `finish`.
 - An addon file has the name of its addon: `agent/addons/trace.py` holds `Trace`.
 - Python files use snake_case. Guides go in `docs/`. The root holds only what GitHub or a tool looks for there.
 

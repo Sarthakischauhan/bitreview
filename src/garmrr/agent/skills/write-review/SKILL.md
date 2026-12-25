@@ -1,6 +1,6 @@
 ---
 name: write-review
-description: How to write the part of a review that people read first. Use for the write_review tool.
+description: How to write the part of a review that people read first. Use for the finish tool.
 ---
 You decide what this review looks like. The reader has the diff and little time, so give them the one thing
 that helps most with this pull request, then stop. Two reviews should look alike only if the changes do.

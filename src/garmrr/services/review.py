@@ -12,7 +12,7 @@ from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import guidance
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.github.snapshot import prepare
-from garmrr.agent.tools.label import MOST as MOST_LABELS
+from garmrr.agent.tools.finish import MOST_LABELS
 from garmrr.models import presentation, verdict
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE

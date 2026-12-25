@@ -15,10 +15,8 @@ from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.bash import Bash
-from garmrr.agent.tools.label import Labeler
+from garmrr.agent.tools.finish import Finish
 from garmrr.agent.tools.report import Reporter
-from garmrr.agent.tools.settle import Settler
-from garmrr.agent.tools.write_review import Writer
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import review_input
 from garmrr.models.proof import Prover
@@ -91,17 +89,14 @@ async def review(model, pr, files, codebase, seconds=None):
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
     prover = Prover(codebase.shell) if codebase.shell else None
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
-    writer = Writer()
-    labeler = Labeler(pr.get("available_labels") or ())
-    settler = Settler(pr.get("open_findings") or (), codebase.cite)
+    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
-    tools = [*codebase.tools, *([bash.tool()] if bash else []), reporter.tool(), writer.tool(),
-             *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
+    tools = [*codebase.tools, *([bash.tool()] if bash else []), reporter.tool(), ending.tool()]
     record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
-            proofs=len(prover.proofs) if prover else 0, review=writer.text,
-            labels=labeler.picked, settled=settler.settled,
+            proofs=len(prover.proofs) if prover else 0, review=ending.review,
+            labels=ending.labels, settled=ending.settled,
         ),
     )
     # Replayed sessions have no live tools, so findings always come from the record.

@@ -50,7 +50,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         """script(tools) plays the model, calling the same tools it would."""
         async def live(model, system, data, tools, limits, **runtime):
             self.data, self.limits = data, limits
-            self.names = [t.name for t in tools]
+            self.tools, self.names = tools, [t.name for t in tools]
 
             async def call(name, **args):
                 return await next(t for t in tools if t.name == name).execute(sink=None, args=args)
@@ -134,7 +134,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             async def script(call):
                 for args in tries:
-                    said.append(await call("settle", **dict(dict(id="f1", outcome="fixed", reason="Because.", evidence=[shown]), **args)))
+                    said.append(await call("finish", review="x", close=[
+                        dict(dict(id="f1", outcome="fixed", reason="Because.", evidence=[shown]), **args)]))
 
             result = await self.run_agent(script, pr=dict(open_findings=[dict(found, since=since)]))
             return [s.partition(":")[0] for s in said], result["settled"]
@@ -143,7 +144,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             files(f"+{line}"), dict(id="f9"), dict(evidence=[]), dict(evidence=[dict(shown, code="if not items:")]),
             dict(evidence=[dict(shown, revision="base", code="if not items:")]), dict(reason=" "), dict(outcome="wontfix"),
             dict(reason="@dev was right."), {})
-        self.assertEqual(said, ["refused"] * 6 + ["accepted", "refused"])
+        self.assertEqual(said, ["refused"] * 6 + ["accepted"] * 2)
         self.assertEqual(settled, [dict(id="f1", outcome="fixed", reason="`@dev` was right.", evidence=[shown])])
         self.assertEqual(self.data["open_findings"], [{k: found[k] for k in ("id", "path", "line", "body", "replies")}])
         # Code that never changed cannot have been fixed, but the finding may have been wrong.
@@ -158,8 +159,18 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         # The line the finding is about is gone, or GitHub could not compare the commits.
         for unclear in (files(f"-{line}"), None):
             self.assertEqual((await settle(unclear, {}))[0], ["accepted"])
-        await self.run_agent(lambda call: call("bash", command="ls"))
-        self.assertNotIn("settle", self.names)
+
+    async def test_finish_keeps_what_is_right_and_names_what_is_not(self):
+        async def script(call):
+            self.schema = next(t for t in self.tools if t.name == "finish").get_schema()["parameters"]["properties"]
+            refused = await call("finish", review="Adds a cart.", labels=["docs"], close=[dict(id="f9")])
+            for part in ("labels: docs not in available_labels", "f9: not in open_findings", "Everything else is saved"):
+                self.assertIn(part, refused)
+            self.assertEqual(await call("finish", labels=["BUG"]), "accepted")
+
+        result = await self.run_agent(script, pr=dict(available_labels=[dict(name="bug")]))
+        self.assertEqual((result["review"], result["labels"]), ("Adds a cart.", ["bug"]))
+        self.assertEqual(set(self.schema), {"review", "background", "labels"})
 
     def test_moved_and_indented_lines_are_not_edits(self):
         patch = "@@ -1,3 +1,3 @@\n-    base = old()\n-gone()\n same()\n+# Why\n+        base = old()"
@@ -188,9 +199,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             for bad, why in (({}, "write 1 to"), (dict(review="x" * 3001), "write 1 to"), (dict(review="```\nx"), "close the code"),
                              (dict(review="<details>x"), "use background"),
                              (dict(review="x", background="```\ny"), "close the code")):
-                self.assertIn(why, await call("write_review", **bad))
-            self.assertEqual(await call("write_review", review="First try"), "accepted")
-            self.assertEqual(await call("write_review", review=text, background="- Old, ask @ops"), "accepted")
+                self.assertIn(why, await call("finish", **bad))
+            self.assertEqual(await call("finish", review="First try"), "accepted")
+            self.assertEqual(await call("finish", review=text, background="- Old, ask @ops"), "accepted")
 
         self.assertEqual((await self.run_agent(script))["review"],
                          f"{text}\n\n<details><summary>Background</summary>\n\n- Old, ask `@ops`\n\n</details>")
@@ -214,7 +225,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-3:], ["bash", "report", "write_review"])
+        self.assertEqual(self.names[-3:], ["bash", "report", "finish"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
@@ -332,7 +343,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "write_review"])
+            self.assertEqual(self.names, ["report", "finish"])
             self.assertIn("does not contain", await call("report", **FINDING))
             seen = [dict(path="cart.py", revision="base", line=2, code="if not items:")]
             self.assertEqual(await call("report", **dict(FINDING, evidence=seen)), "accepted")
@@ -343,7 +354,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_sandbox_falls_back_to_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "write_review"])
+            self.assertEqual(self.names, ["report", "finish"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
             async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:

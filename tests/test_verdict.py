@@ -11,7 +11,7 @@ from unittest.mock import patch
 import httpx
 
 from garmrr.adapters.github.pull_request import PullRequest
-from garmrr.agent.tools.label import Labeler
+from garmrr.agent.tools.finish import Finish
 from garmrr.models import presentation, verdict
 from garmrr.models.config import validate
 from garmrr.models.diff import EMPTY, review_input
@@ -599,13 +599,13 @@ class VerdictTests(unittest.TestCase):
         self.setUp()
         self.assertEqual(self.review(github, labels=["bug"]), ["APPROVED"])
 
-    def test_label_tool(self):
-        labeler = Labeler([dict(name="Bug"), dict(name="docs")])
-        for names in (None, [], ["nope"], ["bug"] * 4, [1]):
-            self.assertIn("refused", asyncio.run(labeler.label(names)))
-        self.assertEqual(asyncio.run(labeler.label(["bug", "BUG"])), "accepted")
-        self.assertEqual(labeler.picked, ["Bug"])
-        self.assertIn("refused", asyncio.run(labeler.label(["docs"])))
+    def test_only_known_labels_are_picked(self):
+        ending = Finish(None, [dict(name="Bug"), dict(name="docs")])
+        for names in (["nope"], ["bug"] * 4, [1], "bug"):
+            self.assertIn("refused", asyncio.run(ending.finish(review="x", labels=names)))
+        self.assertEqual(ending.labels, [])
+        self.assertEqual(asyncio.run(ending.finish(review="x", labels=["bug", "BUG"])), "accepted")
+        self.assertEqual(ending.labels, ["Bug"])
 
     def test_settings(self):
         validate(dict(ALL, labels=["bug"]))
