@@ -126,7 +126,7 @@ Each line is a labels object for `evals.import_git`, with these keys added:
 | `found_by` | Who said so, with a link |
 | `confirmed` | Why it is certain: a fix and a test for a miss, the reason for a false alarm |
 
-None of these keys reach the model. To turn a line into a case, use its `base` and `head`:
+None of these keys reach the model. `body` does, so it is the description as it was at the time of the review. To turn a line into a case, use its `base` and `head`:
 
 ```sh
 grep '"id": "garmrr-30-caller-time-counts"' evals/labels.jsonl > /tmp/labels.json

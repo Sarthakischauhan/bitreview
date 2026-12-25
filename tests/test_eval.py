@@ -415,7 +415,7 @@ class SyncTests(unittest.TestCase):
         bot = {"user": {"login": "garmrr[bot]"}, "reactions": {"-1": 1}}
         root = "https://api.github.com/repos/me/shop"
         self.finding = dict(
-            bot, id=5, path="shop.py", original_start_line=2, original_line=5, side="RIGHT", body="**Wrong total**",
+            bot, id=5, created_at="2026-12-25T08:47:50Z", path="shop.py", original_start_line=2, original_line=5, side="RIGHT", body="**Wrong total**",
             original_commit_id=self.first, url=root + "/pulls/comments/5", html_url="https://x/5", pull_request_url=root + "/pulls/7")
         marked = f"<!-- garmrr:{self.second}:0 -->"
         overview = dict(bot, id=6, body=marked, url=root + "/issues/comments/6", html_url="https://x/6", issue_url=root + "/issues/7")
@@ -443,6 +443,9 @@ class SyncTests(unittest.TestCase):
                         for trace, sha, ended in (("t2", self.second, "2026-12-25T08:55:33.814Z"),
                                                   ("t1", self.first, "2026-12-25T08:47:54.346Z"))]
             return httpx.Response(200, json={"data": data, "meta": {}})
+        if path == "/graphql":
+            edits = [{"editedAt": f"2026-12-25T{time}:00Z", "diff": text} for time, text in (("08:50", "The answer"), ("08:40", "As reviewed"))]
+            return httpx.Response(200, json={"data": {"repository": {"pullRequest": {"userContentEdits": {"nodes": edits}}}}})
         if path == "/repos/me/shop":
             return httpx.Response(200, json={"private": self.private})
         if path.endswith("/permission"):
@@ -464,12 +467,12 @@ class SyncTests(unittest.TestCase):
     def test_a_confirmed_thumbs_down_becomes_a_label(self):
         alarm, miss = self.sync("y", "The caller checks it", "y", "gone.py", "shop.py", "10", "8-9", "Off by one", "test_total")
         for label in (alarm, miss):
-            self.assertEqual((label["base"], label["head"]), (self.base, self.first))
+            self.assertEqual((label["base"], label["head"], label["body"]), (self.base, self.first, "As reviewed"))
             self.assertEqual((label["review"]["trace"], label["review"]["model"]), ("t1", "openai:m"))
         self.assertEqual((alarm["defects"], alarm["false_alarms"][0]["lines"]), ([], [2, 3, 4, 5]))
         self.assertEqual((miss["defects"][0]["path"], miss["defects"][0]["lines"]), ("shop.py", [8, 9]))
         items = [body for path, body in self.posted if path.endswith("dataset-items")]
-        self.assertEqual([i["id"] for i in items], ["shop-7-5", "shop-7-" + "b" * 12])
+        self.assertEqual([i["id"] for i in items], ["shop-7-5", "shop-7-6-" + "b" * 7])
         self.assertEqual(items[1]["expectedOutput"], {"defects": miss["defects"], "false_alarms": []})
         self.assertNotIn("Off by one", json.dumps(items[1]["input"]))
         self.assertEqual(self.sync(labels=[alarm, miss]), [])

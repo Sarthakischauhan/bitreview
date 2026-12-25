@@ -18,6 +18,8 @@ from garmrr.models.commands import review_markers
 from garmrr.models.presentation import plain
 
 DATASET = "garmrr-labels"
+EDITS = """query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  pullRequest(number: $number) { userContentEdits(first: 100) { nodes { editedAt diff } } } } }"""
 
 
 def langfuse():
@@ -113,6 +115,14 @@ def miss(api, repo, comment, review):
     return dict(defects=[defect], confirmed={"proof": ask("Proof, such as a fix commit or a test")})
 
 
+def body_at(pull, pr, time):
+    """The description as garmrr saw it. A later edit may give the answer away."""
+    owner, name = pull.repo.split("/")
+    found = pull.graphql(EDITS, dict(owner=owner, name=name, number=pull.number))
+    edits = found["repository"]["pullRequest"]["userContentEdits"]["nodes"]  # Newest first, each with the whole text.
+    return next((e["diff"] for e in edits if e["editedAt"] <= time), pr["body"]) or ""
+
+
 def disliked(api, repo, kind, writes):
     """Every pull request comment of garmrr's with a 👎 from someone who can write, and those reactions."""
     for comment in mine(pages(api, f"/repos/{repo}/{kind}/comments")):
@@ -131,11 +141,11 @@ def collect(api, traces, repo, labels):
     missed = {(label["repo"], label["head"]) for label in labels if label["defects"]}
     writes = cache(PullRequest(api, repo, 0).can_write)
 
-    def label(number, key, comment, reaction, head, review, answer):
+    def label(number, key, comment, reaction, head, time, review, answer):
         pull = PullRequest(api, repo, number)
         pr = pull.fetch()
         return dict(
-            id=name(number, key), title=pr["title"], body=pr["body"] or "", tags=[], split="dev", repo=repo, pull=number,
+            id=name(number, key), title=pr["title"], body=body_at(pull, pr, time), tags=[], split="dev", repo=repo, pull=number,
             # GitHub keeps the base of a merged pull request as it was, so this is not the head itself.
             base=pull.compare(pr["base"]["sha"], head)["merge_base_commit"]["sha"], head=head, **answer,
             review=described(traces, review), found_by=dict(name=reaction["user"]["login"], url=comment["html_url"]))
@@ -152,7 +162,7 @@ def collect(api, traces, repo, labels):
         elif answer := false_alarm(comment):
             head = comment["original_commit_id"]
             review = next((r for r in reversed(reviews(traces, repo, number)) if r["head"] == head), None)
-            yield label(number, comment["id"], comment, down[-1], head, review, answer)
+            yield label(number, comment["id"], comment, down[-1], head, comment["created_at"], review, answer)
 
     for number, comment, down in disliked(api, repo, "issues", writes):
         seen, asked = reviews(traces, repo, number), set()
@@ -168,7 +178,7 @@ def collect(api, traces, repo, labels):
             asked.add(head)
             print(f"\n{'-' * 80}\n{repo}#{number}")
             if answer := miss(api, repo, comment, review):
-                yield label(number, head[:12], comment, reaction, head, review, answer)
+                yield label(number, f"{comment['id']}-{head[:7]}", comment, reaction, head, review["ended"], review, answer)
 
 
 def upload(traces, labels):
