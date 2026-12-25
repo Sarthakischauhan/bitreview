@@ -73,8 +73,7 @@ async def run(target, config, record, since, full):
     scope, since = incremental(target, files, since, full)
     batches, skipped, excluded = select(scope, config)
     pr = agent_input(target, config, record["id"], batches, since)
-    summary, explanation = presentation.about(target.shown) if since else (None, None)
-    results = Results(record["batches"], summary=summary, explanation=explanation)
+    results = Results(record["batches"], review=presentation.about(target.shown) if since else None)
     machine, whole_code = open_source(target, pr, batches)
     async with machine as sandbox:
         await review_batches(pull, pr, batches, config, results, sandbox, started)
@@ -87,7 +86,8 @@ async def run(target, config, record, since, full):
     skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
     incomplete = bool(skipped or results.warnings)
     earlier = verdict.completed([r.get("body") or "" for r in target.reviews] + [target.shown])
-    complete = bool(results.reviewed and whole_code and not (incomplete or excluded) and (not since or since in earlier))
+    patchy = bool(since and since not in earlier)
+    complete = bool(results.reviewed and whole_code and not (incomplete or excluded or patchy))
     fixed = [f for f in pr["open_findings"] if f["id"] in results.fixed]
     gone = {f["comment"] for f in fixed}
     before = still_open(pull, pr)
@@ -100,19 +100,13 @@ async def run(target, config, record, since, full):
     record.update(eligible=len(comments), status="skipped" if publish else "dry_run", comments=comments,
                   verdict=decision, event=event, labels=labels)
 
-    coverage = [f"as of {sha[:7]}", f"{results.reviewed} file{'s' * (results.reviewed != 1)} sniffed",
-                f"{excluded} excluded", f"{skipped} skipped"]
-    if images := sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch):
-        coverage.append(f"{images} image{'s' * (images != 1)} not opened")
-    if since:
-        coverage.append(f"incremental since {since[:7]}")
-    if fixed:
-        coverage.append(f"{len(fixed)} earlier bug{'s' * (len(fixed) != 1)} fixed")
-    if Settings.load().repo_tools and batches and not whole_code:
-        coverage.append("repository tools unavailable, patch-only review")
+    notes = presentation.notes(
+        sha, since, results.reviewed, warnings=sorted(results.warnings), fixed=len(fixed), skipped=skipped, excluded=excluded,
+        images=sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch),
+        patches_only=batches and not whole_code, patchy=patchy, known=before is not None)
     body = presentation.overview(
-        target.marker + verdict.COMPLETE * complete, rank(comments + (before or [])), results.summary, results.explanation,
-        results.reviewed, incomplete, coverage + sorted(results.warnings), decision, before is not None)
+        target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
+        results.review, notes, results.model, results.reviewed, before is not None)
     if not publish:
         show(comments, body, dict(verdict=decision, event=event, labels=labels, fixed=sorted(gone)))
     elif batches or skipped:
@@ -189,7 +183,7 @@ async def post(target, comments, fixed, event, body, labels):
         pull.resolve(finding["thread"])
     review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c) for c in comments])
     if event == "REQUEST_CHANGES":
-        review["body"] = presentation.VERDICTS["block"]
+        review["body"] = presentation.BLOCKED
     event = pull.review(review, [r for r in target.reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")])
     # Last, because its marker says that this commit is done. A retry before that repeats no finding.
     if target.overview:

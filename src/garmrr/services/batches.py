@@ -21,8 +21,8 @@ class Results:
 
     reports: list
     comments: list = field(default_factory=list)
-    summary: str | None = None
-    explanation: str | None = None
+    review: str | None = None
+    model: str | None = None
     labels: list = field(default_factory=list)
     fixed: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
@@ -32,9 +32,7 @@ class Results:
 
     def so_far(self):
         """What readers of the overview see now, for the next batch to extend."""
-        if self.reviewed or self.summary:
-            return dict(summary=self.summary, explanation=self.explanation, labels=self.labels)
-        return None
+        return dict(review=self.review, labels=self.labels) if self.reviewed or self.review else None
 
     def add(self, batch, report):
         session = report.get("session") or {}
@@ -44,16 +42,15 @@ class Results:
         self.reviewed += len(batch)
         self.reports.append({k: report.get(k) for k in ("rejected", "coverage", "session", "stopped")})
         # Each batch saw these and updated them for the whole pull request, so the newest replaces the rest.
-        if not report.get("stopped"):
-            self.summary = report["summary"]
-        self.explanation = report.get("explanation") or self.explanation
+        self.review = report.get("review") or self.review or (None if report.get("stopped") else report["summary"])
+        self.model = session.get("model") or self.model
         self.labels = report.get("labels") or self.labels
         self.fixed += report.get("fixed") or []
-        self.comments += [dict(c, model=session.get("model")) for c in report["comments"]]
+        self.comments += [dict(c, model=self.model) for c in report["comments"]]
         if warning := (report.get("coverage") or {}).get("warning"):
             self.warnings.add(warning)
         if report.get("stopped"):
-            self.warnings.add(f"stopped at {report['stopped']}, {SO_FAR}")
+            self.warnings.add(f"Stopped at {report['stopped']}, {SO_FAR}")
 
 
 def batch_rules(config, batch):
@@ -113,7 +110,7 @@ async def review_batches(pull, pr, batches, config, results, sandbox, started):
         out_of_time = seconds is not None and seconds <= 0
         if out_of_time or (limits.worker.batches and len(results.reports) >= limits.worker.batches):
             if out_of_time:
-                results.warnings.add(f"time limit reached, {SO_FAR}")
+                results.warnings.add(f"Time limit reached, {SO_FAR}")
             results.skipped += sum(map(len, pending))
             break
         batch = pending.popleft()
@@ -126,7 +123,7 @@ async def review_batches(pull, pr, batches, config, results, sandbox, started):
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:
             if len(batch) == 1:
                 results.skipped += 1
-                results.warnings.add("request size limit exceeded")
+                results.warnings.add("Request size limit exceeded")
             else:
                 mid = len(batch) // 2
                 pending.extendleft((batch[mid:], batch[:mid]))

@@ -11,5 +11,5 @@ def skill(name):
     return text.split("---\n", 2)[2].strip()
 
 
-REVIEW = load("review") + "\n\n# Explaining the change\n\n" + skill("report-changes")
+REVIEW = load("review") + "\n\n# Writing the review\n\n" + skill("write-review")
 ANSWER = load("answer")

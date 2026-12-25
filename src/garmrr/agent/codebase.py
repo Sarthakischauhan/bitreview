@@ -12,7 +12,7 @@ from garmrr.models.diff import patch_lines
 from garmrr.settings import policy
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
-SANDBOX_LOST = "sandbox unavailable for part of this review, findings may be missing"
+SANDBOX_LOST = "Sandbox unavailable for part of this review, findings may be missing"
 
 
 class PatchCodebase:

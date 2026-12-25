@@ -3,32 +3,30 @@
 import re
 from html import escape
 
-from garmrr.models.explanation import cell
+from garmrr.models.markdown import fold
 from garmrr.models.text import redact
 
 # The part of an overview that describes the pull request, so that a later review can keep it.
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
-TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
-TAG_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, TAGS.values()))})(?: · |$))+$\n?", re.M)
+CHIPS = "https://raw.githubusercontent.com/Sarthakischauhan/garmrr/main/assets/chips/"
+LABELS = {"high": "High", "medium": "Medium", "reproduced": "Reproduced", "fix-tested": "Fix tested"}
+CHIP_LINE = re.compile(rf'^<img src="{re.escape(CHIPS)}.*$\n?', re.M)
+# Open pull requests still have findings from before the chips.
+OLD_TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
+OLD_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, OLD_TAGS.values()))})(?: · |$))+$\n?", re.M)
+OLD_MODEL = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 # models.dev logos are black, so dark mode shows the maker's GitHub picture instead.
 DARK_LOGOS = {"openai": "openai", "anthropic": "anthropics", "google": "google-gemini", "xai": "xai-org",
               "vercel": "vercel", "openrouter": "OpenRouterTeam"}
 SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
-SNIFFER = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
-FEEDBACK = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
-
 FIXED = "<!-- garmrr-fixed -->"
 UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
 
-HOW = ("Garmr checks open findings again on every push. To settle one yourself, resolve its thread or 👎 it, "
-       "then comment `/garmrr`.")
-VERDICTS = {
-    "safe": "✅ **Looks safe to merge.** Every changed file was reviewed and no findings are open.",
-    "call": f"🤔 **Your call.** Only medium findings are open. {HOW}",
-    "block": f"⛔ **Fix before merging.** At least one high finding is open. {HOW}",
-    "unsure": "🔍 **Can't say if it is safe to merge.** Part of this pull request could not be checked.",
-}
+BLOCKED = "Fix the high findings before merging."
+TREATS = "👍 a finding to give Garmr a treat. 👎 it if there was no squirrel, and Garmr drops the scent."
+SETTLE = ("Garmr checks open findings again on every push. To settle one yourself, resolve its thread or 👎 it, "
+          "then comment `/garmrr`.")
 
 HELP = """Garmr knows these tricks. Start a PR comment or a reply to a finding with one:
 
@@ -66,9 +64,9 @@ def fixed(sha):
     return f"{FIXED}\n🐾 **Fixed.** Garmr went back at `{sha[:7]}` and the scent is gone."
 
 
-def tags(finding):
+def chips(finding):
     names = [finding.get("severity"), finding.get("proven") and "reproduced", finding.get("tested") and "fix-tested"]
-    return " · ".join(TAGS[n] for n in names if n in TAGS)
+    return " ".join(f'<img src="{CHIPS}{n}.svg" alt="{LABELS[n]}" height="20">' for n in names if n in LABELS)
 
 
 def logo(maker):
@@ -80,70 +78,96 @@ def logo(maker):
     return image
 
 
-def sniffer(model):
-    """Which model found it. vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI."""
+def model_chip(model):
+    """vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI."""
     provider, _, name = model.partition(":")
     maker, _, short = name.rpartition("/")
     gateway = f" via {provider}" if maker else ""
-    return f"<sub>Sniffed out by {logo(maker or provider)} {escape(short + gateway)}</sub>"
+    return f"<kbd>{logo(maker or provider)} {escape(short + gateway)}</kbd>"
 
 
 def plain(body):
-    """A posted comment without its tags and model, for anything that reads it back."""
-    return re.sub(r"\n{3,}", "\n\n", TAG_LINE.sub("", SNIFFER.sub("", body or ""))).strip()
+    """A posted comment without its chips, for anything that reads it back."""
+    for extra in (CHIP_LINE, OLD_MODEL, OLD_LINE):
+        body = extra.sub("", body or "")
+    return re.sub(r"\n{3,}", "\n\n", body).strip()
 
 
 def posted(path, line, body):
-    """A finding as read back from its comment. Severity is None for comments from before tags existed."""
-    line_of_tags = TAG_LINE.search(body or "")
-    shown = line_of_tags[0] if line_of_tags else ""
-    return dict(path=path, line=line, body=plain(body),
-                severity=next((level for level in ("high", "medium") if TAGS[level] in shown), None),
-                proven=TAGS["reproduced"] in shown, tested=TAGS["fix-tested"] in shown)
+    """A finding as read back from its comment. Severity is None if the comment does not show one."""
+    shown = "".join(m[0] for pattern in (CHIP_LINE, OLD_LINE) if (m := pattern.search(body or "")))
+    has = {name: f"{CHIPS}{name}.svg" in shown or OLD_TAGS[name] in shown for name in LABELS}
+    return dict(path=path, line=line, body=plain(body), severity=next((s for s in ("high", "medium") if has[s]), None),
+                proven=has["reproduced"], tested=has["fix-tested"])
 
 
 def inline(finding):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
-    body = "\n\n".join(filter(None, (title, tags(finding), rest, finding.get("model") and sniffer(finding["model"]))))
+    row = " ".join(filter(None, (chips(finding), finding.get("model") and model_chip(finding["model"]))))
+    body = "\n\n".join(filter(None, (title, row, rest)))
     if finding["line"] is None:
         return dict(path=finding["path"], subject_type="file", body=body)
     return dict({k: finding[k] for k in FIELDS if k in finding}, body=body)
 
 
-def headline(findings, reviewed, partial, known):
-    if findings:
-        return f"## 🐾 Garmr dug up {len(findings)} open bug{'s' * (len(findings) != 1)}"
-    if not known:
-        return "## 🐾 Garmr found no new bugs"
-    if reviewed and partial:
-        return "## 🐾 Garmr found no bugs in the part it got to sniff"
-    if reviewed:
-        return "## 🐾 Garmr sniffed around and found no bugs"
-    return "## 🐾 Garmr had nothing to sniff"
+def count(number, noun):
+    return f"{number} {noun}{'s' * (number != 1)}"
+
+
+def headline(verdict, findings, reviewed, known):
+    """The one line that says how it went."""
+    bugs = count(len(findings), "open bug")
+    if verdict == "safe":
+        return "All clear, safe to merge"
+    if verdict == "block":
+        return f"{bugs} to fix before merging"
+    if verdict == "call":
+        return f"{bugs}, your call"
+    if not reviewed and not findings:
+        return "Nothing to sniff here"
+    return f"{bugs if findings else 'No bugs found' if known else 'No new bugs found'}, but some of this went unchecked"
+
+
+def cell(text):
+    return text.replace("|", "\\|")
 
 
 def table(findings):
-    rows = [f"| {tags(f).replace(' · ', '<br>').replace(' ', '&nbsp;')} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
+    rows = [f"| {chips({'severity': f['severity']})} | {cell(f['body'].partition(chr(10))[0].strip('*'))} "
             f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 
 
 def about(body):
-    """The summary and explanation shown in an overview, or two Nones."""
+    """What the agent wrote in an overview, or None."""
     found = re.search(f"{re.escape(ABOUT[0])}\n(.*?)\n{re.escape(ABOUT[1])}", body or "", re.S)
-    summary, _, explanation = found[1].partition("\n\n") if found else ("", "", "")
-    return summary or None, explanation or None
+    return found and found[1]
 
 
-def overview(marker, findings, summary, explanation, reviewed, partial, coverage, verdict=None, known=True):
-    """The one comment that is kept up to date: the verdict, what changes, every open finding, the small print.
+def notes(sha, since, reviewed, warnings, fixed, skipped, excluded, images, patches_only, patchy, known):
+    """What the review covers, and every reason that something went unchecked."""
+    covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
+    return [covers, *warnings, *(text for applies, text in (
+        (images, f"Did not open {count(images, 'image')}"),
+        (fixed, f"{count(fixed, 'earlier bug')} fixed"),
+        (skipped, f"Skipped {count(skipped, 'file')}"),
+        (excluded, f"Left out {count(excluded, 'file')} that `.garmrr.json` excludes"),
+        (patches_only, "Saw only the patches, not the rest of the code"),
+        (patchy, "The earlier review was incomplete. Comment `/garmrr full` to check everything again"),
+        (not known, "GitHub could not say which earlier findings are still open"),
+    ) if applies)]
+
+
+def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True):
+    """The one comment that is kept up to date: how it went, what the agent wrote, every open finding. The rest is folded.
 
     known is False when GitHub could not say which earlier findings are still open.
     """
-    parts = [f"{marker}\n{headline(findings, reviewed, partial, known)}", VERDICTS.get(verdict)]
-    if summary:
-        parts.append("\n".join([ABOUT[0], "\n\n".join(filter(None, (summary, explanation))), ABOUT[1]]))
-    if findings:
-        parts += [table(findings), FEEDBACK]
-    return "\n\n".join(filter(None, [*parts, f"<sub>{' · '.join(coverage)}</sub>"]))
+    details = [*details, *([SETTLE, TREATS] if findings else [])]
+    return "\n\n".join(filter(None, [
+        f"{marker}\n## 🐾 {headline(verdict, findings, reviewed, known)}",
+        review and "\n".join([ABOUT[0], review, ABOUT[1]]),
+        findings and table(findings),
+        fold(" ".join(filter(None, ("About this review", model and model_chip(model)))), "\n".join(f"- {n}" for n in details)),
+    ]))

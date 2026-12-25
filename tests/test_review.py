@@ -32,7 +32,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(review["commit_id"], "abc")
         self.assertEqual(review["comments"], [
             presentation.inline(dict(block, severity="high")), presentation.inline(dict(other, severity="medium"))])
-        self.assertIn("dug up 2 open bugs\n\n⛔ **Fix before merging.**", overview(posts))
+        self.assertIn("## 🐾 2 open bugs to fix before merging\n", overview(posts))
         self.assertIn("\nChange\n", overview(posts))
         self.assertNotIn("body", review)
 
@@ -43,15 +43,15 @@ class ReviewTests(unittest.TestCase):
         with patch("garmrr.services.batches.policy", return_value=budget), patch(__name__ + ".files", changed):
             posts = self.simulate("abc", True)
         self.assertEqual([call.args[1][0]["filename"] for call in self.review.call_args_list], ["a", "b"])
-        self.assertIn("2 skipped", overview(posts))
+        self.assertIn("Skipped 2 files", overview(posts))
 
     def test_batches_share_one_overview(self):
         limited = policy().model_copy(deep=True)
         limited.worker.patch_chars = 1
         many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py", "d.py")]
-        reports = [dict(summary="Adds a.", explanation="first", labels=["bug"], comments=[]),
-                   dict(summary="Adds a and b.", explanation="second", labels=[], comments=[]),
-                   dict(summary="Adds a, b and c.", explanation=None, labels=[], comments=[]),
+        reports = [dict(summary="Adds a.", labels=["bug"], comments=[]),
+                   dict(summary="Adds a and b.", review="second", labels=[], comments=[]),
+                   dict(summary="Adds a, b and c.", labels=[], comments=[]),
                    dict(summary="Stopped at max_tokens before finishing.", stopped="max_tokens", comments=[])]
         seen = []
 
@@ -61,12 +61,19 @@ class ReviewTests(unittest.TestCase):
 
         with patch("garmrr.services.batches.policy", return_value=limited), patch(__name__ + ".files", many):
             body = overview(self.simulate("abc", True, review=review))
-        self.assertEqual(seen, [None, dict(summary="Adds a.", explanation="first", labels=["bug"]),
-                                dict(summary="Adds a and b.", explanation="second", labels=["bug"]),
-                                dict(summary="Adds a, b and c.", explanation="second", labels=["bug"])])
-        self.assertIn("\nAdds a, b and c.\n\nsecond\n", body)
-        self.assertNotIn("Adds a.", body)
-        self.assertIn("stopped at max_tokens", body)
+        self.assertEqual(seen, [None, dict(review="Adds a.", labels=["bug"]),
+                                dict(review="second", labels=["bug"]), dict(review="second", labels=["bug"])])
+        self.assertIn("-->\nsecond\n<!--", body)
+        self.assertNotIn("Adds a", body)
+        self.assertIn("Stopped at max_tokens", body)
+
+    def test_a_review_that_stops_first_does_not_describe_the_change(self):
+        async def review(model, pr, batch, *_):
+            return dict(summary="Stopped at tools before finishing.", stopped="tools", comments=[])
+
+        body = overview(self.simulate("abc", True, review=review))
+        self.assertNotIn("before finishing", body)
+        self.assertIn("- Stopped at tools, showing what was found so far", body)
 
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
@@ -216,8 +223,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.review.call_count, 1)
         self.assertEqual(self.review.call_args.args[3], 50)
         self.assertEqual(len(review["comments"]), 1)
-        self.assertIn("1 skipped", shown["body"])
-        self.assertIn("time limit reached", shown["body"])
+        self.assertIn("Skipped 1 file", shown["body"])
+        self.assertIn("Time limit reached", shown["body"])
 
     def test_incremental(self):
         two = files + [dict(files[0], filename="b.py")]
@@ -227,14 +234,14 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.compared, ["/repos/o/r/compare/0123456789...def"])
         sent = self.review.call_args.args[1]
         self.assertEqual([f["filename"] for f in sent], ["b.py"])
-        self.assertIn("incremental since 0123456", posts[-1][1]["body"])
+        self.assertIn("changed since `0123456`", posts[-1][1]["body"])
         self.assertEqual(db.execute("select sha from reviewed").fetchone(), ("def",))
         forced = dict(ahead, status="diverged")
         for diff, said in [(forced, []), (ahead, ["/garmrr full"])]:
             issue = [dict(id=1, body=b, author_association="OWNER") for b in said]
             posts = self.bot(self.state("0"), "def", issue, compare=diff, changed=two)
             self.assertEqual(len(self.review.call_args.args[1]), 2)
-            self.assertNotIn("incremental", posts[-1][1]["body"])
+            self.assertNotIn("changed since", posts[-1][1]["body"])
 
     def test_repeated_inline(self):
         mine = dict(finding, id=7, user={"login": "app[bot]"})

@@ -78,7 +78,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         comment, = (await self.run_agent(script))["comments"]
         self.assertTrue(comment["tested"])
-        self.assertTrue(comment["body"].endswith(f"```suggestion\n{fixed}\n```"))
+        self.assertTrue(comment["body"].index(f"```suggestion\n{fixed}\n```") < comment["body"].index("<details>"))
         self.assertEqual((self.root / "r/head/cart.py").read_text(), HEAD["cart.py"])
 
     async def test_fix_replaces_exactly_the_given_lines(self):
@@ -133,25 +133,23 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         await self.run_agent(lambda call: call("read_file", path="cart.py"))
         self.assertNotIn("mark_fixed", self.names)
 
-    async def test_explains_the_change(self):
-        rows = [dict(before="An empty cart | totals 0", after="It <b>crashes</b>")]
+    async def test_writes_the_review_in_a_form_of_its_own(self):
+        text = "An empty cart now fails:\n\n```python\ntotal([])  # ZeroDivisionError\n```"
 
         async def script(call):
-            for bad, why in ((dict(changes=[]), "1 to 4 changes"), (dict(changes=[dict(before="x")]), "after must be"),
-                             (dict(changes=rows * 5), "1 to 4"), (dict(changes=rows, check_first=[dict(path="no.py", why="?")]), "path must be"),
-                             (dict(changes=rows, check_first=[dict(path="cart.py", why="x" * 201)]), "why must be")):
-                self.assertIn(why, await call("explain", **bad))
-            self.assertEqual(await call("explain", changes=rows), "accepted")
-            self.assertEqual(await call("explain", changes=rows, check_first=[
-                dict(path="cart.py", why="Is a crash fine?"), dict(path="old.py", why="Still used?")]), "accepted")
+            for bad, why in (({}, "write 1 to"), (dict(review="x" * 3001), "write 1 to"), (dict(review="```\nx"), "close the code"),
+                             (dict(review="<details>x"), "use background"),
+                             (dict(review="x", background="```\ny"), "close the code")):
+                self.assertIn(why, await call("write_review", **bad))
+            self.assertEqual(await call("write_review", review="First try"), "accepted")
+            self.assertEqual(await call("write_review", review=text, background="- Old, ask @ops"), "accepted")
 
-        self.assertEqual((await self.run_agent(script, pr=dict(so_far=dict(explanation="- `old.py`: Hm"))))["explanation"],
-                         "| Before | After |\n| --- | --- |\n| An empty cart \\| totals 0 | It &lt;b&gt;crashes&lt;/b&gt; |\n\n"
-                         "**Check first**\n\n- `cart.py`: Is a crash fine?\n- `old.py`: Still used?")
+        self.assertEqual((await self.run_agent(script))["review"],
+                         f"{text}\n\n<details><summary>Background</summary>\n\n- Old, ask `@ops`\n\n</details>")
 
     def test_the_skill_reaches_the_agent_without_its_header(self):
-        self.assertIn("one sentence, under 30 words", REVIEW)
-        self.assertNotIn("name: report-changes", REVIEW)
+        self.assertIn("You decide what this review looks like", REVIEW)
+        self.assertNotIn("name: write-review", REVIEW)
 
     async def test_proves_and_reports_a_removed_check(self):
         async def script(call):
@@ -168,7 +166,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passes on the base branch and fails on this pull request.\n\n```\npython3 -c", comment["body"])
         self.assertEqual(result["summary"], "Simplifies total.")
         self.assertEqual(result["coverage"]["proofs"], 1)
-        self.assertEqual(self.names[-3:], ["prove", "report", "explain"])
+        self.assertEqual(self.names[-3:], ["prove", "report", "write_review"])
         self.assertFalse((self.root / "r/head/test.py").exists())
 
     async def test_refusals_explain_themselves_and_can_be_corrected(self):
@@ -277,7 +275,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_diff_only_evidence_must_be_in_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "explain"])
+            self.assertEqual(self.names, ["report", "write_review"])
             self.assertIn("does not contain", await call("report", **FINDING))
             seen = [dict(path="cart.py", revision="base", line=2, code="if not items:")]
             self.assertEqual(await call("report", **dict(FINDING, evidence=seen)), "accepted")
@@ -288,7 +286,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_sandbox_falls_back_to_the_diff(self):
         async def script(call):
-            self.assertEqual(self.names, ["report", "explain"])
+            self.assertEqual(self.names, ["report", "write_review"])
 
         with patch.object(sandbox, "create_sprite", side_effect=RuntimeError("no sprite")):
             async with sandbox.Sandbox("o/r", "a" * 40, "b" * 40) as box:
