@@ -23,7 +23,7 @@ Only the team can give commands. Start a pull request comment, or a reply to a f
 
 Add what to look at after a review command, such as `/garmrr focus on error handling`. That does not change what counts as a bug.
 
-garmrr reacts with 👀 when it picks up a command. For commands in the main conversation this needs the Issues write permission.
+garmrr reacts with 👀 when it picks up a command and swaps it for 🎉 when it is done. 🎉 only means finished, not that the code is fine: the overview says that. If new commits interrupt the review, 👀 stays until the next one is posted. For commands in the main conversation this needs the Issues write permission.
 
 ## New commits
 
