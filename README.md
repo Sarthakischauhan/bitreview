@@ -15,7 +15,7 @@
 | `src/garmrr/repositories/` | Everything stored in SQLite. No other package runs SQL |
 | `src/garmrr/models/` | Data and rules with no I/O: diffs, comments, commands, verdicts, and all wording and emoji |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
-| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests. `health.mjs` checks garmrr on a schedule and sends alerts |
+| `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` is the Durable Object that leases pull requests. `health.mjs` checks garmrr on a schedule and sends alerts. `chips.mjs` draws model names |
 | `tests/` and `deploy/` | Tests and deployment helpers |
 
 Calls go one way: `api` to `services`, then to `agent`, `adapters` and `repositories`. Only `models` is shared by all. `tests/test_boundaries.py` enforces this.
@@ -144,7 +144,7 @@ Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](src/garmrr/ru
 - Fixes that fit in the commented lines (up to 20 added lines) come as GitHub suggestions you can commit in one click. If the bug has a proof, garmrr applies the suggestion in the sandbox and reruns the test first. A suggestion that still fails is refused, and one that passes gets the Fix tested chip.
 - Garmr keeps one overview comment per PR. When a review starts it says so there, above any earlier result, and the new result replaces both. It holds one line with the verdict, what the agent wrote and every open finding. Commit, coverage, model and how to settle a finding are folded under **About this review**. A new review appears only for new findings, an approval or a block. GitHub does not notify anyone about the edit, so the details name the commit it covers.
 - The agent chooses the form of the review: a sentence, a table, an example, steps, questions. `src/garmrr/agent/skills/write-review/SKILL.md` tells it how to choose. `models/markdown.py` keeps the result from linking, mentioning or embedding anything.
-- Each finding shows its severity as a chip from `assets/chips` and the model that found it, with its maker's logo from models.dev.
+- Each finding shows its severity as a chip from `assets/chips` and the model that found it. The Worker draws the model's chip when GitHub asks for it, so new models need no image. Without a public Worker the model shows as text.
 - All wording and emoji live in `models/presentation.py`.
 - Garmr checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 

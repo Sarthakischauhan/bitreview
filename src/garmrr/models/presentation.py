@@ -17,10 +17,9 @@ CHIP_LINE = re.compile(rf'^<img src="{re.escape(CHIPS)}.*$\n?', re.M)
 OLD_TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
 OLD_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, OLD_TAGS.values()))})(?: · |$))+$\n?", re.M)
 OLD_MODEL = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
-# models.dev logos are black, so dark mode shows the maker's GitHub picture instead.
-DARK_LOGOS = {"openai": "openai", "anthropic": "anthropics", "google": "google-gemini", "xai": "xai-org",
-              "vercel": "vercel", "openrouter": "OpenRouterTeam"}
 SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
+# What edge/chips.mjs can draw.
+DRAWN = re.compile(r"[a-z0-9-]{1,40}/[A-Za-z0-9._:-]{1,80}")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FIXED = "<!-- garmrr-fixed -->"
 UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
@@ -71,21 +70,15 @@ def chips(finding):
     return " ".join(f'<img src="{CHIPS}{n}.svg" alt="{LABELS[n]}" height="20">' for n in names if n in LABELS)
 
 
-def logo(maker):
-    maker = SAME_MAKER.get(maker, maker)
-    image = f'<img src="https://models.dev/logos/{escape(maker)}.svg" width="14" height="14" alt="{escape(maker)}">'
-    if account := DARK_LOGOS.get(maker):
-        dark = f'<source media="(prefers-color-scheme: dark)" srcset="https://github.com/{account}.png?size=40">'
-        return f"<picture>{dark}{image}</picture>"
-    return image
-
-
-def model_chip(model):
-    """vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI."""
+def model_chip(model, edge):
+    """vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI. The Worker at edge draws it, without one it is text."""
     provider, _, name = model.partition(":")
     maker, _, short = name.rpartition("/")
-    gateway = f" via {provider}" if maker else ""
-    return f"<kbd>{logo(maker or provider)} {escape(short + gateway)}</kbd>"
+    gateway = escape(f" via {provider}") if maker else ""
+    maker = SAME_MAKER.get(maker or provider, maker or provider)
+    if edge and DRAWN.fullmatch(f"{maker}/{short}"):
+        return f'<img src="{edge}/chips/{maker}/{short}.svg" alt="{short}" height="20">{gateway}'
+    return f"<kbd>{escape(short)}{gateway}</kbd>"
 
 
 def plain(body):
@@ -103,10 +96,10 @@ def posted(path, line, body):
                 proven=has["reproduced"], tested=has["fix-tested"])
 
 
-def inline(finding):
+def inline(finding, edge=None):
     """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
-    row = " ".join(filter(None, (chips(finding), finding.get("model") and model_chip(finding["model"]))))
+    row = " ".join(filter(None, (chips(finding), finding.get("model") and model_chip(finding["model"], edge))))
     body = "\n\n".join(filter(None, (title, row, rest)))
     if finding["line"] is None:
         return dict(path=finding["path"], subject_type="file", body=body)
@@ -169,7 +162,7 @@ def started(sha, shown):
     return "\n\n".join(filter(None, [notice, earlier]))
 
 
-def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True):
+def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True, edge=None):
     """The one comment that is kept up to date: how it went, what the agent wrote, every open finding. The rest is folded.
 
     known is False when GitHub could not say which earlier findings are still open.
@@ -179,5 +172,6 @@ def overview(marker, verdict, findings, review, details, model=None, reviewed=0,
         f"{marker}\n## 🐾 {headline(verdict, findings, reviewed, known)}",
         review and "\n".join([ABOUT[0], review, ABOUT[1]]),
         findings and table(findings),
-        fold(" ".join(filter(None, ("About this review", model and model_chip(model)))), "\n".join(f"- {n}" for n in details)),
+        fold(" ".join(filter(None, ("About this review", model and model_chip(model, edge)))),
+             "\n".join(f"- {n}" for n in details)),
     ]))
