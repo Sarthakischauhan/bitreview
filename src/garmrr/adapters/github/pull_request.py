@@ -61,8 +61,12 @@ class PullRequest:
     def diff_comments(self):
         return list(pages(self.api, self.path + "/comments"))
 
-    def reactions(self, comment_id):
-        return pages(self.api, f"{self.root}/pulls/comments/{comment_id}/reactions")
+    def reactions(self, comment):
+        return pages(self.api, self.reactions_path(comment))
+
+    def reactions_path(self, comment):
+        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
+        return f"{self.root}/{kind}/comments/{comment['id']}/reactions"
 
     def files(self, base, head):
         """Changed files with their patches. Where GitHub sends none, the patch says in words what happened, if that is safe.
@@ -168,8 +172,10 @@ class PullRequest:
 
     def react(self, comment, content):
         """GitHub keeps one reaction of each kind per account, so doing this twice changes nothing."""
-        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
-        self.api.post(f"{self.root}/{kind}/comments/{comment['id']}/reactions", json={"content": content}).raise_for_status()
+        self.api.post(self.reactions_path(comment), json={"content": content}).raise_for_status()
+
+    def unreact(self, comment, reaction):
+        self.api.delete(f"{self.reactions_path(comment)}/{reaction['id']}").raise_for_status()
 
     def reply(self, comment_id, body):
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()

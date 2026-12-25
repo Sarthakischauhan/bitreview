@@ -14,6 +14,8 @@ from garmrr.repositories.reviews import Reviews
 from garmrr.services import overview, review, threads
 from garmrr.settings import Settings
 
+EYES, DONE = "eyes", "hooray"  # GitHub has eight reactions and none is a check mark.
+
 
 async def handle(db, job, transport=None):
     """Do one job from the queue."""
@@ -46,17 +48,26 @@ async def handle(db, job, transport=None):
 
 
 async def process(pull, store, pr, publish, token=nullcontext):
-    """Review this commit unless something says not to."""
+    """Review this commit unless something says not to, and show on the commands where that stands."""
     reviews = await own_reviews(pull, pr["head"]["sha"]) if publish else []
     if pr["draft"]:
         return
     comments = pull.conversation()
     said = comments + replies(pull)
+    orders = accepted(said)
+    if publish:
+        acknowledge(pull, orders)
+    outdated = await consider(pull, store, pr, publish, token, reviews, comments, said)
+    if publish and not outdated:
+        finish(pull, orders)
+
+
+async def consider(pull, store, pr, publish, token, reviews, comments, said):
+    """Return whether the pull request changed during the review, so nothing was posted and the next one has to answer."""
     request, full, paused, helps = commands(said)
     # GitHub is the durable record. The local database can vanish when a host restarts.
     markers, shown = [], None
     if publish:
-        acknowledge(pull, accepted(said))
         ours = mine(comments)
         help_reply(pull, store, set(helps) - helped(bodies(ours)))
         # A review that never finished leaves only its notice. The next one takes that comment over.
@@ -88,6 +99,7 @@ async def process(pull, store, pr, publish, token=nullcontext):
         await review.run(target, config, record, since=markers[-1][0] if markers else None, full=fresh and full)
         tracing.annotate(observation, output={
             k: record.get(k) for k in ("status", "published", "verdict", "event", "labels", "comments")})
+    return record["status"] == "stale"
 
 
 async def own_reviews(pull, sha):
@@ -112,12 +124,30 @@ def replies(pull):
 
 def acknowledge(pull, orders):
     """Prick up our ears at the newest command. GitHub has no dog among its reactions."""
-    if not orders or (orders[-1].get("reactions") or {}).get("eyes"):
+    if not orders or reacted(orders[-1], EYES) or reacted(orders[-1], DONE):
         return
     try:
-        pull.react(orders[-1], "eyes")
+        pull.react(orders[-1], EYES)
     except GitHubError as error:  # Only a courtesy, so the review goes on.
         print(pull.path, "command not acknowledged", type(error).__name__, flush=True)
+
+
+def finish(pull, orders):
+    """Swap our eyes for the done reaction, also on older commands that this review answered."""
+    try:
+        for order in orders:
+            # The newest one may have got its eyes after we read it.
+            if not reacted(order, EYES) and (order is not orders[-1] or reacted(order, DONE)):
+                continue
+            for eyes in [r for r in mine(pull.reactions(order)) if r["content"] == EYES]:
+                pull.react(order, DONE)  # First, so a crash in between leaves both and a retry cleans up.
+                pull.unreact(order, eyes)
+    except GitHubError as error:  # Only a courtesy, the review is already posted.
+        print(pull.path, "command not marked as done", type(error).__name__, flush=True)
+
+
+def reacted(comment, content):
+    return (comment.get("reactions") or {}).get(content)
 
 
 def help_reply(pull, store, helps):

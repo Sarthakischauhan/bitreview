@@ -27,7 +27,7 @@ def learn(pull, store):
             elif c["id"] in ours and WITHDRAWN in (c.get("body") or ""):
                 verdicts[c.get("in_reply_to_id")] = "rejected"
         for id in ours.keys() - verdicts.keys():
-            if verdict := judged(pull.reactions(id)):
+            if verdict := judged(pull.reactions(ours[id])):
                 verdicts[id] = verdict
     except GitHubError as error:
         print(pull.path, "feedback", type(error).__name__, flush=True)
