@@ -5,7 +5,7 @@ import os
 import httpx
 
 from garmrr.adapters.github.auth import pages
-from garmrr.models.diff import notice
+from garmrr.models.diff import edits, notice
 
 STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -14,7 +14,7 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
       pageInfo { hasNextPage endCursor }
       nodes { id isResolved resolvedBy { login } path line
         finding: comments(first: 1) { nodes {
-          databaseId originalCommit { oid } author { login __typename } body
+          databaseId originalCommit { oid } author { login __typename } body diffHunk
           reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
         } }
         replies: comments(last: 100) { nodes { author { login __typename } authorAssociation body } }
@@ -94,6 +94,17 @@ class PullRequest:
             return None
         names = {f["filename"] for f in compare.get("files", [])}
         return names if compare.get("status") == "ahead" and len(names) < 300 else None
+
+    def edits_since(self, since, sha):
+        """The lines that commits after since added and removed, or None if GitHub cannot say reliably."""
+        try:
+            compare = self.compare(since, sha)
+        except httpx.HTTPError:
+            return None
+        files = compare.get("files", [])
+        # After a force push the comparison starts elsewhere, and large files have no patch.
+        known = compare.get("status") in ("ahead", "identical") and len(files) < 300
+        return edits(files) if known and all(f.get("patch") or not f.get("changes") for f in files) else None
 
     def graphql(self, query, variables):
         answer = self.api.post("/graphql", json={"query": query, "variables": variables}).raise_for_status().json()
