@@ -13,6 +13,7 @@ from garmrr.agent.addons.journal import Journal
 from garmrr.agent.addons.refusals import Refusals
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
+from garmrr.agent.profiles import BUNDLED, LEAD
 from garmrr.agent.prompts import ANSWER, REVIEW
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import Finish
@@ -29,13 +30,15 @@ class OutOfQuota(RuntimeError):
     """The model account cannot pay for more calls, so trying again is pointless."""
 
 
-async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None):
-    """Run one session and return its record.
+async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None):
+    """Run one session and return its record. A profile adds who the agent is to the prompt.
 
     outcome() adds what the tools collected. With it, a session that hits a limit still returns, and stopped names the limit.
     """
     config, settings = policy(), Settings.load()
     model, effort = settings.stage_model(stage, model), config.effort(stage)
+    if profile:
+        prompt, model, effort = introduce(prompt, profile), chosen_model(profile, model), profile.effort or effort
     started = monotonic()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
@@ -74,6 +77,16 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     return dict(record, model=model)
 
 
+def introduce(prompt, profile):
+    """The rules come last, because a repository can write the profile but not the rules."""
+    return f"{profile.instructions}\n\n# The job\n\n{prompt}"
+
+
+def chosen_model(profile, model):
+    """The model a profile asks for, if whoever runs garmrr allows it."""
+    return profile.model if profile.model in policy().profile_models else model
+
+
 async def review(model, pr, files, codebase, seconds=None):
     """Review changed files in one session. codebase is what the agent can read and run, see services/codebase.py.
 
@@ -88,18 +101,20 @@ async def review(model, pr, files, codebase, seconds=None):
     calls = limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
+    lead = (pr.get("profiles") or BUNDLED)[LEAD]
     prover = Prover(codebase.shell) if codebase.shell else None
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
     ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
-    tools = [*codebase.tools, *([bash.tool()] if bash else []), *([diff.tool()] if rest else []),
+    explore = [*codebase.tools, *([bash.tool()] if bash else [])]
+    tools = [*(tool for tool in explore if lead.allows(tool.name)), *([diff.tool()] if rest else []),
              reporter.tool(), ending.tool()]
     record = await run(
         model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
             proofs=len(prover.proofs) if prover else 0, review=ending.review,
             labels=ending.labels, settled=ending.settled, unread=diff.unread,
-        ),
+        ), profile=lead,
     )
     # Replayed sessions have no live tools, so findings always come from the record.
     outcome = record["outcome"]

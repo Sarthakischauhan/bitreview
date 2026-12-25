@@ -5,7 +5,7 @@ import os
 import httpx
 
 from garmrr.adapters.github.auth import pages
-from garmrr.adapters.github.content import read
+from garmrr.adapters.github.content import profiles, read
 from garmrr.models.diff import notice
 from garmrr.models.text import reason
 
@@ -52,6 +52,9 @@ class PullRequest:
     def text(self, sha, path):
         """A text file as it is at this commit, or None."""
         return read(self.api, self.root, sha, path)
+
+    def profiles(self, sha):
+        return profiles(self.api, self.root, sha)
 
     def is_current(self, sha):
         latest = self.fetch()

@@ -70,7 +70,8 @@ async def review(pr, files, record, sandbox, started):
     usage = session.get("usage") or {}
     print("usage", session.get("model"), "input", usage.get("prompt_tokens"),
           "output", usage.get("completion_tokens"), flush=True)
-    warnings = {(report.get("coverage") or {}).get("warning"), stopped and f"Stopped at {stopped}, {SO_FAR}"}
+    warnings = {*pr.get("notes", ()), (report.get("coverage") or {}).get("warning"),
+                stopped and f"Stopped at {stopped}, {SO_FAR}"}
     unread = len(report.get("unread") or ())
     return Result(
         review=report.get("review") or pr.get("so_far") or (None if stopped else report["summary"]),

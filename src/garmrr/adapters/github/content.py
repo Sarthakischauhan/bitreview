@@ -2,9 +2,13 @@
 
 import base64
 import json
+from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from garmrr.models.config import validate
+from garmrr.models.profile import FOLDER
+
+MOST_PROFILES = 20
 
 
 def load_config(api, root, sha):
@@ -28,6 +32,17 @@ def read(api, root, sha, path):
     if item.get("type") != "file" or item.get("encoding") != "base64":
         return None
     return base64.b64decode(item["content"]).decode(errors="replace")
+
+
+def profiles(api, root, sha):
+    """The text of each agent profile at this commit, by name."""
+    response = api.get(f"{root}/contents/{FOLDER}", params={"ref": sha})
+    if response.status_code == 404:
+        return {}
+    listed = response.raise_for_status().json()
+    paths = [PurePosixPath(item["path"]) for item in listed if item.get("type") == "file"] if isinstance(listed, list) else []
+    paths = [path for path in paths if path.suffix in (".yaml", ".yml")][:MOST_PROFILES]
+    return {path.stem: text for path in paths if (text := read(api, root, sha, str(path))) is not None}
 
 
 def guidance(api, root, sha, paths):

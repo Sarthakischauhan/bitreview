@@ -18,7 +18,7 @@ from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
 from garmrr.models.diff import UNOPENED, shown_fix
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import session
+from garmrr.services import profiles, session
 from garmrr.services.feedback import findings, learn, still_open
 from garmrr.services.sandbox import Sandbox
 from garmrr.settings import Settings
@@ -160,6 +160,7 @@ def agent_input(target, config, review_id, files, since):
         pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
     if files:
         pr["guidance"] = guidance(pull.api, pull.root, target.base, config.get("guidance", GUIDANCE))
+        pr["profiles"], pr["notes"] = profiles.load(pull, target.base)
         prior, pr["rejected"] = learn(pull, target.store)
         pr["prior"] = prior[-50:]
         # A finding on this very commit cannot have been fixed yet, but a reply may show that it was wrong.

@@ -22,6 +22,7 @@ from evals import ROOT, grade
 from evals.cassettes import cassettes
 from garmrr.adapters.github.content import guidance, load_config
 from garmrr.agent import prompts
+from garmrr.agent.profiles import BUNDLED
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
 from garmrr.services.session import file_rules, review_files, select
@@ -200,9 +201,9 @@ async def review_case(case, args, root):
 
 
 def prompt_version(module=prompts):
-    """sha256 of every upper-case module-level string constant of the agent prompts."""
+    """sha256 of every upper-case module-level string constant of the agent prompts, and of the bundled profiles."""
     constants = {k: v for k, v in vars(module).items() if k.isupper() and isinstance(v, str)}
-    return hashlib.sha256(json.dumps(constants, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([constants, repr(BUNDLED)], sort_keys=True).encode()).hexdigest()[:16]
 
 
 def commit():

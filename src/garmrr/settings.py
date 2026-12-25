@@ -90,6 +90,7 @@ class RunPolicy(StrictConfig):
     stages: dict[Literal["review", "answer"], Stage] = {}
     worker: PullRequestLimits = PullRequestLimits()
     sandbox: SandboxLimits = SandboxLimits()
+    profile_models: list[str] = []
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     model_call_seconds: PositiveFloat | None = 120

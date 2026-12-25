@@ -30,10 +30,12 @@ in the same change.
 
 ## What an agent is
 
-An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.py`, that gives them to Symphony's
-`CoreHarness` with a model and runs it. `src/garmrr/agent/` holds only those five.
+An agent is its `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/` and one file, `agent.py`, that gives them to Symphony's
+`CoreHarness` with a model and runs it. `src/garmrr/agent/` holds only those six.
 
-- Advice goes in a prompt or a skill. A rule that must hold goes in the tool that enforces it.
+- A prompt holds the rules of the job. A profile says who does it: its character, model and tools. A repository can
+  replace a profile, never a prompt, so nothing that must hold goes in a profile.
+- Advice goes in a profile, a prompt or a skill. A rule that must hold goes in the tool that enforces it.
 - Whatever the agent needs is handed to it. `services/codebase.py` opens the code and the sandbox.
 - Use what Symphony has before writing your own. What it lacks is an addon, a subclass of its `Addon`, in `addons/`.
 - It imports `models`, `settings` and `adapters/tracing.py`. No GitHub, sandbox or credentials.

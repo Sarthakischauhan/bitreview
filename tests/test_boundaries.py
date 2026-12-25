@@ -108,9 +108,9 @@ class Boundaries(unittest.TestCase):
         for layer, allowed in LAYERS.items():
             self.assertEqual(self.violations({layer}, lambda dep, _: dep not in allowed), [])
 
-    def test_the_agent_is_prompts_skills_tools_addons_and_the_file_that_runs_them(self):
+    def test_the_agent_is_prompts_profiles_skills_tools_addons_and_the_file_that_runs_them(self):
         held = {p.name for p in (SRC / "garmrr" / "agent").iterdir() if p.name != "__pycache__"}
-        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "prompts", "skills", "tools"})
+        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "profiles", "prompts", "skills", "tools"})
 
     def test_the_agent_reaches_only_tracing(self):
         # So no GitHub, no credentials and no sandbox. What it may read and run is handed to it.

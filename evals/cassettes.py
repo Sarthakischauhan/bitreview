@@ -21,14 +21,14 @@ class Cassettes:
         text = json.dumps(dict(request, tools=sorted(request["tools"])), ensure_ascii=False, sort_keys=True)
         return self.folder / f"{request['stage']}-{hashlib.sha256(text.encode()).hexdigest()[:24]}.json"
 
-    async def __call__(self, model, prompt, data, tools=(), limits=None, stage="review", outcome=None):
+    async def __call__(self, model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None):
         used = Settings.load().stage_model(stage, model)
         path = self.path(dict(stage=stage, model=used, effort=policy().effort(stage),
-                              system=prompt, data=data, tools=[t.name for t in tools]))
+                              system=prompt, profile=repr(profile), data=data, tools=[t.name for t in tools]))
         if self.mode == "replay":
             record = dict(json.loads(path.read_text()), model=used)  # Older recordings do not name it.
         else:
-            record = await self.run(model, prompt, data, tools, limits, stage, outcome)
+            record = await self.run(model, prompt, data, tools, limits, stage, outcome, profile)
         if self.mode == "record":
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
