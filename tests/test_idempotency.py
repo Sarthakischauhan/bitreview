@@ -123,12 +123,12 @@ class RestartTests(unittest.TestCase):
         self.event(lambda: self.assertEqual(self.github.inline, []))
         self.assertEqual((len(self.github.inline), len(self.github.reviews)), (1, 1))
 
-    def test_nothing_is_posted_live_on_an_outdated_commit(self):
+    def test_nothing_is_posted_live_once_the_pull_request_moved_on(self):
         started = self.github.pr()
-        self.github.head = "b" * 40
-        with patch.object(self.github, "pr", side_effect=[started, *[self.github.pr()] * 9]):
-            self.event(lambda: None)
-        self.assertEqual((self.github.inline, self.github.reviews), ([], []))
+        for change in ({"head": {"sha": "b" * 40}}, {"draft": True}, {"state": "closed"}):
+            with self.subTest(change), patch.object(self.github, "pr", side_effect=[started, *[started | change] * 9]):
+                self.event(lambda: None)
+                self.assertEqual((self.github.inline, self.github.reviews), ([], []))
 
     def test_a_review_from_before_the_overview_had_its_own_comment_counts(self):
         self.github.reviews.append(dict(user=BOT, body=f"<!-- garmrr:{self.github.head}:0 -->"))

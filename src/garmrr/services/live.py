@@ -30,7 +30,8 @@ class Live:
         pull, sha = self.target.pull, self.target.sha
         try:
             await coordinator.guard()
-            if not pull.is_current(sha) or not unseen(pull, [finding]):
+            now = pull.fetch()
+            if (now["state"], now["draft"], now["head"]["sha"]) != ("open", False, sha) or not unseen(pull, [finding]):
                 return
             self.posted[key(finding)] = pull.finding(sha, presentation.inline(finding, Settings.load().edge))["id"]
             self.found.append(finding)
