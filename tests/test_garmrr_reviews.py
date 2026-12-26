@@ -4,7 +4,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from garmrr.models import presentation, verdict
+from garmrr.server.models import presentation, verdict
 
 SCRIPT = Path(__file__).parents[1] / ".agents/skills/garmrr-reviews/scripts/watch.py"
 spec = importlib.util.spec_from_file_location("watch", SCRIPT)

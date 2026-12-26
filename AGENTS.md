@@ -6,16 +6,17 @@ Self-hosted GitHub App that reviews pull requests using one Symphony agent in an
 
 Flow: GitHub -> Cloudflare Worker -> Queue -> `POST /jobs` -> one Fly Sprite per PR -> posted review (Durable Object holds the lease; hosts are stateless, GitHub is the durable record, every step must be idempotent).
 
-Layers (one-way calls: `api` -> `services` -> `agent`, `adapters`, `repositories`; all may use `models`; enforced by `tests/test_boundaries.py`):
+Layers (one-way calls: `cli` and `server` -> `agent`; in the server `api` -> `services` -> `adapters`, `repositories`; all may use `models`; enforced by `tests/test_boundaries.py`):
 
 | Path | Responsibility |
 | --- | --- |
-| `src/garmrr/api/` | HTTP endpoints |
-| `src/garmrr/services/` | Use cases and decisions (no HTTP, no env vars); `sandbox.py` alone owns Sprites |
-| `src/garmrr/agent/` | Only `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/`, and `agent.py` |
-| `src/garmrr/adapters/` | External systems; all PR I/O via `adapters/github/pull_request.py`; `sandbox/guest.py` is stdlib-only |
-| `src/garmrr/repositories/` | All SQL |
-| `src/garmrr/models/` | Pure data, rules, parsing, wording (no I/O) |
+| `src/garmrr/agent/` | The agent: `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/`, limits and tracing (no GitHub) |
+| `src/garmrr/agent/models/` | Pure data, rules, parsing (no I/O) |
+| `src/garmrr/server/api/` | HTTP endpoints |
+| `src/garmrr/server/services/` | Use cases and decisions (no HTTP, no env vars); `sandbox.py` alone owns Sprites |
+| `src/garmrr/server/adapters/` | External systems; all PR I/O via `adapters/github/pull_request.py`; `sandbox/guest.py` is stdlib-only |
+| `src/garmrr/server/repositories/` | All SQL |
+| `src/garmrr/server/models/` | Commands, verdict and all wording (no I/O) |
 | `src/garmrr/cli/` | `garmrr` CLI (no direct HTTP) |
 | `edge/`, `evals/` | Cloudflare Worker + Durable Object; offline scoring (never imported by `garmrr`) |
 
@@ -31,6 +32,7 @@ uvx ruff@0.14.9 check
 
 - Pull request code runs only inside the Sprite sandbox; nothing it returns is trusted.
 - Prompts hold job rules; profiles hold character/model/tools (repos may override profiles, never prompts).
+- Raise `VERSION` in `agent/version.py` when a change should make reviews different.
 - Limits live in `runs.yaml`; reaching one posts findings collected so far.
 - Use Conventional Commits (`fix(review): ...`); CI checks every non-merge commit. Never commit `.env` or `app.pem`. Commits carry only the person who asked for them as author.
 

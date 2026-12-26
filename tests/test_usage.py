@@ -1,7 +1,7 @@
 import unittest
 
-from garmrr.models.presentation import used
-from garmrr.models.usage import spent
+from garmrr.agent.models.usage import spent
+from garmrr.server.models.presentation import used
 
 
 def session(model="grok:grok-4.7", read=1_000_000, out=100_000, thinking=0, total=None, **cache):

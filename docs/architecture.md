@@ -32,12 +32,12 @@ Either way:
 - Rules live in the tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
 - A test given to `report` runs twice on clean copies of base and the pull request, which undoes what the agent changed in the sandbox. garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts, then garmrr comments that it gave up. If the model account is out of quota, it gives up after one. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
-- `src/garmrr/agent/skills/write-review/SKILL.md` tells the agent how to choose the form of a review. `models/markdown.py` keeps it from linking, mentioning or embedding anything.
+- `src/garmrr/agent/skills/write-review/SKILL.md` tells the agent how to choose the form of a review. `agent/models/markdown.py` keeps it from linking, mentioning or embedding anything.
 - garmrr checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
 
 ## Run policy
 
-Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](../src/garmrr/runs.yaml) before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. One model call may take `model_call_seconds` (2 minutes) and is then tried twice more, so a stuck call cannot use up the review. Raise it for slow, high-effort models. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
+Set `GARMRR_RUN_CONFIG` to a trusted YAML file or edit [runs.yaml](../src/garmrr/agent/runs.yaml) before building. Restart to apply. A PR cannot supply this policy. The default leaves turns, tokens, calls, total repository output and stage runtime uncapped, but stops the whole PR after `worker.review_seconds` (30 minutes) and posts what was found so far. One model call may take `model_call_seconds` (2 minutes) and is then tried twice more, so a stuck call cannot use up the review. Raise it for slow, high-effort models. Any other limit you set also keeps the findings made before it. Files it did not reach count as skipped and are not picked up by the next incremental review.
 
 ## Command line
 
@@ -63,7 +63,7 @@ Run `uv sync --locked --all-extras` and activate the environment.
 - Add the `sprites` extra for Fly Sprites and `tracing` for Langfuse. The Docker image includes both.
 - Use `REVIEW_MODEL_REVIEW` and `REVIEW_MODEL_ANSWER` to override `REVIEW_MODEL`. Model caching depends on the provider.
 - Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/data/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
-- `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only. `docker` uses a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `adapters/sandbox/` only wraps Docker and Fly calls.
+- `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only. `docker` uses a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `server/services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `server/adapters/sandbox/` only wraps Fly calls, and `agent/sandbox/` the ones to Docker.
 - One command, and each of the four runs behind a test, has 60 seconds by default. Missing dependencies can make a test inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
 
 ## Tracing
@@ -72,6 +72,7 @@ Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_UR
 
 - **Shape:** a pull request is one trace, with an observation for every session, model turn and tool call. A helper has its own turns and calls, marked with its profile. A reply in a thread is its own trace in the same session.
 - **Names and tags:** every observation carries the trace name, the pull request as session, its author as user, and the tags `dry_run` or `published` and `repo:owner/name`. Runs without a pull request are tagged `debug`.
+- **Version:** every observation carries the version of the agent and a hash of its files, such as `0.0.1+3fa9c1d2`.
 - **Content:** input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`. That sends prompts, code, the model's thinking, tool calls, findings and exception text, with recognizable credentials masked. Without it, session and user are hashes and the repository tag is left out.
 - **Thinking:** a turn's `thinking_tokens` are part of its output tokens, not extra. The text appears only when the provider sends it.
 - **Long tool results:** one over 1,000 characters is sent once, in the input of the next turn, unless that turn could get too large to keep whole.

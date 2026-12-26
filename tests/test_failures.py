@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.coordinator import Lease
-from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent.agent import OutOfQuota, run
-from garmrr.models.text import out_of_quota, reason
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import failures, jobs, threads
+from garmrr.agent.models.text import out_of_quota, reason
+from garmrr.server.adapters.coordinator import Lease
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import failures, jobs, threads
 
 JOB, SHA = (1, "o/r", 2, "review"), "a" * 40
 SPENT = "Your API key has reached its configured spend limit."

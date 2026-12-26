@@ -14,7 +14,7 @@ from core_ai.types import StreamEvent
 
 from garmrr.agent.addons.watchdog import watched
 from garmrr.agent.agent import run
-from garmrr.settings import RunPolicy
+from garmrr.agent.settings import RunPolicy
 
 LIMIT = 0.2
 

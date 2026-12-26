@@ -1,27 +1,65 @@
 """Where code goes and how files are named, as AGENTS.md says it."""
 
 import ast
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
+ALONE = """
+import asyncio, os, subprocess, sys
+for name in ("garmrr.server", "fastapi", "uvicorn", "jwt"):
+    sys.modules[name] = None
+from garmrr.cli import parse
+from garmrr.agent import VERSION
+from tests.fixtures import played
+
+git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", *args], check=True, capture_output=True)
+git("init"), open("a.py", "w").write("x = 1\\n"), git("add", "."), git("commit", "-m", "x"), open("a.py", "w").write("x = 0\\n")
+
+async def play(model, system, data, tools, config):
+    calls = {tool.name: tool for tool in tools}
+    answer = await calls["report"].execute(sink=None, args=dict(path="a.py", line=1, side="head", severity="high", happens="ordinary", title="x is zero now",
+                                explanation="Callers divide by it.", fix="Keep 1.",
+                                evidence=[dict(path="a.py", revision="head", line=1, code="x = 0")]))
+    assert answer == "accepted", answer
+    await calls["finish"].execute(sink=None, args=dict(review="Sets x to zero."))
+    return dict(output_text="done")
+
+import contextlib, io, json
+args, out = parse(["review", "--local"]), io.StringIO()
+with played(play), contextlib.redirect_stdout(out):
+    args.run(args)
+report = json.loads(out.getvalue())["report"]
+assert [c["path"] for c in report["comments"]] == ["a.py"], report
+assert report["harness"]["agent"].startswith(VERSION + "+"), report
+"""
 
 
+AGENT = {"agent", "agent.models"}
 LAYERS = {
-    "models": {"models"},
-    "repositories": {"repositories"},
-    "adapters": {"adapters", "models", "settings"},
-    "agent": {"agent", "adapters", "models", "settings"},
-    "services": {"services", "agent", "adapters", "repositories", "models", "settings"},
-    "cli": {"cli", "services", "adapters", "repositories", "models", "settings"},
-    "api": {"api", "services", "adapters", "repositories", "models", "settings"},
+    "agent.models": {"agent.models"},
+    "agent": AGENT,
+    "server.models": {"server.models", "agent.models"},
+    "server.repositories": {"server.repositories"},
+    "server.adapters": {"server.adapters", "server.models", "agent.models"},
+    "server.settings": {"agent"},
+    "server.services": {"server.services", "server.adapters", "server.repositories", "server.models", "server.settings", *AGENT},
+    "server.api": {"server.api", "server.services", "server.adapters", "server.models", "server.settings"},
+    "server.app": {"server.api", "server.services", "server.adapters", "server.settings", "agent"},
+    "cli": {"cli", "server.services", "server.adapters", "server.repositories", "server.models", "server.settings", *AGENT},
 }
 
 
 def area(module):
-    parts = module.split(".")
-    return parts[1] if len(parts) > 1 else ""
+    parts = module.split(".")[1:]
+    if parts[:1] == ["agent"]:
+        return "agent.models" if parts[1:2] == ["models"] else "agent"
+    return ".".join(parts[:2]) if parts[:1] == ["server"] else ".".join(parts[:1])
 
 
 def modules():
@@ -71,15 +109,21 @@ class Boundaries(unittest.TestCase):
         return bad
 
     def test_scanner_sees_imports(self):
-        imported = {targets(t, a) for t, a, _ in self.modules["garmrr.services.pull_request"]}
-        self.assertLessEqual({"garmrr.services.review", "garmrr.services.threads"}, imported)
+        imported = {targets(t, a) for t, a, _ in self.modules["garmrr.server.services.pull_request"]}
+        self.assertLessEqual({"garmrr.server.services.review", "garmrr.server.services.threads"}, imported)
 
-    def test_every_package_has_a_layer(self):
-        packages = {p.name for p in (SRC / "garmrr").iterdir() if (p / "__init__.py").is_file()}
-        self.assertEqual(packages, set(LAYERS))
+    def test_the_package_is_an_agent_a_server_and_a_command(self):
+        held = {p.name for p in (SRC / "garmrr").iterdir() if p.name != "__pycache__"}
+        self.assertEqual(held, {"__init__.py", "agent", "server", "cli"})
 
-    def test_only_the_app_and_its_settings_sit_outside_a_layer(self):
-        self.assertEqual({p.name for p in (SRC / "garmrr").glob("*.py")}, {"__init__.py", "app.py", "settings.py"})
+    def test_every_module_has_a_layer(self):
+        self.assertEqual({area(name) for name in self.modules} - {"", "server"}, set(LAYERS))
+
+    def test_the_agent_reviews_without_the_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run([sys.executable, "-c", ALONE], cwd=folder, capture_output=True, text=True, env={
+                **os.environ, "PYTHONPATH": os.pathsep.join([str(SRC), str(SRC.parent)]), "REVIEW_MODEL": "fake:x"})
+        self.assertEqual(result.returncode, 0, result.stderr[-3000:])
 
     def test_files_are_named_after_what_they_hold(self):
         vague = re.compile(r"(helpers?|utils?|common|misc|[a-z]{2,}[eo]rs?)$")
@@ -105,18 +149,14 @@ class Boundaries(unittest.TestCase):
         for layer, allowed in LAYERS.items():
             self.assertEqual(self.violations({layer}, lambda dep, _: dep not in allowed), [])
 
-    def test_the_agent_is_prompts_profiles_skills_tools_addons_and_the_file_that_runs_them(self):
-        held = {p.name for p in (SRC / "garmrr" / "agent").iterdir() if p.name != "__pycache__"}
-        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "profiles", "prompts", "skills", "tools"})
-
-    def test_the_agent_reaches_only_tracing(self):
-        used = {targets(t, a) for name, imports in self.modules.items() if area(name) == "agent"
-                for t, a, _ in imports if t.startswith("garmrr.adapters")}
-        self.assertEqual(used, {"garmrr.adapters.tracing"})
+    def test_the_agent_holds_what_a_review_needs(self):
+        held = {p.name for p in (SRC / "garmrr" / "agent").iterdir() if p.name not in ("__pycache__", "README.md", "__init__.py")}
+        self.assertEqual(held, {"agent.py", "prompts", "profiles", "skills", "tools", "addons",
+                                "session.py", "codebase.py", "sandbox", "models", "settings.py", "runs.yaml", "tracing.py", "version.py"})
 
     def test_every_layer_has_a_readme_that_names_its_files(self):
-        for layer in LAYERS:
-            folder = SRC / "garmrr" / layer
+        for layer in {"server", *LAYERS} - {"server.app", "server.settings"}:
+            folder = SRC / "garmrr" / Path(*layer.split("."))
             text = (folder / "README.md").read_text()
             for path in folder.iterdir():
                 if path.name not in ("__init__.py", "__pycache__", "README.md"):
@@ -124,11 +164,11 @@ class Boundaries(unittest.TestCase):
 
     def test_services_do_real_work(self):
         for name, imports in self.modules.items():
-            if name.startswith("garmrr.services."):
-                self.assertTrue({area(targets(t, a)) for t, a, _ in imports} & {"adapters", "agent", "repositories"}, name)
+            if name.startswith("garmrr.server.services."):
+                self.assertTrue({area(targets(t, a)) for t, a, _ in imports} & {"server.adapters", "agent", "server.repositories"}, name)
 
     def test_services_leave_http_and_the_environment_to_others(self):
-        for path in (SRC / "garmrr" / "services").glob("*.py"):
+        for path in (SRC / "garmrr" / "server" / "services").glob("*.py"):
             self.assertNotRegex(path.read_text(), r"import httpx|os\.(environ|getenv)|\bapi\.(get|post|put|patch|delete)\(", path)
 
     def test_the_command_line_leaves_http_to_adapters(self):
@@ -142,15 +182,15 @@ class Boundaries(unittest.TestCase):
 
     def test_only_the_sandbox_service_drives_sprites(self):
         users = {name for name, imports in self.modules.items() for t, a, _ in imports
-                 if targets(t, a) == "garmrr.adapters.sandbox.sprites"}
-        self.assertEqual(users, {"garmrr.services.sandbox"})
+                 if targets(t, a) == "garmrr.server.adapters.sandbox.sprites"}
+        self.assertEqual(users, {"garmrr.server.services.sandbox"})
 
     def test_eval_code_stays_out_of_the_package(self):
         for path in (SRC / "garmrr").rglob("*.py"):
             self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
 
     def test_the_guest_program_stands_alone(self):
-        self.assertEqual(self.modules["garmrr.adapters.sandbox.guest"], [])
+        self.assertEqual(self.modules["garmrr.server.adapters.sandbox.guest"], [])
 
     def test_no_private_names_across_packages(self):
         bad = []

@@ -15,11 +15,12 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-from garmrr.adapters import tracing
-from garmrr.adapters.github.pull_request import PullRequest
-from garmrr.adapters.tracing import span
+from garmrr.agent import tracing
 from garmrr.agent.agent import run
-from garmrr.services.session import review_files
+from garmrr.agent.session import review_files
+from garmrr.agent.tracing import span
+from garmrr.agent.version import agent_version
+from garmrr.server.adapters.github.pull_request import PullRequest
 
 SECRET = "ghp_" + "a1" * 15
 FIELD = "langfuse.observation."
@@ -65,7 +66,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
 
         self.log = io.StringIO()
         with patch.dict(os.environ, LANGFUSE_CAPTURE_CONTENT=capture), \
-                patch("garmrr.adapters.tracing.tracer", return_value=provider.get_tracer("test")), \
+                patch("garmrr.agent.tracing.tracer", return_value=provider.get_tracer("test")), \
                 patch("core_ai.build_default_registry", return_value=registry), \
                 contextlib.redirect_stderr(self.log), \
                 contextlib.suppress(HarnessLimitExceeded), \
@@ -126,6 +127,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(private, text)
         self.assertIn("tool report refused", self.log.getvalue())
         self.assertEqual({s.attributes["langfuse.session.id"] for s in spans}, {tracing.private("me/shop#7")})
+        self.assertEqual({s.attributes["langfuse.version"] for s in spans}, {agent_version()})
         self.assertIn(FIELD + "usage_details", spans[0].attributes)
 
     async def test_repeated_refusals_end_the_session(self):
@@ -153,7 +155,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         exporter, provider = InMemorySpanExporter(), TracerProvider(sampler=ALWAYS_ON)
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         with patch("garmrr.agent.review", return_value=report), \
-                patch("garmrr.adapters.tracing.tracer", return_value=provider.get_tracer("test")):
+                patch("garmrr.agent.tracing.tracer", return_value=provider.get_tracer("test")):
             await review_files({"title": "t"}, [])
         review, = (s.attributes for s in exporter.get_finished_spans() if s.name == "garmrr.review")
         self.assertEqual([review[k] for k in ("input_tokens", "cached_input_tokens", "cache_hit_rate")], [1000, 800, 0.8])
@@ -184,7 +186,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         provider = TracerProvider(sampler=ALWAYS_ON)
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         with patch.dict(os.environ, LANGFUSE_CAPTURE_CONTENT="true"), \
-                patch("garmrr.adapters.tracing.tracer", return_value=provider.get_tracer("test")), \
+                patch("garmrr.agent.tracing.tracer", return_value=provider.get_tracer("test")), \
                 self.assertRaises(ValueError), span("garmrr.local_review"), span("garmrr.review"):
             raise ValueError("bad token " + SECRET)
         inner, outer = exporter.get_finished_spans()

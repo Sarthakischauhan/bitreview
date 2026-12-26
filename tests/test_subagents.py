@@ -14,9 +14,9 @@ from core_ai import ModelRegistry
 from core_ai.types import StreamEvent
 
 from evals.replay import write_tree
+from garmrr.agent.models.profile import Profile
 from garmrr.agent.profiles import BUNDLED
-from garmrr.models.profile import Profile
-from garmrr.services.session import review_files
+from garmrr.agent.session import review_files
 
 FILES = [{"filename": "cart.py", "patch": "@@ -1 +1 @@\n-x = 1\n+x = 2"}, {"filename": "big.py", "patch": "@@ -0,0 +1 @@\n+" + "y" * 900}]
 

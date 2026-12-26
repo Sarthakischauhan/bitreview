@@ -10,10 +10,10 @@ from unittest.mock import AsyncMock, patch
 from core_harness import Checkpoint
 
 from evals.replay import write_tree
-from garmrr.adapters.sandbox.docker import lazy_shell
-from garmrr.adapters.tracing import span
 from garmrr.agent.addons.journal import Checkpoints
+from garmrr.agent.sandbox.docker import lazy_shell
 from garmrr.agent.tools.files import RepoTools
+from garmrr.agent.tracing import span
 
 
 class Adapters(unittest.IsolatedAsyncioTestCase):
@@ -27,7 +27,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                 Checkpoints(directory).path("../escape")
 
     def test_langfuse_v4_exporter_headers(self):
-        from garmrr.adapters.tracing import provider, tracer
+        from garmrr.agent.tracing import provider, tracer
 
         with patch.dict(os.environ, {"LANGFUSE_PUBLIC_KEY": "public", "LANGFUSE_SECRET_KEY": "secret",
                                      "LANGFUSE_PROJECT_ID": "project", "LANGFUSE_BASE_URL": "https://example.com"}, clear=True), \
@@ -39,7 +39,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
                 "x-langfuse-ingestion-version": "4"})
             provider.cache_clear()
 
-    @patch("garmrr.adapters.tracing.tracer")
+    @patch("garmrr.agent.tracing.tracer")
     def test_no_exception_content(self, tracer):
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -58,7 +58,7 @@ class Adapters(unittest.IsolatedAsyncioTestCase):
         provider.shutdown()
 
     @patch.dict(os.environ, EXECUTION_BACKEND="docker")
-    @patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock)
+    @patch("garmrr.agent.sandbox.docker.docker", new_callable=AsyncMock)
     async def test_container_starts_on_first_command_without_excluded_files(self, docker):
         with TemporaryDirectory() as directory:
             head = write_tree(Path(directory) / "head", {"a": "ok", "secret": "excluded"})

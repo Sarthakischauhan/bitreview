@@ -2,7 +2,7 @@
 
 from core_harness import Tool
 
-from garmrr.models.diff import changes
+from garmrr.agent.models.diff import changes
 
 CHARS = 28000
 ROW = 4000

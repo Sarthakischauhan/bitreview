@@ -9,18 +9,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from evals.replay import write_tree
-from garmrr.adapters.sandbox.shell import bounded
+from garmrr.agent.codebase import NO_CONTEXT
+from garmrr.agent.models.diff import changes, edits, patch_lines, shown_fix
+from garmrr.agent.models.proof import Fix, Proof, verdict
 from garmrr.agent.prompts import REVIEW, SETTLE
+from garmrr.agent.sandbox.shell import bounded
+from garmrr.agent.session import review_files
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import Finish, room
 from garmrr.agent.tools.read_diff import ReadDiff
 from garmrr.agent.tools.report import Prover
-from garmrr.models import presentation
-from garmrr.models.diff import changes, edits, patch_lines, shown_fix
-from garmrr.models.proof import Fix, Proof, verdict
-from garmrr.services import sandbox
-from garmrr.services.codebase import NO_CONTEXT
-from garmrr.services.session import review_files
+from garmrr.server.models import presentation
+from garmrr.server.services import sandbox
 from tests.fixtures import played
 
 BASE = {"cart.py": "def total(items):\n    if not items:\n        return 0\n    return sum(items) / len(items)\n",
@@ -71,7 +71,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         payload = dict(title="Simplify", **(pr or {}))
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
-        with played(live), patch("garmrr.services.codebase.lazy_shell", opened):
+        with played(live), patch("garmrr.agent.codebase.lazy_shell", opened):
             return await review_files(payload, FILES, sandbox, model="m:x", found=found)
 
     async def test_each_accepted_finding_is_passed_on_at_once(self):
@@ -323,7 +323,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         payload = dict(title="Simplify", snapshot={"head": "r/head", "base": "r/base"})
         with patch("core_ai.build_default_registry", return_value=registry), \
-                patch("garmrr.services.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
+                patch("garmrr.agent.codebase.lazy_shell", opened), patch.dict(os.environ, SESSION_DIR=str(self.root / "s")):
             result = await review_files(payload, FILES, model="fake:x")
         self.assertEqual(len(seen), 4)
         self.assertIn("simpler", seen[1])
@@ -334,7 +334,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         seen.clear()
         hang = 3
         with patch("core_ai.build_default_registry", return_value=registry), \
-                patch("garmrr.services.codebase.lazy_shell", opened):
+                patch("garmrr.agent.codebase.lazy_shell", opened):
             result = await review_files(payload, FILES, seconds=4, model="fake:x")
         self.assertEqual([c["line"] for c in result["comments"]], [2])
         self.assertEqual((result["stopped"], result["summary"]),

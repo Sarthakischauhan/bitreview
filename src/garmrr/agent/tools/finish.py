@@ -2,11 +2,11 @@
 
 from core_harness import Tool
 
+from garmrr.agent.models.diff import edits, squash
+from garmrr.agent.models.evidence import check, schema
+from garmrr.agent.models.markdown import prose
+from garmrr.agent.models.text import sanitize
 from garmrr.agent.tools.files import is_test
-from garmrr.models.diff import edits, squash
-from garmrr.models.evidence import check, schema
-from garmrr.models.markdown import prose
-from garmrr.models.text import sanitize
 
 SHORTEST, REVIEW, REASON, ANSWER = 200, 800, 300, 1000
 MOST_LABELS = 3

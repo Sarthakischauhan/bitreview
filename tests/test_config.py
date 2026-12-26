@@ -3,10 +3,10 @@ import unittest
 
 import httpx
 
-from garmrr.adapters.github.content import guidance, load_config
-from garmrr.models.commands import commands, focus, is_command
-from garmrr.models.diff import changes
-from garmrr.services.session import file_rules, select
+from garmrr.agent.models.diff import changes
+from garmrr.agent.session import file_rules, select
+from garmrr.server.adapters.github.content import guidance, load_config
+from garmrr.server.models.commands import commands, focus, is_command
 from tests.fixtures import encode
 
 
@@ -158,7 +158,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((len(chosen), skipped, excluded), (5, 1, 1))
 
     def test_config_is_read_from_the_base_commit(self):
-        from garmrr.adapters.github.content import load_config
+        from garmrr.server.adapters.github.content import load_config
 
         def handle(req):
             self.assertEqual(req.url.params["ref"], "base")

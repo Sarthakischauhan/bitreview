@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent import prompts
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
-from garmrr.services.feedback import learn
-from garmrr.services.session import review_files
+from garmrr.agent.session import review_files
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import pull_request
+from garmrr.server.services.feedback import learn
 
 BOT = {"login": "app[bot]"}
 files = [{"filename": "a.py", "patch": "@@ -4,2 +4,2 @@\n x\n-y\n+z"}]

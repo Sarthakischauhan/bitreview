@@ -5,9 +5,10 @@ import time
 from importlib.util import find_spec
 from pathlib import Path
 
-from garmrr.adapters.github.auth import app_token, last_commits
-from garmrr.services.sandbox import Sandbox
-from garmrr.settings import STAGES, Settings, provider_key_name
+from garmrr.agent.settings import STAGES, provider_key_name
+from garmrr.server.adapters.github.auth import app_token, last_commits
+from garmrr.server.services.sandbox import Sandbox
+from garmrr.server.settings import Settings
 
 
 def doctor():

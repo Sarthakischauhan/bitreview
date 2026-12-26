@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from evals import replay
-from garmrr.services.session import review_files
+from garmrr.agent.session import review_files
 from tests.fixtures import played
 
 CASE = ["--case", "py-return-contract-caller"]
@@ -61,7 +61,7 @@ class ProofInDocker(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             os.environ, {"EXECUTION_BACKEND": "docker", "SNAPSHOT_ROOT": tmp}
         ), played(investigator), patch(
-            "garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
+            "garmrr.agent.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
         ) as docker:
             payload = dict(case, snapshot=replay.snapshot(case, Path(tmp)), rules=[], guidance={},
                            min_severity="medium")

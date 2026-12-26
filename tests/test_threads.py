@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent import answer as answer_question
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import threads
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import threads
 from tests.fixtures import encode, pr
 
 
@@ -38,7 +38,7 @@ class ThreadTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("garmrr.services.threads.agent.answer", side_effect=[*answers] * 2) as self.ask,
+            patch("garmrr.server.services.threads.agent.answer", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
                 asyncio.run(threads.answer(PullRequest(api, "o/r", 1), Reviews(db), pr, publish, comments))

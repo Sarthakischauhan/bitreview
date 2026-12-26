@@ -7,8 +7,8 @@ from unittest.mock import patch
 from core_harness import HarnessConfig
 from pydantic import ValidationError
 
+from garmrr.agent.settings import STAGES, RunPolicy, policy
 from garmrr.agent.tools.files import RepoTools
-from garmrr.settings import STAGES, RunPolicy, policy
 
 
 class RunPolicyTests(unittest.TestCase):
@@ -41,7 +41,7 @@ worker: {patch_chars: 4}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "operator.yaml"
             path.write_text("request_chars: 9\nworker: {batches: 2, context_files: 5, patch_chars: 4}\n")
-            with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(path)), self.assertLogs("garmrr.settings", "WARNING") as logs:
+            with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(path)), self.assertLogs("garmrr.agent.settings", "WARNING") as logs:
                 self.assertEqual(policy().worker.patch_chars, 4)
             self.assertEqual(len(logs.output), 3)
 
@@ -61,7 +61,7 @@ worker: {patch_chars: 4}
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_stage_routing_and_effort(self):
         from garmrr.agent.agent import run
-        from garmrr.settings import Settings
+        from garmrr.server.settings import Settings
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "runs.yaml"
@@ -95,7 +95,8 @@ stages:
         from core_harness import CoreHarness
 
         from garmrr.agent.agent import run
-        from garmrr.settings import Settings, provider_key_name
+        from garmrr.agent.settings import provider_key_name
+        from garmrr.server.settings import Settings
 
         async def respond(harness, message):
             self.assertIn("vercel", harness.registry.namespaces())

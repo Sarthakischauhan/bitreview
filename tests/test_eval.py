@@ -16,7 +16,7 @@ import httpx
 
 from evals import compare, grade, import_git, replay, sync
 from garmrr.agent import prompts
-from garmrr.models.diff import changes
+from garmrr.agent.models.diff import changes
 from tests.fixtures import played
 
 CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
