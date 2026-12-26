@@ -15,6 +15,10 @@ From a trusted Garmrr checkout with Symphony's web search enabled, run
 This profile advises Garmrr's builders. It runs on demand outside the GitHub review service.
 For a PR, keep the trusted checkout and inspect local refs or a supplied patch.
 
+Pull requests get the compatibility check by themselves. A rule in [.garmrr.json](../.garmrr.json) tells Garmrr's
+reviewer to ask its own [product profile](../.agents/profiles/product.yaml), which reads the commitments below from
+the base branch. It does no research and proposes no features.
+
 ## Existing commitments
 
 These IDs summarize shipped documentation. The linked sources govern details.

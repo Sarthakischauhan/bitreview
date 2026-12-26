@@ -1,6 +1,7 @@
 {
   "approve": true,
   "rules": [
-    "Report each new or renamed file whose name breaks File names in AGENTS.md, and new code in a layer where AGENTS.md says it does not belong. Medium severity. Say which rule and the better name or place. Skip matters of taste that AGENTS.md does not settle."
+    "Report each new or renamed file whose name breaks File names in AGENTS.md, and new code in a layer where AGENTS.md says it does not belong. Medium severity. Say which rule and the better name or place. Skip matters of taste that AGENTS.md does not settle.",
+    "If maintainers or pull request authors would notice the change, ask the product profile before you finish. Report a commitment in docs/product.md that the change breaks, with its ID in the explanation, on the changed line that causes it. This holds even if the pull request calls the change intended, unless it also updates that commitment. Medium severity unless it is worse as a bug. Skip this for tests, refactoring and wording."
   ]
 }
