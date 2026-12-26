@@ -4,6 +4,7 @@ import io
 import json
 import os
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 from core_ai import ModelRegistry
@@ -33,13 +34,15 @@ class Provider:
     async def stream(self, model, messages, tools=None, **options):
         self.turns += 1
         if self.turns <= self.reports:
+            yield StreamEvent(type="reasoning_delta", delta="Maybe the key leaks: ")
+            yield StreamEvent(type="reasoning_delta", delta=SECRET)
             yield StreamEvent(type="toolcall_start", tool_call_id="c1", tool_name="report")
             yield StreamEvent(type="toolcall_delta", tool_call_id="c1", delta=json.dumps({"code": SECRET}))
         else:
             if self.hang:
                 await asyncio.sleep(30)
             yield StreamEvent(type="text_delta", delta="All done.")
-        yield StreamEvent(type="usage", prompt_tokens=100, completion_tokens=7, cache_read_tokens=40, total_tokens=107)
+        yield StreamEvent(type="usage", prompt_tokens=100, completion_tokens=7, reasoning_tokens=5, cache_read_tokens=40, total_tokens=107)
         yield StreamEvent(type="done")
 
     async def aclose(self):
@@ -83,6 +86,12 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertIn("report", first[FIELD + "output"])
         self.assertEqual(json.loads(first[FIELD + "usage_details"]),
                          {"input": 60, "input_cached_tokens": 40, "output": 7})
+        # Thinking is shown with the turn that did it, and its tokens stay part of the priced output.
+        self.assertEqual(json.loads(first[FIELD + "output"])["thinking"], "Maybe the key leaks: REDACTED")
+        self.assertEqual(first["thinking_tokens"], 5)
+        self.assertNotIn("thinking", json.loads(last[FIELD + "output"]))
+        started = datetime.fromisoformat(first[FIELD + "completion_start_time"]).timestamp() * 1e9
+        self.assertTrue(spans[0].start_time - 1e6 <= started <= spans[0].end_time)
         self.assertEqual((tool[FIELD + "type"], tool[FIELD + "level"]), ("tool", "WARNING"))
         self.assertIn("refused", tool[FIELD + "output"])
         # Later turns record what is new, not the whole conversation again.
@@ -113,7 +122,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
     async def test_content_stays_out_unless_enabled(self):
         spans = await self.trace("")
         text = "".join(s.to_json() for s in spans) + self.log.getvalue()
-        for private in ("private code", "Be careful.", "All done.", "me/shop", "ann\"", SECRET):
+        for private in ("private code", "Maybe the key", "Be careful.", "All done.", "me/shop", "ann\"", SECRET):
             self.assertNotIn(private, text)
         self.assertIn("tool report refused", self.log.getvalue())
         self.assertEqual({s.attributes["langfuse.session.id"] for s in spans}, {tracing.private("me/shop#7")})
