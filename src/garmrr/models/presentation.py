@@ -4,7 +4,7 @@ import re
 from html import escape
 
 from garmrr.models.markdown import fold, prose
-from garmrr.models.text import redact, sanitize
+from garmrr.models.text import guard, redact
 
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
 STARTED = "<!-- garmrr-started -->", "<!-- /garmrr-started -->"
@@ -58,7 +58,8 @@ def reply(text):
     try:
         return prose(text, ANSWER)
     except ValueError:
-        return sanitize(text)[:ANSWER] or "I have no answer to this one."
+        rows = (guard(row).replace("~~~", "\\~~~") for row in redact(text)[:ANSWER].strip().splitlines())
+        return "\n".join(rows) or "I have no answer to this one."
 
 
 def settled(sha, finding, resolved, url):
