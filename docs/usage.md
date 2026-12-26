@@ -103,6 +103,12 @@ The reviewer sees the description of each profile and decides whether it needs h
 - A file with a mistake is left out. So is a second file with the same name (`sql.yaml` and `sql.yml`) and any after the first 20. The details say why, and that review does not approve.
 - A Symphony agent profile works here if its `tools` have the names above. Symphony does not know `description` and `effort` yet.
 
+### Which profile drove a finding
+
+If a helper raised a bug, or confirmed one that its profile is there to judge, the finding carries the name of its profile, such as **product profile**. So does its row in the overview. **About this review** names every profile that was asked, also when nothing came of it.
+
+The reviewer names the profile. garmrr shows it only if that profile answered during this review and its answer names the file of the finding or of its evidence. Otherwise the finding is posted without it. A finding without a profile is the reviewer's own.
+
 ## Verdicts and labels
 
 Every review says whether the pull request looks safe to merge. Fixed rules decide from the open findings, not the model.
@@ -132,7 +138,7 @@ After an incomplete review, `/garmrr full` checks everything again.
 ## What a review looks like
 
 - **One overview comment**, edited by every review: the verdict, a short text and every open finding. Commit, coverage and model are folded under **About this review**. GitHub does not notify anyone about edits.
-- **One comment per finding**, posted while the review is still running, as soon as garmrr has checked its evidence and run its test. The overview lists the new ones so far, and the verdict follows at the end. It sits on the changed line, with its severity and the model that found it. **Reproduced** means a test passed on the old code and failed on the new.
+- **One comment per finding**, posted while the review is still running, as soon as garmrr has checked its evidence and run its test. The overview lists the new ones so far, and the verdict follows at the end. It sits on the changed line, with its severity, the model that found it and, if a helper drove it, the [profile](#profiles). **Reproduced** means a test passed on the old code and failed on the new.
 - **A suggestion you can commit** when the fix fits in up to 20 added lines. If the bug was reproduced, the test is run again with the fix. **Fix tested** means it passed, and a suggestion that fails is not posted.
 - **A new review** only for an approval, a block or a finding that GitHub refused during the review.
 

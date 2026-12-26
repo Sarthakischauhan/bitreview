@@ -7,7 +7,7 @@ from garmrr.models.commands import TRICKS, commands
 from garmrr.models.comment import heading, rank
 
 BODY = "**Fails when `a|b` is empty**\n\nIt breaks.\n\nCheck it."
-BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, tested=True, body=BODY)
+BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, tested=True, body=BODY, profile=None)
 
 
 class PresentationTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PresentationTests(unittest.TestCase):
         old = ("**Slow**\n\n**Medium** · 🎾 Reproduced\n\nIt waits.\n\n"
                '<sub>Sniffed out by <img src="https://models.dev/logos/openai.svg"> gpt-5.4-mini</sub>')
         self.assertEqual(presentation.posted("a.py", 1, old), dict(
-            path="a.py", line=1, body="**Slow**\n\nIt waits.", severity="medium", proven=True, tested=False))
+            path="a.py", line=1, body="**Slow**\n\nIt waits.", severity="medium", proven=True, tested=False, profile=None))
 
     def test_a_finding_names_its_model_without_changing_what_it_is(self):
         for model, path, text in (
@@ -50,6 +50,29 @@ class PresentationTests(unittest.TestCase):
                         self.assertTrue(row.endswith((path or "").partition("/")[2] + text + "</kbd>"))
                     self.assertEqual(presentation.plain(body), BODY)
                     self.assertEqual(presentation.posted("a|b.py", 3, body), {k: v for k, v in BUG.items() if k != "side"})
+
+    def test_a_finding_names_the_profile_that_drove_it(self):
+        bug = dict(BUG, profile="product", model="grok:grok-4.7")
+        for edge, chip in (
+            (None, "<kbd>product profile</kbd>"),
+            ("https://edge.example", '<img src="https://edge.example/chips/profile/product.svg" alt="product profile" height="20">'),
+        ):
+            with self.subTest(edge=edge):
+                body = presentation.inline(bug, edge)["body"]
+                self.assertIn(chip, body.split("\n\n")[1])
+                self.assertEqual(presentation.plain(body), BODY)
+                self.assertEqual(presentation.posted("a|b.py", 3, body)["profile"], "product")
+        self.assertIn("is empty<br><sub>product profile</sub> |", presentation.table([bug]))
+        self.assertNotIn("profile", presentation.table([BUG]))
+        shown = presentation.overview("", "block", [bug], "x", [])
+        self.assertEqual(presentation.recounted(shown, "block", [bug]), shown)
+        quoting = presentation.inline(dict(BUG, body='**Bad**\n\nSet alt="x profile".'))["body"]
+        self.assertIsNone(presentation.posted("a.py", 1, quoting)["profile"])
+
+    def test_the_details_name_who_was_asked(self):
+        self.assertIsNone(presentation.asked([], [BUG]))
+        self.assertEqual(presentation.asked(["product", "skeptic", "product"], [BUG, dict(BUG, profile="product")]),
+                         "The reviewer asked `product` (drove 1 finding), `skeptic`")
 
     def test_overview(self):
         def show(verdict, findings=(), **more):

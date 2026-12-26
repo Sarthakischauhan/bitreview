@@ -110,7 +110,8 @@ async def run(target, config, record, since, full):
     notes = presentation.notes(
         sha, since, results.reviewed, warnings=sorted(results.warnings), skipped=skipped, excluded=excluded,
         images=sum(f["patch"].startswith(UNOPENED) for f in chosen),
-        patches_only=chosen and not whole_code, patchy=patchy, known=before is not None)
+        patches_only=chosen and not whole_code, patchy=patchy, known=before is not None,
+        helped=presentation.asked(results.helpers, comments))
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
         results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge,
@@ -206,7 +207,7 @@ async def post(target, comments, settled, event, body, labels):
 
 def show(comments, body, outcome):
     for c in comments:
-        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body")}
+        finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body", "profile")}
         print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)
     print("dry run overview", body, sep="\n", flush=True)
     print("dry run verdict", json.dumps(outcome), flush=True)

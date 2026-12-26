@@ -19,7 +19,7 @@ class Subagents(SubagentAddon):
         self.files = "\n".join(f"- {file['filename']}" for file in files)
         self.deadline = None if seconds is None else time.monotonic() + seconds
         self.left = policy().subagents
-        self.sessions = []
+        self.sessions, self.answers = [], {name: [] for name in self.profiles}
 
     def build_child(self, parent, identity, *, config):
         child = super().build_child(parent, identity, config=config)
@@ -48,7 +48,10 @@ class Subagents(SubagentAddon):
                     addon_factory=lambda _: [trace, CompactionAddon(), Journal(Settings.load().session_dir)]))
             finally:
                 self.sessions.append(dict(profile=who.name, usage=trace.used, elapsed=round(time.monotonic() - started, 3)))
-            return result.output_text or "error: the helper said nothing"
+            if not result.output_text:
+                return "error: the helper said nothing"
+            self.answers[who.name].append(result.output_text)
+            return result.output_text
 
         roster = "\n".join(f"- {profile.name}: {profile.description}" for profile in self.profiles.values())
         return Tool(spawn_agent, name="spawn_agent", parallel=True, description=(

@@ -11,6 +11,7 @@ STARTED = "<!-- garmrr-started -->", "<!-- /garmrr-started -->"
 CHIPS = "https://raw.githubusercontent.com/Sarthakischauhan/garmrr/main/assets/chips/"
 LABELS = {"high": "High", "medium": "Medium", "reproduced": "Reproduced", "fix-tested": "Fix tested"}
 CHIP_LINE = re.compile(rf'^<img src="{re.escape(CHIPS)}.*$\n?', re.M)
+PROFILE_CHIP = re.compile(r'(?:alt="|<kbd>)([A-Za-z0-9_-]+) profile["<]')
 OLD_TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
 OLD_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, OLD_TAGS.values()))})(?: · |$))+$\n?", re.M)
 OLD_MODEL = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
@@ -106,6 +107,12 @@ def model_chip(model, edge):
     return f"<kbd>{escape(short)}{gateway}</kbd>"
 
 
+def profile_chip(name, edge):
+    if edge:
+        return f'<img src="{edge}/chips/profile/{name}.svg" alt="{name} profile" height="20">'
+    return f"<kbd>{name} profile</kbd>"
+
+
 def plain(body):
     for extra in (CHIP_LINE, OLD_MODEL, OLD_LINE):
         body = extra.sub("", body or "")
@@ -115,13 +122,15 @@ def plain(body):
 def posted(path, line, body):
     shown = "".join(m[0] for pattern in (CHIP_LINE, OLD_LINE) if (m := pattern.search(body or "")))
     has = {name: f"{CHIPS}{name}.svg" in shown or OLD_TAGS[name] in shown for name in LABELS}
+    driver = PROFILE_CHIP.search(shown)
     return dict(path=path, line=line, body=plain(body), severity=next((s for s in ("high", "medium") if has[s]), None),
-                proven=has["reproduced"], tested=has["fix-tested"])
+                proven=has["reproduced"], tested=has["fix-tested"], profile=driver and driver[1])
 
 
 def inline(finding, edge=None):
     title, _, rest = finding["body"].partition("\n\n")
-    row = " ".join(filter(None, (chips(finding), finding.get("model") and model_chip(finding["model"], edge))))
+    row = " ".join(filter(None, (chips(finding), finding.get("profile") and profile_chip(finding["profile"], edge),
+                                 finding.get("model") and model_chip(finding["model"], edge))))
     body = "\n\n".join(filter(None, (title, row, rest)))
     if finding["line"] is None:
         return dict(path=finding["path"], subject_type="file", body=body)
@@ -153,8 +162,12 @@ def title(finding):
     return finding["body"].partition("\n")[0].strip("*")
 
 
+def driver(finding):
+    return f"<br><sub>{finding['profile']} profile</sub>" if finding.get("profile") else ""
+
+
 def table(findings):
-    rows = [f"| {chips({'severity': f['severity']})} | {cell(title(f))} "
+    rows = [f"| {chips({'severity': f['severity']})} | {cell(title(f))}{driver(f)} "
             f"| `{cell(f['path'].replace('`', ''))}{'' if f['line'] is None else ':' + str(f['line'])}` |" for f in findings]
     return "\n".join(["| | Bug | Where |", "| --- | --- | --- |", *rows])
 
@@ -174,9 +187,16 @@ def about(body):
     return found and found[1]
 
 
-def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known):
+def asked(profiles, findings):
+    drove = [f.get("profile") for f in findings]
+    said = [f"`{name}`" + (f" (drove {count(drove.count(name), 'finding')})" if name in drove else "")
+            for name in dict.fromkeys(profiles)]
+    return f"The reviewer asked {', '.join(said)}" if said else None
+
+
+def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known, helped=None):
     covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
-    return [covers, *warnings, *(text for applies, text in (
+    return [covers, *([helped] if helped else []), *warnings, *(text for applies, text in (
         (images, f"Did not open {count(images, 'image')}"),
         (skipped, f"Skipped {count(skipped, 'file')}"),
         (excluded, f"Left out {count(excluded, 'file')} that `.garmrr.json` excludes"),

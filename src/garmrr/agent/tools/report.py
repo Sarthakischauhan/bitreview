@@ -4,11 +4,12 @@ import asyncio
 
 from core_harness import Tool
 
+from garmrr.agent.profiles import LEAD
 from garmrr.models import evidence
 from garmrr.models.comment import comment, heading
 from garmrr.models.proof import SHOWN, Fix, Proof, describe, exit_code, script, verdict
 
-OPTIONAL = {"side", "start_line", "suggestion", "test"}
+OPTIONAL = {"side", "start_line", "suggestion", "test", "driven_by"}
 
 
 class Prover:
@@ -53,10 +54,10 @@ class Prover:
 
 
 class Reporter:
-    def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None, found=None):
+    def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None, found=None, answers=None):
         self.anchors, self.cite, self.prover, self.found = anchors, cite, prover, found
         self.known = {(p.get("path"), heading(p.get("body") or "")) for p in prior}
-        self.min_severity = min_severity
+        self.min_severity, self.answers = min_severity, answers or {}
         self.comments, self.rejected = [], []
 
     async def check(self, finding):
@@ -78,8 +79,15 @@ class Reporter:
             proof = await self.prover.prove(**{k: v for k, v in test.items() if v})
             result = comment(finding, self.anchors, proof.text)
         result["tested"] = await self.check_fix(finding, proof)
+        result["profile"] = self.driver(finding)
         self.known.add(name)
         return result
+
+    def driver(self, finding):
+        profile = finding.get("driven_by")
+        paths = {finding["path"], *(item["path"] for item in finding["evidence"])}
+        said = self.answers.get(profile, ()) if isinstance(profile, str) else ()
+        return profile if any(path in answer for answer in said for path in paths) else None
 
     async def check_fix(self, finding, proof):
         if proof is None or finding.get("suggestion") is None:
@@ -103,6 +111,8 @@ class Reporter:
         self.comments.append(result)
         if self.found:
             await self.found(result)
+        if finding.get("driven_by", LEAD) != LEAD and not result["profile"]:
+            return "accepted, but no answer from that profile names this code, so readers will not see driven_by"
         return "accepted"
 
     def tool(self):
@@ -118,12 +128,16 @@ class Reporter:
                 "path": text("Repository-relative path of a test file to write first"),
                 "content": text("Content of that file"),
             }}} if self.prover else {}
+        driven_by = {"driven_by": {"type": "string", "enum": [LEAD, *self.answers], "description": (
+            "Whose finding this is. Readers see it. Name the profile you asked if its answer raised this, or if this is what "
+            f"that profile is there to judge and it agreed, even if you saw it first. {LEAD}: you would report it without any "
+            "profile")}} if self.answers else {}
         return Tool(self.report, name="report", description=(
             "Report one bug introduced by this pull request. Refused, with the reason, if the line did not change, "
             "the evidence does not match the source, or a rare bug without a test is called high."
         ), parameters={
             "type": "object",
-            "required": ["path", "line", "severity", "happens", "title", "explanation", "fix", "evidence"],
+            "required": ["path", "line", "severity", "happens", "title", "explanation", "fix", "evidence", *driven_by],
             "properties": {
                 "path": text("Changed file to comment on"),
                 "line": number("Changed line, as numbered in the patches. Use 1 for a file without numbered lines"),
@@ -139,6 +153,7 @@ class Reporter:
                 "suggestion": text("Code the author can apply with one click. Replaces every line from start_line to line, so "
                                    "include them all with their indentation"),
                 **test,
+                **driven_by,
                 "evidence": evidence.schema("head", "base"),
             },
         })
