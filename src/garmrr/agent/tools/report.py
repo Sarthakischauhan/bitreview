@@ -53,8 +53,8 @@ class Prover:
 
 
 class Reporter:
-    def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None):
-        self.anchors, self.cite, self.prover = anchors, cite, prover
+    def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None, found=None):
+        self.anchors, self.cite, self.prover, self.found = anchors, cite, prover, found
         self.known = {(p.get("path"), heading(p.get("body") or "")) for p in prior}
         self.min_severity = min_severity
         self.comments, self.rejected = [], []
@@ -101,6 +101,8 @@ class Reporter:
             self.rejected.append(dict(path=finding.get("path"), line=finding.get("line"), reason=reason))
             return "refused: " + reason
         self.comments.append(result)
+        if self.found:
+            await self.found(result)
         return "accepted"
 
     def tool(self):

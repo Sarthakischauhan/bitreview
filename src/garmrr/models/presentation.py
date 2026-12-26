@@ -183,10 +183,11 @@ def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_onl
     ) if applies)]
 
 
-def started(sha, shown):
+def started(sha, shown, found=()):
     earlier = shown.rpartition(STARTED[1])[2].strip()
     result = "The result below is from an earlier review." if earlier else "The result will replace this comment."
-    notice = "\n".join([STARTED[0], f"🐾 **Garmr started reviewing `{sha[:7]}`.** {result}", STARTED[1]])
+    so_far = [f"\n{count(len(found), 'new bug')} so far:\n\n{table(found)}\n"] if found else []
+    notice = "\n".join([STARTED[0], f"🐾 **Garmr started reviewing `{sha[:7]}`.** {result}", *so_far, STARTED[1]])
     return "\n\n".join(filter(None, [notice, earlier]))
 
 

@@ -48,7 +48,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         done = await asyncio.to_thread(subprocess.run, bounded(command, 10), cwd=self.root / "r/head", capture_output=True)
         return done.stdout.decode()
 
-    async def run_agent(self, script, shell=True, snapshot=True, pr=None, sandbox=None):
+    async def run_agent(self, script, shell=True, snapshot=True, pr=None, sandbox=None, found=None):
         async def live(model, system, data, tools, limits, **runtime):
             self.data, self.limits = data, limits
             self.system = system
@@ -70,7 +70,21 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         if snapshot:
             payload["snapshot"] = {"head": "r/head", "base": "r/base"}
         with played(live), patch("garmrr.services.codebase.lazy_shell", opened):
-            return await review_files(payload, FILES, sandbox, model="m:x")
+            return await review_files(payload, FILES, sandbox, model="m:x", found=found)
+
+    async def test_each_accepted_finding_is_passed_on_at_once(self):
+        seen = []
+
+        async def found(finding):
+            seen.append((finding["path"], finding["model"]))
+
+        async def script(call):
+            await call("report", **dict(FINDING, evidence="no such code"))
+            self.assertEqual(seen, [])
+            self.assertEqual(await call("report", **FINDING), "accepted")
+            self.assertEqual(seen, [("cart.py", "m:x")])
+
+        await self.run_agent(script, shell=False, found=found)
 
     async def test_suggestions_for_proven_bugs_must_fix_them(self):
         finding = dict(FINDING, side="head", test=TEST)

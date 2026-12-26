@@ -30,11 +30,17 @@ class OutOfQuota(RuntimeError):
     pass
 
 
+def choose(stage, model, profile=None):
+    config = policy()
+    model, effort = Settings.load().stage_model(stage, model), config.effort(stage)
+    return (config.allowed(profile.model) or model, profile.effort or effort) if profile else (model, effort)
+
+
 async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None, addons=()):
     config, settings = policy(), Settings.load()
-    model, effort = settings.stage_model(stage, model), config.effort(stage)
+    model, effort = choose(stage, model, profile)
     if profile:
-        prompt, model, effort = profile.introduce(prompt), config.allowed(profile.model) or model, profile.effort or effort
+        prompt = profile.introduce(prompt)
     started = monotonic()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
@@ -74,7 +80,7 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     return dict(record, model=model)
 
 
-async def review(model, pr, files, codebase, seconds=None):
+async def review(model, pr, files, codebase, seconds=None, found=None):
     budget = policy()
     shown, rest = fitting(files, budget.worker.patch_chars)
     data, anchors = review_input(pr, shown, rest)
@@ -86,7 +92,9 @@ async def review(model, pr, files, codebase, seconds=None):
     profiles = pr.get("profiles") or BUNDLED
     lead = profiles[LEAD]
     prover = Prover(codebase.shell) if codebase.shell else None
-    reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
+    name, _ = choose("review", model, lead)
+    reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"),
+                        found and (lambda finding: found(dict(finding, model=name))))
     ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
     explore = [*codebase.tools, *([bash.tool()] if bash else [])]

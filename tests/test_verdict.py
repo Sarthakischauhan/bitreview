@@ -111,10 +111,10 @@ class GitHub:
         if "/compare/" in path:
             return ok({"status": "ahead", "files": [{"filename": "a.py", "patch": "@@ -1 +1,2 @@\n-x\n+if x:\n+    ```y"}], "merge_base_commit": {"sha": "e" * 40}})
         if path == PULL + "/comments" and request.method == "POST":
-            self.threads.append(dict(isResolved=False, resolvedBy=None, commit=self.head, path=body["path"], line=None, subject_type=body["subject_type"],
+            self.threads.append(dict(isResolved=False, resolvedBy=None, commit=self.head, path=body["path"], line=body.get("line"), subject_type=body.get("subject_type", "line"),
                                      comments={"nodes": [dict(author={"login": "app", "__typename": "Bot"}, authorAssociation="NONE", body=body["body"],
                                                               reactions={"nodes": []})]}))
-            return ok({})
+            return ok({"id": len(self.threads)})
         if path == PULL + "/comments":
             return ok([dict(id=i + 1 if n == 0 else 1000 + i, user=BOT, path=t["path"], line=t["line"], body=c["body"],
                             subject_type=t.get("subject_type", "line"), **({"in_reply_to_id": i + 1} if n else {}))
@@ -130,9 +130,11 @@ class VerdictTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
 
-    def review(self, github, *found, labels=(), tools=True, **extra):
-        async def review(pr, files, sandbox=None, seconds=None):
+    def review(self, github, *found, labels=(), tools=True, live=False, **extra):
+        async def review(pr, files, sandbox=None, seconds=None, **runtime):
             self.sent, self.batch = pr, files
+            for finding in found if live else ():
+                await runtime["found"](finding)
             self.during = [c["body"] for c in github.said if c["user"] == BOT]
             return dict(summary="Change", comments=[*found], labels=list(labels), **extra)
 
@@ -154,6 +156,13 @@ class VerdictTests(unittest.TestCase):
 
     def again(self, github, word="/garmrr"):
         github.said.append(dict(id=len(github.said) + 1, body=word, author_association="OWNER", user={"login": "dev"}))
+
+    def test_a_live_finding_counts_once_in_the_verdict(self):
+        github = GitHub()
+        self.assertEqual(self.review(github, bug(), live=True), ["CHANGES_REQUESTED"])
+        self.assertEqual(len(github.threads), 1)
+        self.assertIn("1 new bug so far", self.during[-1])
+        self.assertIn("1 open bug to fix before merging", github.overview)
 
     def test_clean_pull_request_is_approved(self):
         github = GitHub()
