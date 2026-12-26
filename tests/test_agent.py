@@ -110,6 +110,19 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             works, _ = await Prover(shell).fixes(Proof("", "true", None, None), Fix("a.py", 1, 1, "x"))
             self.assertIs(works, expected, code)
 
+    async def test_a_test_that_holds_the_output_open_is_inconclusive(self):
+        async def shell(command, fresh=False):
+            raise TimeoutError
+        prover = Prover(shell)
+        with self.assertRaisesRegex(ValueError, "inconclusive: timed out"):
+            await prover.prove("sleep 99 &")
+        self.assertEqual(await prover.fixes(Proof("", "sleep 99 &", None, None), Fix("a.py", 1, 1, "x")), (None, ""))
+
+        async def expired(command, fresh=False):
+            raise TimeoutError("Sprite expired")
+        with self.assertRaisesRegex(TimeoutError, "Sprite expired"):
+            await Prover(expired).prove("true")
+
     async def test_reports_on_a_file_that_was_only_renamed(self):
         moved = [{"filename": "cart.py", "patch": "renamed from basket.py, content unchanged"}]
 

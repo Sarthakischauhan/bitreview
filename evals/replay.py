@@ -177,6 +177,7 @@ async def review_case(case, args, root):
                 report = await review_files(pr, chosen, model=args.model)
             log += tape.records
             result["summary"].append(report["summary"])
+            result["skipped"] += report.get("unread") or []
             result.update({name: [report[name]] for name in ("coverage", "rejected") if name in report})
             result["findings"] = [{k: c[k] for k in KEPT if k in c} for c in rank(report["comments"])]
     except Exception as error:

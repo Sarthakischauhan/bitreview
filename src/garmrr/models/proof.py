@@ -75,6 +75,14 @@ class Prover:
     def __init__(self, shell):
         self.shell, self.proofs, self.lock = shell, {}, asyncio.Lock()
 
+    async def run(self, script, fresh):
+        try:
+            return await self.shell(script, fresh=fresh)
+        except TimeoutError as error:
+            if str(error):  # The sandbox itself is out of time.
+                raise
+            return "exit=124"  # A process left in the background held the output open.
+
     async def prove(self, command, path=None, content=None):
         """Run a test twice on both revisions. ValueError says why it shows no bug."""
         if not isinstance(command, str) or not command.strip() or len(command) > 2000:
@@ -90,7 +98,7 @@ class Prover:
             runs = {"head": [], "base": []}
             for n, revision in enumerate(("head", "base", "head", "base")):
                 # The agent may have edited its copy, so a proof starts from a clean one.
-                runs[revision].append(await self.shell(script(revision, command, path, content or ""), fresh=n == 0))
+                runs[revision].append(await self.run(script(revision, command, path, content or ""), fresh=n == 0))
         proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
         if not proven:
             raise ValueError(reason + "".join(f"\n\n{r} output:\n{runs[r][0][-SHOWN:].strip()}" for r in ("head", "base")))
@@ -102,7 +110,7 @@ class Prover:
         if proof.path == fix.path:
             return None, ""  # The test would overwrite the fix.
         async with self.lock:
-            out = await self.shell(script("head", proof.command, proof.path, proof.content or "", fix), fresh=True)
+            out = await self.run(script("head", proof.command, proof.path, proof.content or "", fix), fresh=True)
         code = exit_code(out)
         # A timeout or a killed sandbox says nothing about the fix.
         return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())
