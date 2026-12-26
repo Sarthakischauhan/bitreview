@@ -91,6 +91,19 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.log.getvalue().count("tool read_diff"), 1)
         self.assertEqual(len(list((self.root / "sessions").glob("*.jsonl"))), 3)
 
+    async def test_only_a_profile_that_pointed_at_the_code_gets_the_credit(self):
+        bug = dict(path="cart.py", line=1, severity="medium", happens="ordinary", explanation="It is.", fix="Undo it.",
+                   evidence=[dict(path="cart.py", revision="head", line=1, code="x = 2")])
+        titles = {"Raised": "scout", "Vague": "skeptic", "Unknown": "nobody", "Own": "reviewer"}
+        report = await self.review(
+            reviewer=[[("report", dict(bug, title="Early", driven_by="scout"))],
+                      [("spawn_agent", dict(profile="scout", task="a")), ("spawn_agent", dict(profile="skeptic", task="b"))],
+                      [("report", dict(bug, title=title, driven_by=who)) for title, who in titles.items()], "Done."],
+            scout=["Wrong at `cart.py@head:1`: x = 2"], skeptic=["Looks wrong"])
+        self.assertEqual({c["body"].split("**")[1]: c["profile"] for c in report["comments"]},
+                         {"Early": None, "Raised": "scout", "Vague": None, "Unknown": None, "Own": None})
+        self.assertEqual(report["rejected"], [])
+
     async def test_an_allowed_model_is_used(self):
         await self.review("profile_models: ['fake:huge']", reviewer=[[("spawn_agent", dict(profile="scout", task="x"))], "Done."],
                           scout=["ok"], profiles=dict(scout=dict(model="fake:huge")))

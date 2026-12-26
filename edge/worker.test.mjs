@@ -206,6 +206,7 @@ test("a chip is drawn for any model name and nothing else gets in", async () => 
   assert.match(plain, /<title>Qwen_3:8b<\/title>/);
   assert.doesNotMatch(plain, /scale|undefined|NaN/);
   assert.doesNotMatch(await (await get("/chips/constructor/x.svg")).text(), /scale/);
+  assert.match(await (await get("/chips/profile/product.svg")).text(), /<title>product profile<\/title>/);
   for (const path of ["/chips/openai/%3Cscript%3E.svg", "/chips/openai/a b.svg", "/chips/openai/.png", "/chips/x.svg", "/chips/openai/" + "a".repeat(81) + ".svg"])
     assert.equal((await get(path)).status, 404, path);
 });

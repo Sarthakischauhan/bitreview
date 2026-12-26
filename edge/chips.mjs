@@ -1,4 +1,4 @@
-// Draws the model name of a finding in the pixel font of assets/chips. GitHub comments cannot load a font, only images.
+// Draws the model or the profile behind a finding in the pixel font of assets/chips. GitHub comments cannot load a font, only images.
 // Logos from @lobehub/icons-static-svg (MIT), on a 24 by 24 grid.
 
 // Five rows for each letter.
@@ -13,7 +13,7 @@ const FONT = {
   "Z": "### ..# .#. #.. ###", "0": "### #.# #.# #.# ###", "1": "##. .#. .#. .#. ###", "2": "### ..# ### #.. ###",
   "3": "### ..# .## ..# ###", "4": "#.# #.# ### ..# ..#", "5": "### #.. ##. ..# ##.", "6": "### #.. ### #.# ###",
   "7": "### ..# ..# ..# ..#", "8": "### #.# ### #.# ###", "9": "### #.# ### ..# ###", "-": ".. .. ## .. ..",
-  ".": ". . . . #", "_": "... ... ... ... ###", ":": ". # . # ."
+  " ": ".. .. .. .. ..", ".": ". . . . #", "_": "... ... ... ... ###", ":": ". # . # ."
 };
 
 const LOGOS = {
@@ -29,8 +29,9 @@ export function chip(pathname) {
   const [, maker, name] = NAME.exec(pathname) ?? [];
   if (!name) return new Response(null, {status: 404});
   const logo = Object.hasOwn(LOGOS, maker) && LOGOS[maker];
+  const label = maker === "profile" ? `${name} profile` : name;
   let x = logo ? 13 : 3, text = "";
-  for (const letter of name.toUpperCase()) {
+  for (const letter of label.toUpperCase()) {
     const rows = FONT[letter].split(" ");
     rows.forEach((row, y) => {
       for (const run of row.matchAll(/#+/g)) text += `M${x + run.index} ${y + 2}h${run[0].length}v1h-${run[0].length}z`;
@@ -38,7 +39,7 @@ export function chip(pathname) {
     x += rows[0].length + 1;
   }
   const width = x + 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 10" width="${width * 2}" height="20"><title>${name}</title>` +
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 10" width="${width * 2}" height="20"><title>${label}</title>` +
     `<g shape-rendering="crispEdges"><path fill="#57606A" d="M1 0h${width - 2}v1h1v8h-1v1H1v-1H0V1h1z"/><path fill="#FFF" d="${text}"/></g>` +
     (logo ? `<path fill="#FFF" fill-rule="evenodd" transform="translate(3 .75) scale(.3333)" d="${logo}"/>` : "") + "</svg>";
   return new Response(svg, {headers: {

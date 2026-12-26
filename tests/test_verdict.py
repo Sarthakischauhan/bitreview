@@ -164,6 +164,15 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("1 new bug so far", self.during[-1])
         self.assertIn("1 open bug to fix before merging", github.overview)
 
+    def test_a_profile_is_credited_only_for_what_this_review_found(self):
+        github, asked = GitHub(), dict(helpers=[dict(profile="product")])
+        self.review(github, dict(bug("medium", "First"), profile="product"), session=asked)
+        self.assertIn("asked `product` (drove 1 finding)", github.overview)
+        self.push(github, "b")
+        self.review(github, session=asked)
+        self.assertIn("First<br><sub>product profile</sub>", github.overview)
+        self.assertRegex(github.overview, "asked `product`\n")
+
     def test_clean_pull_request_is_approved(self):
         github = GitHub()
         self.assertEqual(self.review(github), ["APPROVED"])

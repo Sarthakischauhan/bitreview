@@ -21,6 +21,7 @@ class Result:
     labels: list = field(default_factory=list)
     settled: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
+    helpers: list = field(default_factory=list)
     reviewed: int = 0
     unread: int = 0
 
@@ -72,4 +73,4 @@ async def review(pr, files, record, sandbox, started, found=None):
         review=report.get("review") or pr.get("so_far") or (None if stopped else report["summary"]),
         comments=[dict(c, model=session.get("model")) for c in report["comments"]], model=session.get("model"),
         labels=report.get("labels") or [], settled=report.get("settled") or [], warnings=warnings - {None},
-        reviewed=len(files) - unread, unread=unread)
+        helpers=[who["profile"] for who in session.get("helpers") or ()], reviewed=len(files) - unread, unread=unread)

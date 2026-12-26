@@ -94,16 +94,16 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
     lead = profiles[LEAD]
     prover = Prover(codebase.shell) if codebase.shell else None
     name, _ = choose("review", model, lead)
+    team = None
+    if lead.allows("spawn_agent") and budget.subagents != 0:
+        team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"),
-                        found and (lambda finding: found(dict(finding, model=name))))
+                        found and (lambda finding: found(dict(finding, model=name))), team.answers if team else {})
     ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
     explore = [*codebase.tools, *([bash.tool()] if bash else [])]
     tools = [*(tool for tool in explore if lead.allows(tool.name)),
              diff.tool(), reporter.tool(), ending.tool()]
-    team = None
-    if lead.allows("spawn_agent") and budget.subagents != 0:
-        team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     record = await run(
         model, REVIEW + SETTLE * bool(ending.open), data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
