@@ -63,7 +63,7 @@ def question(pull, pr, thread):
     finding = thread[0]
     return dict(
         question=thread[-1]["body"][:2000],
-        thread=[dict(role="reviewer" if m is finding else "user", body=presentation.plain(m.get("body"))[:2000])
+        thread=[dict(role="reviewer" if m is finding or mine([m]) else "user", body=presentation.plain(m.get("body"))[:2000])
                 for m in [finding, *thread[1:][-7:]]],
         path=finding.get("path"),
         diff_hunk=(finding.get("diff_hunk") or "")[:4000],

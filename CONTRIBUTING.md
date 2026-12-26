@@ -36,6 +36,14 @@ That reviews the pull request in one process, with no server or queue, and print
 
 `send` signs the event GitHub would send, so it needs no tunnel and no change to the app. A commit that was already reviewed is skipped.
 
+## Instant E2E and regression check
+
+Run the full-stack end-to-end, regression, architecture boundary, and Cloudflare Worker checks in one command (no API keys or network required):
+
+```sh
+.venv/bin/python -m tests.instant
+```
+
 ## Layout
 
 | Path | What it holds |

@@ -213,3 +213,29 @@ test("a chip is drawn for any model name and nothing else gets in", async () => 
   for (const path of ["/chips/openai/%3Cscript%3E.svg", "/chips/openai/a b.svg", "/chips/openai/.png", "/chips/x.svg", "/chips/openai/" + "a".repeat(81) + ".svg"])
     assert.equal((await get(path)).status, 404, path);
 });
+
+test("lease rejects oversized bodies, malformed JSON, and missing scope", async () => {
+  const leaseSig = (secret, body) => createHmac("sha256", secret).update("lease:" + body).digest("hex");
+  let forwarded = 0;
+  const env = {
+    QUEUE_SECRET: "queue",
+    OWNERS: {getByName: () => ({fetch: async () => { forwarded++; return Response.json({state: "claimed"}); }})},
+  };
+  const send = body => worker.fetch(new Request("https://worker.invalid/lease", {
+    method: "POST", body, headers: {"X-Garmrr-Lease": leaseSig("queue", body)},
+  }), env);
+  const now = Math.floor(Date.now() / 1000);
+  // Oversized body without a Content-Length header must still be rejected with 413.
+  assert.equal((await send("x".repeat(2049))).status, 413);
+  // Malformed signed JSON returns 400 instead of 500.
+  assert.equal((await send("{not json")).status, 400);
+  // Missing or non-string scope returns 400 instead of 500.
+  assert.equal((await send(JSON.stringify({action: "claim", timestamp: now}))).status, 400);
+  assert.equal((await send(JSON.stringify({action: "claim", timestamp: now, scope: ""}))).status, 400);
+  assert.equal((await send(JSON.stringify({action: "claim", timestamp: now, scope: 123}))).status, 400);
+  assert.equal(forwarded, 0);
+  // Valid signed lease request is forwarded to the Durable Object.
+  const ok = await send(JSON.stringify({action: "claim", timestamp: now, scope: "1:o/r:2"}));
+  assert.equal(ok.status, 200);
+  assert.equal(forwarded, 1);
+});
