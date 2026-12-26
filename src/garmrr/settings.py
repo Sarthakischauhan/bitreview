@@ -1,5 +1,6 @@
 """Process-local runtime settings, independent of repository-controlled policy."""
 
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Literal
 
 import yaml
 from core_ai import find_provider
-from pydantic import BaseModel, Field, PositiveFloat, PositiveInt
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveFloat, PositiveInt
 
 
 def provider_key_name(provider, values):
@@ -75,16 +76,14 @@ class Stage(Budget):
 
 class PullRequestLimits(StrictConfig):
     patch_chars: PositiveInt | None = 42000
-    batches: PositiveInt | None = None
-    context_files: PositiveInt | None = 5
     review_seconds: PositiveFloat | None = 1800
 
 
 class SandboxLimits(StrictConfig):
     commands: PositiveInt | None = None
-    lifetime_seconds: PositiveInt = 120
+    lifetime_seconds: PositiveInt = 2400
     workspace_seconds: PositiveInt = 3600
-    command_seconds: PositiveInt = 20
+    command_seconds: PositiveInt = 60
 
 
 class RunPolicy(StrictConfig):
@@ -92,15 +91,20 @@ class RunPolicy(StrictConfig):
     stages: dict[Literal["review", "answer"], Stage] = {}
     worker: PullRequestLimits = PullRequestLimits()
     sandbox: SandboxLimits = SandboxLimits()
+    subagents: NonNegativeInt | None = 6
+    profile_models: list[str] = []
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
-    request_chars: PositiveInt | None = None
     model_call_seconds: PositiveFloat | None = 120
 
     def model_post_init(self, context):
         for name, cfg in [("defaults", self.defaults), *self.stages.items()]:
             if ("provider" in cfg.model_fields_set) != ("model" in cfg.model_fields_set):
                 raise ValueError(f"{name} requires provider and model together")
+
+    def allowed(self, model):
+        """The model that a profile asks for, or None if whoever runs garmrr did not allow it."""
+        return model if model in self.profile_models else None
 
     def effort(self, stage):
         override = self.stages.get(stage)
@@ -118,7 +122,14 @@ class RunPolicy(StrictConfig):
 
 @lru_cache(maxsize=8)
 def read_policy(path):
-    return RunPolicy.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # Reviews no longer run in batches, but a policy written for them still has to load.
+    worker = data.get("worker") if isinstance(data, dict) else None
+    for section, key in ((data, "request_chars"), (worker, "batches"), (worker, "context_files")):
+        if isinstance(section, dict) and key in section:
+            del section[key]
+            logging.getLogger(__name__).warning("%s no longer does anything. Remove it from %s", key, path)
+    return RunPolicy.model_validate(data)
 
 
 def policy():

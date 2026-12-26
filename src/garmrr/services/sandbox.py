@@ -1,7 +1,7 @@
-"""One Fly Sprite per pull request: clone the commits, serve files, run tests, undo what they did.
+"""One Fly Sprite per pull request: clone the commits, run what the agent wants, undo it before a proof.
 
 PR code can use sudo in there, so nothing it touched is trusted. A checkpoint taken right after the
-clone is restored before the next read. Checkpoints live outside the guest, so code inside cannot edit them.
+clone is restored when a command asks for a fresh copy. Checkpoints live outside the guest, so code inside cannot edit them.
 """
 
 import asyncio
@@ -11,6 +11,7 @@ import logging
 import re
 import time
 from contextlib import AsyncExitStack, nullcontext, suppress
+from fnmatch import fnmatchcase
 from importlib.resources import files
 
 from garmrr.adapters.sandbox.shell import bounded
@@ -25,21 +26,31 @@ log = logging.getLogger(__name__)
 
 
 class Sandbox:
-    """The Sprite starts on first use, serves every batch and is deleted on exit."""
+    """The Sprite starts on first use, serves the whole review and is deleted on exit."""
 
-    def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext):
+    def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext, read=None):
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or ".." in repository:
             raise ValueError("Invalid repository")
         if not all(re.fullmatch("[0-9a-f]{40,64}", sha) for sha in (base, head)):
             raise ValueError("Invalid revision")
         self.source = dict(url=f"https://github.com/{repository}.git", base=base, head=head,
                            exclude=list(exclude), paths=list(paths))
-        self.token = token
+        self.token, self.read = token, read
+        self.texts = {}
         self.stack = AsyncExitStack()
         self.lock = asyncio.Lock()
         self.sprite = self.checkpoint = None
         self.dirty = False  # PR code ran since the last restore.
         self.failed = False
+
+    async def text(self, path, revision):
+        """The lines of a file as GitHub has them. Nothing that ran in the Sprite can change these."""
+        key = path, revision
+        if key not in self.texts:
+            hidden = any(fnmatchcase(path, p) for p in self.source["exclude"])
+            found = None if hidden else await asyncio.to_thread(self.read, self.source[revision], path)
+            self.texts[key] = (found or "").splitlines()
+        return self.texts[key]
 
     @property
     def lost(self):
@@ -70,7 +81,7 @@ class Sandbox:
         sprite = self.sprite = await self.stack.enter_async_context(create_sprite(policy().sandbox.workspace_seconds))
         await sprite.run("mkdir", "-p", HOME)
         await sprite.write(HOME + "/guest.py", files("garmrr.adapters.sandbox").joinpath("guest.py").read_bytes())
-        await sprite.write(HOME + "/repository.py", files("garmrr.agent.tools").joinpath("files.py").read_bytes())
+        await sprite.write(HOME + "/request", json.dumps(self.source).encode())
         await sprite.allow_network("github.com")
         # The token is revoked when this block ends, before any PR code can run.
         with self.token() as token:
@@ -79,26 +90,15 @@ class Sandbox:
                 # Sent as a file. The SDK puts exec arguments and env in the request URL.
                 await sprite.write(HOME + "/git-auth", (
                     f'[http "https://github.com/"]\n\textraheader = Authorization: Basic {basic}\n').encode())
-            await self.guest("clone", args=self.source, timeout=CLONE_SECONDS)
+            await sprite.run("python3", "-I", HOME + "/guest.py", timeout=CLONE_SECONDS)
         await sprite.allow_network()
         self.checkpoint = await sprite.checkpoint()
 
-    async def guest(self, op, timeout=30, **params):
-        encoded = base64.b64encode(json.dumps(dict(op=op, **params)).encode()).decode()
-        if len(encoded) > ARGUMENT:
-            await self.sprite.write(HOME + "/request", encoded.encode())
-            encoded = "@request"
-        return await self.sprite.run("python3", "-I", HOME + "/guest.py", encoded, timeout=timeout)
-
-    async def call(self, op, **params):
-        """Run a file tool against source that no PR code has touched."""
+    async def bash(self, command, fresh=False):
+        """Run a command in the checkout. fresh first undoes everything that earlier commands did."""
         async with self.lock:
-            if self.dirty:
+            if fresh and self.dirty:
                 await self.undo()
-            return await self.guest(op, **params)
-
-    async def bash(self, command):
-        async with self.lock:
             self.dirty = True
             seconds = policy().sandbox.command_seconds
             if len(command.encode()) > ARGUMENT:
@@ -113,7 +113,7 @@ class Sandbox:
             await self.sprite.write(HOME + "/stale", b"")
             await self.sprite.restore(self.checkpoint, RESTORE_SECONDS)
             until = min(started + RESTORE_SECONDS, self.sprite.deadline)
-            while not await self.sprite.succeeds("test", "!", "-e", HOME + "/stale", "-a", "-f", HOME + "/history.json"):
+            while not await self.sprite.succeeds("test", "!", "-e", HOME + "/stale", "-a", "-f", HOME + "/review/history.json"):
                 if time.monotonic() >= until:
                     raise TimeoutError("Sprite restore did not finish")
                 await asyncio.sleep(0.5)

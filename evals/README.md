@@ -9,7 +9,7 @@ Run these from the repository root with `src` importable (`pip install -e .` or 
 python -m evals.replay --mode diff --cassettes evals/cassettes/diff --cassette-mode record --out evals/results/diff.json
 # Replay them offline
 python -m evals.replay --mode diff --cassettes evals/cassettes/diff --out evals/results/diff.json
-# Same cases with read-only repository tools
+# Same cases with the code around them. Set EXECUTION_BACKEND=docker to give the agent a shell
 python -m evals.replay --mode tools --cassettes evals/cassettes/tools --cassette-mode record --out evals/results/tools.json
 # Per-PR and aggregate differences, missed defects and noise examples
 python -m evals.compare evals/results/diff.json evals/results/tools.json
@@ -21,7 +21,7 @@ Other options: `--case ID` (repeatable), `--split dev|heldout|all`, `--model`, `
 
 ## What a run does
 
-For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, batches files with the worker's limits, adds base context, then calls `garmrr.agent.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
+For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, then calls `garmrr.agent.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
 
 Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/agent/prompts/__init__.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
 

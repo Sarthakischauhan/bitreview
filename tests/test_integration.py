@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from evals import replay
-from garmrr.services.batches import review_batch
+from garmrr.services.session import review_files
 from tests.fixtures import played
 
 CASE = ["--case", "py-return-contract-caller"]
@@ -20,17 +20,19 @@ async def investigator(model, system, data, tools, limits, **runtime):
         calls.append({"name": name, "arguments": args})
         return await next(t for t in tools if t.name == name).execute(sink=None, args=args)
 
-    if any(t.name == "find_callers" for t in tools):
-        callers = await use("find_callers", symbol="find_rate")
-        assert "billing/invoice.py" in callers and "invoice_total" in callers, callers
-        text = await use("read_file", path="billing/invoice.py")
-        row = next(r for r in text.splitlines() if "find_rate(country)" in r)
-        assert "tests/test_invoice.py" in await use("find_related_tests", path="billing/invoice.py")
-        await use("read_base_version", path="billing/rates.py")
-        if any(t.name == "prove" for t in tools):
-            await use("prove", command="python -m unittest discover -s tests")
-        assert await use("report", path="billing/rates.py", line=11, severity="high", happens="ordinary", title="Every invoice now fails with a TypeError", explanation="invoice_total multiplies the result of find_rate, which is now a tuple.", fix="Return the rate alone and add a separate currency lookup.", evidence=[{"path": "billing/invoice.py", "revision": "head", "line": int(row.split(":")[1]),
-                          "code": row.split(": ", 1)[1]}]) == "accepted"
+    names = {t.name for t in tools}
+    if names & {"search_code", "bash"}:
+        row = "billing/invoice.py@head:6:     tax = amount * find_rate(country)"
+        if "search_code" in names:
+            assert row in await use("search_code", pattern="find_rate(")
+        else:
+            await use("bash", command="grep -rn 'find_rate(' .")
+        finding = dict(path="billing/rates.py", line=11, severity="high", happens="ordinary", title="Every invoice now fails with a TypeError", explanation="invoice_total multiplies the result of find_rate, which is now a tuple.", fix="Return the rate alone and add a separate currency lookup.", evidence=[{"path": "billing/invoice.py", "revision": "head", "line": int(row.split(":")[1]),
+                          "code": row.split(": ", 1)[1]}])
+        if "bash" in names:
+            refused = await use("report", **finding, test={"command": "python -m unittest discover -s tests"})
+            assert refused.startswith("refused: inconclusive"), refused
+        assert await use("report", **finding) == "accepted"
     usage = {"prompt_tokens": 1000, "completion_tokens": 200, "reasoning_tokens": 0, "total_tokens": 1200}
     return {"output_text": "find_rate returns a tuple.", "tool_calls": calls, "usage": usage}
 
@@ -49,7 +51,7 @@ class EndToEnd(unittest.TestCase):
         case = tools["cases"][0]
         self.assertIsNone(case["error"])
         self.assertEqual(case["grade"]["found"], ["tuple-return"])
-        self.assertIn("find_callers", [c["name"] for c in case["tool_calls"]])
+        self.assertIn("search_code", [c["name"] for c in case["tool_calls"]])
         self.assertEqual([c["mode"] for c in case["coverage"]], ["tools"])
 
 
@@ -63,10 +65,10 @@ class ProofInDocker(unittest.IsolatedAsyncioTestCase):
             "garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock, return_value="test result"
         ) as docker:
             payload = dict(case, snapshot=replay.snapshot(case, Path(tmp)), rules=[], guidance={},
-                           min_severity="medium", base_context={})
-            result = await review_batch(payload, replay.changed_files(*replay.trees(case)))
+                           min_severity="medium")
+            result = await review_files(payload, replay.changed_files(*replay.trees(case)))
             self.assertEqual(result["session"]["model"], "openai:gpt-5.4-mini")
             self.assertEqual(len(result["comments"]), 1)
             commands = [call.args for call in docker.await_args_list]
-            self.assertEqual([c[0] for c in commands], ["run", "exec", *["exec"] * 4, "rm"])
-            self.assertIn("unittest discover", commands[2][-1])
+            self.assertEqual([c[0] for c in commands], ["run", "exec", "exec", "rm", "run", "exec", *["exec"] * 4, "rm"])
+            self.assertTrue(any("unittest discover" in part for part in commands[6]))

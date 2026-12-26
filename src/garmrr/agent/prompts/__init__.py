@@ -12,4 +12,6 @@ def skill(name):
 
 
 REVIEW = load("review") + "\n\n# Writing the review\n\n" + skill("write-review")
+SETTLE = "\n\n# Earlier findings\n\n" + skill("settle-findings")
+HELPER = load("helper")
 ANSWER = load("answer")

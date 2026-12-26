@@ -3,11 +3,11 @@ import unittest
 
 import httpx
 
-from garmrr.adapters.github.content import base_context, guidance, load_config
+from garmrr.adapters.github.content import guidance, load_config
 from garmrr.models.commands import commands, focus, is_command
 from garmrr.models.diff import changes
-from garmrr.services.batches import batch_rules, select
-from tests.fixtures import encode, files
+from garmrr.services.session import file_rules, select
+from tests.fixtures import encode
 
 
 def load(config):
@@ -50,13 +50,13 @@ class ConfigTests(unittest.TestCase):
             ],
         }
         batch = lambda *names: [dict(filename=n) for n in names]
-        self.assertEqual(batch_rules(config, batch("api/v/x")), ["Base.", "Auth."])
-        self.assertEqual(batch_rules(config, batch("docs/a.md")), ["Base."])
+        self.assertEqual(file_rules(config, batch("api/v/x")), ["Base.", "Auth."])
+        self.assertEqual(file_rules(config, batch("docs/a.md")), ["Base."])
         self.assertEqual(
-            batch_rules(config, batch("m/1.sql", "api/a")),
+            file_rules(config, batch("m/1.sql", "api/a")),
             ["Base.", "Auth.", "Index.", "Lock."],
         )
-        self.assertEqual(batch_rules({}, batch("a")), [])
+        self.assertEqual(file_rules({}, batch("a")), [])
 
     def test_guidance(self):
         requested = []
@@ -147,8 +147,8 @@ class ConfigTests(unittest.TestCase):
         ):
             self.assertEqual(focus(body), expected)
 
-    def test_exclusions_and_budget(self):
-        batch, skipped, excluded = select(
+    def test_exclusions_and_files_without_a_patch(self):
+        chosen, skipped, excluded = select(
             [
                 dict(filename="gen/file", patch="x"),
                 dict(filename="logo"),
@@ -156,9 +156,9 @@ class ConfigTests(unittest.TestCase):
             ],
             {"exclude": ["gen/*"]},
         )
-        self.assertEqual((len(batch), skipped, excluded), (5, 1, 1))
+        self.assertEqual((len(chosen), skipped, excluded), (5, 1, 1))
 
-    def test_config_and_context(self):
+    def test_config_is_read_from_the_base_commit(self):
         from garmrr.adapters.github.content import load_config
 
         def handle(req):
@@ -177,10 +177,6 @@ class ConfigTests(unittest.TestCase):
             base_url="https://example.org", transport=httpx.MockTransport(handle)
         ) as api:
             self.assertFalse(load_config(api, "/repo", "base")["automatic"])
-            self.assertEqual(
-                base_context(api, "/repo", "base", files)["a.py"]["text"],
-                "def old(): pass",
-            )
 
     def test_anchor(self):
         _, anchors = changes(

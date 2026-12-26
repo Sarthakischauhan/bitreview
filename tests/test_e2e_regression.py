@@ -570,8 +570,9 @@ class InstantE2ERegressionTests(unittest.TestCase):
                 "evidence": [{"path": "cart.py", "revision": "head", "line": 2, "code": "return sum(items) / len(items)"}],
             })
             self.assertEqual(res, "accepted")
-            self.assertEqual(await by_name["label"].execute(sink=None, args={"names": ["bug"]}), "accepted")
-            await by_name["write_review"].execute(sink=None, args={"body": "Changes total() to compute an average."})
+            res = await by_name["finish"].execute(sink=None, args={
+                "review": "Changes total() to compute an average.", "labels": ["bug"]})
+            self.assertEqual(res, "accepted")
             return {"output_text": "done", "tool_calls": [], "usage": {"total_tokens": 120}}
 
         with played(reviewer):
@@ -612,7 +613,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
                 "fix": "Guard empty items.",
                 "evidence": [{"path": "cart.py", "revision": "head", "line": 2, "code": "return sum(items) / len(items)"}],
             })
-            await by_name["write_review"].execute(sink=None, args={"body": "Computes average."})
+            await by_name["finish"].execute(sink=None, args={"review": "Computes average."})
             return {"output_text": "done", "tool_calls": [], "usage": {}}
 
         with played(first_review):
@@ -628,14 +629,13 @@ class InstantE2ERegressionTests(unittest.TestCase):
             by_name = {t.name: t for t in tools}
             self.assertEqual(len(data.get("open_findings", [])), 1)
             fid = data["open_findings"][0]["id"]
-            res = await by_name["settle"].execute(sink=None, args={
+            res = await by_name["finish"].execute(sink=None, args={"review": "Guards empty carts.", "close": [{
                 "id": fid,
                 "outcome": "fixed",
                 "reason": "total() now guards empty items and returns 0.",
                 "evidence": [{"path": "cart.py", "revision": "head", "line": 2, "code": "return sum(items) / len(items) if items else 0"}],
-            })
+            }]})
             self.assertEqual(res, "accepted")
-            await by_name["write_review"].execute(sink=None, args={"body": "Guards empty carts."})
             return {"output_text": "done", "tool_calls": [], "usage": {}}
 
         with played(second_review):

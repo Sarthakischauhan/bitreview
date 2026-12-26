@@ -5,7 +5,7 @@ from core_harness import Addon, HarnessLimitExceeded
 
 class Refusals(Addon):
     name = "refusals"
-    MAX = 5
+    MAX = 8
 
     def __init__(self):
         self.count = 0

@@ -12,13 +12,13 @@ from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import guidance
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.github.snapshot import prepare
-from garmrr.agent.tools.label import MOST as MOST_LABELS
+from garmrr.agent.tools.finish import MOST_LABELS
 from garmrr.models import presentation, verdict
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
 from garmrr.models.diff import UNOPENED, shown_fix
 from garmrr.repositories.reviews import Reviews
-from garmrr.services.batches import Results, review_batches, select
+from garmrr.services import profiles, session
 from garmrr.services.feedback import findings, learn, still_open
 from garmrr.services.sandbox import Sandbox
 from garmrr.settings import Settings
@@ -74,21 +74,20 @@ async def run(target, config, record, since, full):
     pull, sha, publish = target.pull, target.sha, target.publish
     files = pull.files(target.base, sha)
     scope, since = incremental(target, files, since, full)
-    batches, skipped, excluded = select(scope, config)
-    if publish and batches:
+    chosen, skipped, excluded = session.select(scope, config)
+    if publish and chosen:
         target = replace(target, overview=await announce(target))
-    pr = agent_input(target, config, record["id"], batches, since)
-    results = Results(record["batches"], review=presentation.about(target.shown) if since else None)
-    machine, whole_code = open_source(target, pr, batches)
+    pr = agent_input(target, config, record["id"], chosen, since)
+    machine, whole_code = open_source(target, pr, chosen)
     async with machine as sandbox:
-        await review_batches(pull, pr, batches, config, results, sandbox, started)
+        results = await session.review(pr, chosen, record, sandbox, started) if chosen else session.Result(review=pr["so_far"])
     comments = rank(unseen(pull, results.comments) if publish and results.comments else results.comments)
-    current = None if results.stale else pull.fetch()
-    if not current or current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
+    current = pull.fetch()
+    if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
         record["status"] = "stale"
         return
 
-    skipped += results.skipped + max(0, current.get("changed_files", len(files)) - len(files))
+    skipped += results.unread + max(0, current.get("changed_files", len(files)) - len(files))
     incomplete = bool(skipped or results.warnings)
     earlier = verdict.completed([r.get("body") or "" for r in target.reviews] + [target.shown])
     patchy = bool(since and since not in earlier)
@@ -108,15 +107,15 @@ async def run(target, config, record, since, full):
 
     notes = presentation.notes(
         sha, since, results.reviewed, warnings=sorted(results.warnings), skipped=skipped, excluded=excluded,
-        images=sum(f["patch"].startswith(UNOPENED) for batch in batches for f in batch),
-        patches_only=batches and not whole_code, patchy=patchy, known=before is not None)
+        images=sum(f["patch"].startswith(UNOPENED) for f in chosen),
+        patches_only=chosen and not whole_code, patchy=patchy, known=before is not None)
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
         results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge,
         settled and presentation.closed(settled, pr["html_url"]))
     if not publish:
         show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled))
-    elif batches or skipped:
+    elif chosen or skipped:
         event, labels = await post(target, comments, settled, event, body, labels)
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
@@ -151,15 +150,17 @@ def incremental(target, files, since, full):
     return (files, None) if names is None else ([f for f in files if f["filename"] in names], since)
 
 
-def agent_input(target, config, review_id, batches, since):
+def agent_input(target, config, review_id, files, since):
     """The pull request plus what the repository and its team have told garmrr."""
     pull = target.pull
     pr = dict(target.pr, review_id=review_id, min_severity=config.get("min_severity", "medium"),
-              exclude=config.get("exclude", []), open_findings=[], focus=target.focus)
+              exclude=config.get("exclude", []), open_findings=[], focus=target.focus,
+              rules=session.file_rules(config, files), so_far=presentation.about(target.shown) if since else None)
     if not since:  # Choosing labels takes the whole pull request.
         pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
-    if batches:
+    if files:
         pr["guidance"] = guidance(pull.api, pull.root, target.base, config.get("guidance", GUIDANCE))
+        pr["profiles"], pr["notes"] = profiles.load(pull, target.base)
         prior, pr["rejected"] = learn(pull, target.store)
         pr["prior"] = prior[-50:]
         # A finding on this very commit cannot have been fixed yet, but a reply may show that it was wrong.
@@ -170,17 +171,17 @@ def agent_input(target, config, review_id, batches, since):
     return pr
 
 
-def open_source(target, pr, batches):
+def open_source(target, pr, files):
     """Where the agent reads the whole code. Returns the sandbox to enter, if any, and whether there is any code.
 
-    One Sprite serves every batch and is deleted before anything is posted.
+    The Sprite is deleted before anything is posted.
     """
     settings = Settings.load()
-    if not settings.repo_tools or not batches:
+    if not settings.repo_tools or not files:
         return nullcontext(), False
-    pull, names = target.pull, [f["filename"] for batch in batches for f in batch]
+    pull, names = target.pull, [f["filename"] for f in files]
     if settings.backend == "sprites":
-        return Sandbox(pull.repo, target.base, target.sha, pr["exclude"], names, target.token), True
+        return Sandbox(pull.repo, target.base, target.sha, pr["exclude"], names, target.token, pull.text), True
     if snapshot := prepare(pull.api, pull.repo, target.base, target.sha, names, pr["exclude"]):
         pr["snapshot"] = snapshot
     return nullcontext(), bool(snapshot)

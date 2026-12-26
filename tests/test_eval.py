@@ -250,11 +250,12 @@ class Runner(unittest.TestCase):
         args = replay.parser().parse_args(["--cassette-mode", "live"])
 
         async def review(model, pr, files, *_):
-            return {"summary": "s", "comments": []}
+            return {"summary": "s", "comments": [], "unread": ["big.txt"]}
 
         with patch("garmrr.agent.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
-        self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
+        self.assertEqual((out["files"], out["excluded"], out["skipped"]),
+                         (["README.md", "big.txt"], ["docs/config.md"], ["big.txt"]))
 
     def test_a_defect_on_a_removed_line_is_matched(self):
         defect = {"id": "d", "path": "guard.py", "lines": [2], "side": "LEFT", "root_cause": "r"}

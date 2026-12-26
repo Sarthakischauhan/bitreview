@@ -6,21 +6,22 @@ from contextlib import aclosing
 from time import monotonic
 
 import core_ai
-from core_harness import CoreHarness, HarnessConfig, HarnessLimitExceeded
+from core_harness import CompactionAddon, CoreHarness, HarnessConfig, HarnessLimitExceeded
 
 from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
 from garmrr.agent.addons.journal import Journal
 from garmrr.agent.addons.refusals import Refusals
+from garmrr.agent.addons.subagents import Subagents
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
-from garmrr.agent.prompts import ANSWER, REVIEW
-from garmrr.agent.tools.label import Labeler
-from garmrr.agent.tools.prove import Prover
-from garmrr.agent.tools.report import Reporter
-from garmrr.agent.tools.settle import Settler
-from garmrr.agent.tools.write_review import Writer
+from garmrr.agent.profiles import BUNDLED, LEAD
+from garmrr.agent.prompts import ANSWER, REVIEW, SETTLE
+from garmrr.agent.tools.bash import Bash
+from garmrr.agent.tools.finish import Finish
+from garmrr.agent.tools.read_diff import ReadDiff
+from garmrr.agent.tools.report import Prover, Reporter
 from garmrr.models.comment import rank, summarize
-from garmrr.models.diff import review_input
+from garmrr.models.diff import fitting, review_input
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
 
@@ -29,13 +30,15 @@ class OutOfQuota(RuntimeError):
     """The model account cannot pay for more calls, so trying again is pointless."""
 
 
-async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None):
-    """Run one session and return its record.
+async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None, addons=()):
+    """Run one session and return its record. A profile adds who the agent is to the prompt.
 
     outcome() adds what the tools collected. With it, a session that hits a limit still returns, and stopped names the limit.
     """
     config, settings = policy(), Settings.load()
     model, effort = settings.stage_model(stage, model), config.effort(stage)
+    if profile:
+        prompt, model, effort = profile.introduce(prompt), config.allowed(profile.model) or model, profile.effort or effort
     started = monotonic()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
@@ -48,7 +51,8 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
                 reasoning_effort=effort,
                 system_prompt=prompt,
                 tools=list(tools),
-                addons=[Trace(), Refusals(), Watchdog(config.model_call_seconds), Journal(settings.session_dir)],
+                addons=[Trace(), Refusals(), CompactionAddon(), Watchdog(config.model_call_seconds),
+                        Journal(settings.session_dir), *addons],
                 config=HarnessConfig(**(config.limits(stage) if limits is None else limits)),
                 session_id=uuid.uuid4().hex,
             )
@@ -75,46 +79,50 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
 
 
 async def review(model, pr, files, codebase, seconds=None):
-    """Review one batch of changed files. codebase is what the agent can read and run, see services/codebase.py.
+    """Review changed files in one session. codebase is what the agent can read and run, see services/codebase.py.
 
     seconds is the time left for this pull request. Findings made before it runs out are kept.
     """
-    data, anchors = review_input(pr, files)
     budget = policy()
-    if budget.request_chars is not None and len(json.dumps(data)) > budget.request_chars:
-        raise ValueError("Patch exceeds budget")
+    shown, rest = fitting(files, budget.worker.patch_chars)
+    data, anchors = review_input(pr, shown, rest)
     limits = budget.limits("review")
-    # The call budget covers exploration only, so a confirmed bug can always be reported.
-    limits.pop("max_tool_calls")
+    diff = ReadDiff(files, rest, limits["tool_result_max_chars"])
+    # The call budget covers exploration only, so a bug can always be reported.
+    calls = limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
+    profiles = pr.get("profiles") or BUNDLED
+    lead = profiles[LEAD]
     prover = Prover(codebase.shell) if codebase.shell else None
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"))
-    writer = Writer()
-    labeler = Labeler(pr.get("available_labels") or ())
-    settler = Settler(pr.get("open_findings") or (), codebase.cite)
-    tools = [*codebase.tools, *([prover.tool()] if prover else []), reporter.tool(), writer.tool(),
-             *([labeler.tool()] if labeler.names else []), *([settler.tool()] if settler.open else [])]
+    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
+    bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
+    explore = [*codebase.tools, *([bash.tool()] if bash else [])]
+    tools = [*(tool for tool in explore if lead.allows(tool.name)),
+             diff.tool(), reporter.tool(), ending.tool()]
+    team = None
+    if lead.allows("spawn_agent") and budget.subagents != 0:
+        team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     record = await run(
-        model, REVIEW, data, tools, limits, "review", outcome=lambda: dict(
+        model, REVIEW + SETTLE * bool(ending.open), data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
-            files_read=len(codebase.reads), proofs=len(prover.proofs) if prover else 0, review=writer.text,
-            labels=labeler.picked, settled=settler.settled,
-        ),
+            proofs=len(prover.proofs) if prover else 0, review=ending.review,
+            labels=ending.labels, settled=ending.settled, unread=diff.unread, helpers=team.sessions if team else [],
+        ), profile=lead, addons=[team] if team else [],
     )
     # Replayed sessions have no live tools, so findings always come from the record.
     outcome = record["outcome"]
-    coverage = dict(mode=codebase.mode, tool_calls=len(record.get("tool_calls") or ()),
-                    files_read=outcome["files_read"], proofs=outcome["proofs"])
+    coverage = dict(mode=codebase.mode, tool_calls=len(record.get("tool_calls") or ()), proofs=outcome["proofs"])
     if codebase.warning:
         coverage["warning"] = codebase.warning
     session = dict(model=record["model"], session=record.get("session_id"), elapsed=record.get("elapsed"),
-                   usage=record.get("usage", {}))
+                   usage=record.get("usage", {}), helpers=outcome.get("helpers") or [])
     stopped = record.get("stopped")
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
     return dict(summary=summarize(summary), review=outcome.get("review"), labels=outcome.get("labels") or [],
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
-                settled=outcome.get("settled") or [],
+                settled=outcome.get("settled") or [], unread=outcome.get("unread") or [],
                 coverage=coverage, session=session)
 
 

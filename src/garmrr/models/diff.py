@@ -121,18 +121,32 @@ def patch_lines(patches):
     return found
 
 
-def review_input(pr, files):
-    patches, anchors = changes(files)
+def fitting(files, room):
+    """Split files into those whose patches fit in this many characters together, and the rest. None means no limit."""
+    shown, rest = [], []
+    for file in files:
+        size = len(file.get("patch") or "")
+        (shown if room is None or size <= room else rest).append(file)
+        if room is not None and size <= room:
+            room -= size
+    return shown, rest
+
+
+def review_input(pr, files, rest=()):
+    """What the agent is told first, and every line that can hold a comment. rest are changed files it has to open."""
+    patches = changes(files)[0]
+    anchors = changes([*files, *rest])[1]
     data = dict(
         title=pr["title"],
         description=(pr.get("body") or "")[:3000],
         patches=patches,
         rules=pr.get("rules", []),
         guidance=pr.get("guidance", {}),
-        base_context=pr.get("base_context", {}),
         already_reported=pr.get("prior", []),
         rejected_feedback=pr.get("rejected", []),
     )
+    if rest:
+        data["more_files"] = [dict(path=f["filename"], rows=len(f["patch"].split("\n"))) for f in rest]
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
     if pr.get("open_findings"):

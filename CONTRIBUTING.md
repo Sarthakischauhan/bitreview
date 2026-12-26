@@ -53,7 +53,7 @@ Run the full-stack end-to-end, regression, architecture boundary, and Cloudflare
 | [`src/garmrr/api/`](src/garmrr/api/README.md) | The one route, `/jobs` |
 | [`src/garmrr/cli/`](src/garmrr/cli/README.md) | The `garmrr` command |
 | [`src/garmrr/services/`](src/garmrr/services/README.md) | What garmrr does: decide on a review, run it, post it, answer replies |
-| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, skills, tools, addons and the file that runs them |
+| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, profiles, skills, tools, addons and the file that runs them |
 | [`src/garmrr/adapters/`](src/garmrr/adapters/README.md) | Outside systems: GitHub, sandboxes, Cloudflare, Langfuse |
 | [`src/garmrr/repositories/`](src/garmrr/repositories/README.md) | Everything stored in SQLite |
 | [`src/garmrr/models/`](src/garmrr/models/README.md) | Data and rules with no I/O, and all wording |

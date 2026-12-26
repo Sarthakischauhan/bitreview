@@ -12,9 +12,9 @@
 | GPT-5.4 mini | 100 reviews averaging 50k input and 3k output tokens across all stages | $5.10 |
 | Example total | 100 reviews with one sandbox each | **$5.20** |
 
-Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on all batches and stages combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
+Illustrative prices in USD, excluding taxes, extra network traffic, cold storage, retries and unrelated workspace use. One push can start another review. Cost depends on the session, its helpers and replies combined. At 200k input and 10k output per review, 100 reviews cost $19.50 in model calls alone. Uncapped runs can exceed these examples. Check the provider dashboards and set spending alerts before opening the app to outside contributors.
 
-Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every review starts one Sprite, however many batches it has. Recalculate using the full workspace lifetime and number of batches.
+Recalculate using input tokens × $0.75/million plus output tokens × $4.50/million. Sandbox rates are $0.0385/CPU-hour, $0.021875/GB-hour RAM and $0.000683/GB-hour hot disk. Render logs report stage usage and Sprite elapsed wall time. Use Fly metering for actual resource consumption. Every review starts one Sprite, which its helpers share. Recalculate using the full workspace lifetime.
 
 [Render Free](https://render.com/docs/free) · [Queue pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [Fly Sprites rates](https://fly.io/sprites/) · [Model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
@@ -99,7 +99,7 @@ npx wrangler@4 secret put ALERT_URL --config edge/wrangler.jsonc
 
 1. Stop any local containers. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
 2. Open a non-draft PR with a simple regression. Expect 202 in GitHub, a queue delivery and a finished dry run in the Render logs. Dry runs use model credits. Each finding appears in the logs as a `dry run finding` line. No GitHub comment should appear.
-3. Use a change that a short test can catch, so the agent has a reason to call `prove`. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite can reach only github.com while cloning and nothing afterwards. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
+3. Use a change that a short test can catch, so the agent has a reason to test it. Check Render logs for matching creating/deleted Sprite names and check Fly usage. A patch-only fallback or a review with no proofs does not validate sandbox execution. A Sprite can reach only github.com while cloning and nothing afterwards. On failure, inspect Fly and remove any orphaned garmrr- Sprite. Never run an untrusted PR on the host.
 4. Wait until the queue drains. Set PUBLISH=true in Render, apply and wait for readiness. Keep the Blueprint in sync before a future resync. Comment `/garmrr full` on the test PR. Check that one review appears against the current commit, then redeliver the event to check deduplication. Check another event after 15 minutes of inactivity to test waking.
 5. To stop, deactivate the GitHub webhook, pause queue consumption and set PUBLISH=false. Drain or discard pending jobs deliberately before reactivating. Review Fly resources and revoke unused credentials.
 

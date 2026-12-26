@@ -7,8 +7,10 @@ Data and rules that work without the outside world: no network, files, database 
 | `job.py` | One piece of work from the queue |
 | `commands.py` | What people can tell garmrr in a comment |
 | `config.py` | The rules for `.garmrr.json` |
+| `profile.py` | The rules for a profile in `.agents/profiles/` |
 | `diff.py` | Patches: which lines can hold a comment, what changed since, which lines fixed a finding |
 | `evidence.py` | Whether the source really has the code that the agent quotes |
+| `proof.py` | The script for one run of a test, and what the exit codes prove. `report` runs it |
 | `comment.py` | A finding as a comment that GitHub accepts |
 | `verdict.py` | Whether a pull request looks safe to merge |
 | `presentation.py` | All wording and emoji that people see |

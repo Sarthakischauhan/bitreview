@@ -1,12 +1,12 @@
-"""Read review policy, guidance and base excerpts from a pinned commit."""
+"""Read review policy, guidance and files from a pinned commit."""
 
 import base64
 import json
-import re
+from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from garmrr.models.config import validate
-from garmrr.settings import policy
+from garmrr.models.profile import FOLDER
 
 
 def load_config(api, root, sha):
@@ -32,6 +32,16 @@ def read(api, root, sha, path):
     return base64.b64decode(item["content"]).decode(errors="replace")
 
 
+def profile_paths(api, root, sha):
+    """The path of each agent profile at this commit."""
+    response = api.get(f"{root}/contents/{FOLDER}", params={"ref": sha})
+    if response.status_code == 404:
+        return []
+    listed = response.raise_for_status().json()
+    paths = [PurePosixPath(item["path"]) for item in listed if item.get("type") == "file"] if isinstance(listed, list) else []
+    return sorted(path for path in paths if path.suffix in (".yaml", ".yml"))
+
+
 def guidance(api, root, sha, paths):
     found = {}
     budget = 8000
@@ -41,22 +51,3 @@ def guidance(api, root, sha, paths):
             found[path] = text[:budget]
             budget -= len(found[path])
     return found
-
-
-def base_context(api, root, sha, batch):
-    context = {}
-    for file in batch[:policy().worker.context_files]:
-        path = file["filename"]
-        match = re.search(r"^@@ -(\d+)", file["patch"], re.M)
-        if not match or int(match[1]) == 0:
-            continue
-        text = read(api, root, sha, path)
-        if text is None:
-            continue
-        lines = text.splitlines()
-        start = max(0, int(match[1]) - 41)
-        context[path] = {
-            "start": start + 1,
-            "text": "\n".join(lines[start : start + 100])[:4000],
-        }
-    return context

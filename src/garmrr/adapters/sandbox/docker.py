@@ -11,6 +11,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.settings import Settings, policy
 
+UPLOAD = 100_000_000  # Bytes that garmrr copies into a container.
+
 
 async def docker(*args, data=None):
     process = await asyncio.create_subprocess_exec(
@@ -47,9 +49,10 @@ async def docker_shell(data, budget):
         )
 
         async def execute(command):
-            return await docker(
-                "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
-            )
+            async with asyncio.timeout(budget.command_seconds + 4):  # A process left in the background holds the output open.
+                return await docker(
+                    "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
+                )
 
         yield execute
     finally:
@@ -64,35 +67,43 @@ async def docker_shell(data, budget):
 
 
 def archive(repository):
+    entries = [(repository.locate(revision, name)[1], f"{revision}/{name}")
+               for revision in ("base", "head") for name in repository.files(revision)]
+    if repository.history and repository.history.is_file():
+        entries.append((repository.history, "history.json"))
     stream = io.BytesIO()
     total = 0
     with tarfile.open(fileobj=stream, mode="w:gz") as bundle:
-        for revision in ("base", "head"):
-            for name in repository.files(revision):
-                _, path = repository.locate(revision, name)
-                total += path.stat().st_size
-                if total > 100_000_000:
-                    raise ValueError("sandbox upload budget exceeded")
-                bundle.add(path, arcname=revision + "/" + name, recursive=False)
+        for path, name in entries:
+            total += path.stat().st_size
+            if total > UPLOAD:
+                raise ValueError("sandbox upload budget exceeded")
+            bundle.add(path, arcname=name, recursive=False)
     return stream.getvalue()
 
 
 @asynccontextmanager
 async def lazy_shell(repository):
-    """Yield run(command), or None unless Docker is enabled. The container starts on first use."""
+    """Yield run(command, fresh=False), or None unless Docker is enabled.
+
+    The container starts on first use. fresh replaces it with a new one, without anything earlier commands did.
+    """
     if Settings.load().backend != "docker":
         yield None
         return
     budget = policy().sandbox
     remaining, run, lock = budget.commands, None, asyncio.Lock()
     async with AsyncExitStack() as stack:
-        async def shell(command):
+        async def shell(command, fresh=False):
             nonlocal remaining, run
             async with lock:
                 if remaining == 0:
                     raise RuntimeError("Sandbox command budget exhausted")
                 if remaining is not None:
                     remaining -= 1
+                if fresh and run is not None:
+                    await stack.aclose()
+                    run = None
                 if run is None:
                     data = await asyncio.to_thread(archive, repository)
                     run = await stack.enter_async_context(docker_shell(data, budget))

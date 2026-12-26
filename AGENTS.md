@@ -30,10 +30,12 @@ in the same change.
 
 ## What an agent is
 
-An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.py`, that gives them to Symphony's
-`CoreHarness` with a model and runs it. `src/garmrr/agent/` holds only those five.
+An agent is its `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/` and one file, `agent.py`, that gives them to Symphony's
+`CoreHarness` with a model and runs it. `src/garmrr/agent/` holds only those six.
 
-- Advice goes in a prompt or a skill. A rule that must hold goes in the tool that enforces it.
+- A prompt holds the rules of the job. A profile says who does it: its character, model and tools. A repository can
+  replace a profile, never a prompt, so nothing that must hold goes in a profile.
+- Advice goes in a profile, a prompt or a skill. A rule that must hold goes in the tool that enforces it.
 - Whatever the agent needs is handed to it. `services/codebase.py` opens the code and the sandbox.
 - Use what Symphony has before writing your own. What it lacks is an addon, a subclass of its `Addon`, in `addons/`.
 - It imports `models`, `settings` and `adapters/tracing.py`. No GitHub, sandbox or credentials.
@@ -43,7 +45,7 @@ An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.
 
 - Name a file after what it holds or does, in the words the code uses: `verdict.py`, `feedback.py`.
   Not after a role (`responder.py`, `helpers.py`, `manager.py`). If no plain name fits, the code belongs somewhere else.
-- A tool file has the name of its tool: `agent/tools/settle.py` holds `settle`.
+- A tool file has the name of its tool: `agent/tools/finish.py` holds `finish`.
 - An addon file has the name of its addon: `agent/addons/trace.py` holds `Trace`.
 - Python files use snake_case. Guides go in `docs/`. The root holds only what GitHub or a tool looks for there.
 
@@ -51,11 +53,13 @@ An agent is its `prompts/`, `skills/`, `tools/`, `addons/` and one file, `agent.
 
 ## Rules
 
-- The agent runs in one loop. Put a limit or check inside a tool, not in steps around model calls.
+- The agent runs in one loop and decides what to do in it. Put a limit or check inside a tool, not in steps around model
+  calls. That goes for helpers too: offer a profile, never run one on every review.
 - `services/sandbox.py` alone owns Sprites. The Sprite clones the repository itself.
 - Pull request code runs only in the sandbox and nothing it returns is trusted.
 - Limits live in `runs.yaml`. Reaching one posts what was found so far.
-- `agent/tools/files.py` is copied into the sandbox, so it stays one file using only the standard library.
+- `adapters/sandbox/guest.py` is copied into the Sprite, so it uses only the standard library.
+- With a sandbox the agent explores through `bash`. Do not add a tool for something a command can do.
 - Subtract before you add. No dead code, one-caller wrappers or second way to run the same thing.
 - Fix the root cause, not the symptom.
 - Validate outside data where it enters, then trust it inside.

@@ -8,7 +8,6 @@ from core_harness import HarnessConfig
 from pydantic import ValidationError
 
 from garmrr.agent.tools.files import RepoTools
-from garmrr.services.batches import select
 from garmrr.settings import STAGES, RunPolicy, policy
 
 
@@ -28,7 +27,7 @@ class RunPolicyTests(unittest.TestCase):
 defaults: {max_turns: 21, max_tokens: 80000}
 stages:
   review: {max_turns: null, max_tool_calls: 60}
-worker: {patch_chars: 4, batches: 1}
+worker: {patch_chars: 4}
 """)
             with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(path)):
                 self.assertEqual(policy().limits("answer")["max_turns"], 21)
@@ -36,14 +35,19 @@ worker: {patch_chars: 4, batches: 1}
                 self.assertIsNone(review.max_turns)
                 self.assertEqual(review.max_tool_calls, 60)
                 self.assertEqual(review.max_tokens, 80000)
-                files = [dict(filename="one", patch="abcde"), dict(filename="two", patch="xx")]
-                batches, skipped, _ = select(files, {})
-                self.assertEqual(batches, [[files[0]]])
-                self.assertEqual(skipped, 1)
+                self.assertEqual(policy().worker.patch_chars, 4)
+
+    def test_a_policy_from_before_single_session_reviews_still_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "operator.yaml"
+            path.write_text("request_chars: 9\nworker: {batches: 2, context_files: 5, patch_chars: 4}\n")
+            with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(path)), self.assertLogs("garmrr.settings", "WARNING") as logs:
+                self.assertEqual(policy().worker.patch_chars, 4)
+            self.assertEqual(len(logs.output), 3)
 
     def test_invalid_operator_settings(self):
         for data in ({"defaults": {"max_turns": 0}}, {"stages": {"typo": {}}},
-                     {"worker": {"batches": True}}, {"max_tuns": 5}):
+                     {"worker": {"patch_chars": True}}, {"max_tuns": 5}):
             with self.assertRaises(ValidationError):
                 RunPolicy.model_validate(data)
 

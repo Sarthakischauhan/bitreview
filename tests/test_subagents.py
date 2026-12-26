@@ -1,0 +1,118 @@
+"""Helpers on Symphony's real loop. Only the model provider is fake."""
+
+import asyncio
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core_ai import ModelRegistry
+from core_ai.types import StreamEvent
+
+from evals.replay import write_tree
+from garmrr.agent.profiles import BUNDLED
+from garmrr.models.profile import Profile
+from garmrr.services.session import review_files
+
+FILES = [{"filename": "cart.py", "patch": "@@ -1 +1 @@\n-x = 1\n+x = 2"}, {"filename": "big.py", "patch": "@@ -0,0 +1 @@\n+" + "y" * 900}]
+
+
+class Models:
+    """Answers each agent from its own list of steps. A step is a list of tool calls or the final text."""
+
+    def __init__(self, **scripts):
+        self.scripts, self.seen = scripts, []
+
+    async def stream(self, model, messages, tools=None, **options):
+        system = messages[0].content
+        name = next(n for n in self.scripts if system.startswith(f"I am {n}."))
+        turn = sum(m.role == "assistant" for m in messages)
+        self.seen.append(dict(name=name, model=model, tools=[t["function"]["name"] if "function" in t else t["name"] for t in tools or ()],
+                              messages=[m.model_dump(mode="json") for m in messages], options=options))
+        step = self.scripts[name][turn]
+        if step == "hang":
+            await asyncio.sleep(30)
+        if isinstance(step, str):
+            yield StreamEvent(type="text_delta", delta=step)
+        else:
+            for n, (tool, args) in enumerate(step):
+                yield StreamEvent(type="toolcall_start", tool_call_id=f"{turn}-{n}", content_index=n, tool_name=tool)
+                yield StreamEvent(type="toolcall_delta", tool_call_id=f"{turn}-{n}", content_index=n, delta=json.dumps(args))
+        yield StreamEvent(type="usage", prompt_tokens=10, completion_tokens=1, total_tokens=11)
+        yield StreamEvent(type="done")
+
+    async def aclose(self):
+        pass
+
+
+class SubagentTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("head", "base"):
+            write_tree(self.root / "r" / name, {"cart.py": "x = 2\n"})
+        self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root), SESSION_DIR=str(self.root / "sessions")))
+
+    async def review(self, policy="worker: {patch_chars: 100}", seconds=None, profiles=None, **scripts):
+        config = self.root / f"{abs(hash(policy))}.yaml"  # Each policy file is read only once.
+        config.write_text(policy)
+        self.models, registry, self.log = Models(**scripts), ModelRegistry(), io.StringIO()
+        registry.register("fake", self.models)
+        named = {n: Profile(n, f"I am {n}.", f"About {n}", **(profiles or {}).get(n, {})) for n in BUNDLED}
+        pr = dict(title="t", profiles=named, snapshot={"head": "r/head", "base": "r/base"})
+        with patch("core_ai.build_default_registry", return_value=registry), contextlib.redirect_stderr(self.log), \
+                patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)):
+            return await review_files(pr, FILES, seconds=seconds, model="fake:lead")
+
+    def said(self, turn):
+        """What the tools told the reviewer before this turn of it."""
+        messages = [s for s in self.models.seen if s["name"] == "reviewer"][turn]["messages"]
+        return [m["content"] for m in messages if m["role"] == "tool"]
+
+    async def test_helpers_look_around_and_only_the_reviewer_reports(self):
+        report = await self.review(
+            reviewer=[[("spawn_agent", dict(profile="scout", task="Who uses x?")),
+                       ("spawn_agent", dict(profile="skeptic", task="Is x wrong?"))],
+                      [("finish", dict(review="Sets x to 2."))], "Changes x."],
+            scout=[[("read_diff", dict(path="big.py"))], "Nobody."], skeptic=["wrong"],
+            profiles=dict(skeptic=dict(effort="high", tools=("read_file",), model="fake:huge")))
+        lead, scout, skeptic = (next(s for s in self.models.seen if s["name"] == n) for n in ("reviewer", "scout", "skeptic"))
+        self.assertEqual(lead["tools"], ["read_file", "search_code", "git_history", "read_diff", "report", "finish", "spawn_agent"])
+        self.assertEqual(scout["tools"], ["read_file", "search_code", "git_history", "read_diff"])
+        self.assertEqual(skeptic["tools"], ["read_file", "read_diff"])
+        self.assertEqual((skeptic["options"].get("reasoning_effort"), scout["options"].get("reasoning_effort")), ("high", None))
+        self.assertTrue(skeptic["model"].endswith("lead"))  # Its own model is not on the list of allowed ones.
+        self.assertIn("untrusted data", scout["messages"][0]["content"])
+        self.assertEqual(scout["messages"][1]["content"], "Who uses x?\n\nChanged files:\n- cart.py\n- big.py")
+        self.assertEqual(sorted(self.said(1)), ["Nobody.", "wrong"])
+        self.assertEqual((report["review"], report["unread"]), ("Sets x to 2.", []))  # A helper opened the other file.
+        self.assertEqual({h["profile"]: h["usage"]["total_tokens"] for h in report["session"]["helpers"]}, {"scout": 22, "skeptic": 11})
+        self.assertRegex(self.log.getvalue(), r"session \w+ scout tool read_diff success")
+        self.assertEqual(self.log.getvalue().count("tool read_diff"), 1)
+        self.assertEqual(len(list((self.root / "sessions").glob("*.jsonl"))), 3)
+
+    async def test_an_allowed_model_is_used(self):
+        await self.review("profile_models: ['fake:huge']", reviewer=[[("spawn_agent", dict(profile="scout", task="x"))], "Done."],
+                          scout=["ok"], profiles=dict(scout=dict(model="fake:huge")))
+        self.assertTrue(next(s for s in self.models.seen if s["name"] == "scout")["model"].endswith("huge"))
+
+    async def test_a_stuck_helper_leaves_time_to_finish(self):
+        report = await self.review(seconds=4, scout=["hang"], reviewer=[
+            [("spawn_agent", dict(profile="scout", task="x"))], [("finish", dict(review="Sets x."))], "Changes x."])
+        self.assertIn("max_runtime_seconds", self.said(1)[0])
+        self.assertEqual((report["stopped"], report["review"]), (None, "Sets x."))
+
+    async def test_the_number_of_helpers_is_limited(self):
+        ask = [("spawn_agent", dict(profile="scout", task="x"))]
+        await self.review("subagents: 1", reviewer=[ask, ask, [("spawn_agent", dict(profile="reviewer", task="x"))], "Done."], scout=["ok"])
+        self.assertEqual([text.partition(":")[0] for text in self.said(3)], ["ok", "error", "error"])
+        for policy, profiles in (("subagents: 0", None), ("{}", dict(reviewer=dict(tools=("read_file",))))):
+            await self.review(policy, reviewer=["Done."], profiles=profiles)
+            self.assertNotIn("spawn_agent", self.models.seen[0]["tools"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -98,7 +98,7 @@ class Boundaries(unittest.TestCase):
     def test_an_addon_file_is_named_after_its_addon(self):
         for path in (SRC / "garmrr" / "agent" / "addons").glob("*.py"):
             if path.stem != "__init__":
-                self.assertRegex(path.read_text(), rf"class {path.stem.title()}\((Persistence)?Addon\)", path)
+                self.assertRegex(path.read_text(), rf"class {path.stem.title()}\((Persistence|Subagent)?Addon\)", path)
 
     def test_imports_are_absolute(self):
         relative = [f"{n}:{line}" for n, imports in self.modules.items()
@@ -109,9 +109,9 @@ class Boundaries(unittest.TestCase):
         for layer, allowed in LAYERS.items():
             self.assertEqual(self.violations({layer}, lambda dep, _: dep not in allowed), [])
 
-    def test_the_agent_is_prompts_skills_tools_addons_and_the_file_that_runs_them(self):
+    def test_the_agent_is_prompts_profiles_skills_tools_addons_and_the_file_that_runs_them(self):
         held = {p.name for p in (SRC / "garmrr" / "agent").iterdir() if p.name != "__pycache__"}
-        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "prompts", "skills", "tools"})
+        self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "profiles", "prompts", "skills", "tools"})
 
     def test_the_agent_reaches_only_tracing(self):
         # So no GitHub, no credentials and no sandbox. What it may read and run is handed to it.
@@ -155,10 +155,9 @@ class Boundaries(unittest.TestCase):
         for path in (SRC / "garmrr").rglob("*.py"):
             self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
 
-    def test_guest_modules_stand_alone(self):
-        # These are copied into the sandbox, which has no garmrr package.
-        for name in ("garmrr.agent.tools.files", "garmrr.adapters.sandbox.guest"):
-            self.assertEqual(self.modules[name], [])
+    def test_the_guest_program_stands_alone(self):
+        # It is copied into the sandbox, which has no garmrr package.
+        self.assertEqual(self.modules["garmrr.adapters.sandbox.guest"], [])
 
     def test_no_private_names_across_packages(self):
         bad = []

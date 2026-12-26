@@ -27,7 +27,7 @@ garmrr = "garmrr.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-garmrr = ["runs.yaml", "agent/prompts/*.md", "agent/skills/*/SKILL.md"]
+garmrr = ["runs.yaml", "agent/prompts/*.md", "agent/profiles/*.yaml", "agent/skills/*/SKILL.md"]
 
 [tool.ruff]
 line-length = 130

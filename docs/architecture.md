@@ -6,26 +6,31 @@ What happens to an event, what the agent can reach and where data goes. The [pac
 
 1. GitHub calls the Cloudflare Worker, which checks the signature and puts the event on a Queue. The Queue delivers it to `/jobs` on garmrr with a second signature.
 2. garmrr claims a 90-second lease for the pull request from a Durable Object and renews it while it works. Only one job per PR runs at a time. A job gets three attempts, or one if the model account is out of quota. Then garmrr says so in a comment on the pull request. See [failure behavior](render.md#failure-behavior-and-limits).
-3. The pull request service reads `.garmrr.json` from the base branch. It prepares pinned snapshots when `REPO_TOOLS=true`.
-4. The agent reviews each batch in one loop. It reads any file in base or head, tests ideas with `prove` when a sandbox is configured, and calls `report` for each bug. `report` checks the changed line, the quoted evidence, the proof id and earlier comments. A bug that takes a crash or unlucky timing is medium unless a proof reproduced it. A refusal goes back to the agent, which can correct it. Refusals are stored in the run report.
-5. garmrr filters exact repeats, ranks high severity first and publishes every eligible finding across batches. It checks the head between batches and again before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
+3. The pull request service reads `.garmrr.json` and the [profiles](usage.md#profiles) from the base branch. It prepares the code when `REPO_TOOLS=true`.
+4. One agent reviews the pull request in one session and decides itself what to open, run and test. It calls `report` for each bug. `report` checks the changed line, the quoted evidence and earlier comments, and runs the test if there is one. A bug that takes a crash or unlucky timing is medium unless a test reproduced it. A refusal goes back to the agent, which can correct it. Refusals are stored in the run report. `finish` hands in the text, the labels and the earlier findings to close.
+5. garmrr filters exact repeats, ranks high severity first and publishes every eligible finding. It checks the head before publication. A running model call can finish after a push. GitHub writes and SQLite commits are separate, so the bot checks for an existing review marker on retry.
 
-## Repository tools
+## What the agent has
 
-Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. For each review garmrr downloads the base and head commits as tarballs, plus recent commit history for up to ten changed files. The agent only reads them and is never given GitHub credentials. With Sprites, the Sprite clones the code itself and nothing is downloaded here.
+Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. How it does that depends on `EXECUTION_BACKEND`.
 
-The agent runs in one loop and decides what to read, when to test and when to stop. It can call `read_file`, `search_code`, `find_references`, `find_callers`, `read_base_version`, `git_history` and `find_related_tests`. Every result is a bounded excerpt prefixed with `path@head:LINE` or `path@base:LINE`, and every call is logged with the paths it touched.
+**With a sandbox** (`sprites` or `docker`) it gets `bash` in a checkout of the pull request, with the base branch in `../base` and recent commits to the changed files in `../history.json`. It can search, run tests and edit the code to try an idea. There is no network and there are no credentials. A Sprite clones the code itself. For Docker, garmrr downloads both commits and copies them in.
 
-- Paths stay inside the snapshot: absolute paths, `..` and symlinks are refused, and the tarball extraction skips links, devices, traversing names and files over 1 MB.
-- Files matching `exclude` are never extracted and are invisible to every tool, including search results. Binary files are skipped.
-- Each repository tool response defaults to 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB. garmrr retains up to 30 snapshots per repository.
-- If a snapshot cannot be prepared, the review falls back to patch-only and the details say so.
+**Without one** (`snapshot`) it gets `read_file`, `search_code` and `git_history` over the downloaded commits, and runs nothing. Absolute paths, `..` and symlinks are refused, and files over 1 MB or binary files are skipped. Each result is at most 32,000 bytes. Snapshots are capped at 20,000 files and 300 MB, and garmrr keeps up to 30 per repository.
+
+Either way:
+
+- `read_diff` shows the numbered diff of a changed file. The first message holds up to 42,000 characters of patches (`worker.patch_chars`) and lists the rest. A file whose diff was not opened to the end counts as skipped, so the pull request cannot be approved.
+- `spawn_agent` asks another profile for help. The helper has its own context and the same tools, except `report`, `finish` and `spawn_agent`. It gets half of the time that is left. The reviewer decides whether to ask, up to six times (`subagents`).
+- Files matching `exclude` are in neither the sandbox nor the snapshot.
+- Quotes are checked against GitHub or the snapshot, never against the sandbox, so nothing that ran there can change them.
+- If the code cannot be prepared, the review falls back to the patches and the details say so.
 
 ## Limits
 
-- garmrr targets 42,000 patch characters per batch. A larger patch gets a separate batch. Every batch updates the review and labels of the ones before it, so a review shows one of each. A renamed file without changes counts as reviewed. Other files without a patch are skipped. Model context limits still apply.
-- One Symphony session reviews each batch. Rules live in its tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
-- With a sandbox configured, `prove` runs a test twice on fresh copies of base and the pull request. garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
+- A renamed file without changes counts as reviewed. Other files without a patch are skipped. When a session fills the context of the model, Symphony drops the oldest tool results and keeps the first message.
+- Rules live in the tools. `report` refuses a finding unless it sits on a changed line and its quoted evidence matches the source, and tells the agent why. Bugs caused by deleted code are posted on the removed line.
+- A test given to `report` runs twice on clean copies of base and the pull request, which undoes what the agent changed in the sandbox. garmrr decides the result from exit codes. A finding is marked reproduced only when the test passes on base and fails on the pull request.
 - Each event gets three attempts, then garmrr comments that it gave up. If the model account is out of quota, it gives up after one. A new command allows another. SQLite keeps finished commits, the last reviewed commit per PR and answered comments. Base-only changes do not trigger review.
 - `src/garmrr/agent/skills/write-review/SKILL.md` tells the agent how to choose the form of a review. `models/markdown.py` keeps it from linking, mentioning or embedding anything.
 - garmrr checks the head again before posting. A clean report only describes the reviewed scope. Excluded-only changes are silent.
@@ -58,14 +63,14 @@ Run `uv sync --locked --all-extras` and activate the environment.
 - Add the `sprites` extra for Fly Sprites and `tracing` for Langfuse. The Docker image includes both.
 - Use `REVIEW_MODEL_REVIEW` and `REVIEW_MODEL_ANSWER` to override `REVIEW_MODEL`. Model caching depends on the provider.
 - Set `SESSION_DIR` to a private directory, such as `.garmrr/sessions` locally or `/data/sessions` in Compose. Symphony’s persistence addon writes new `*.checkpoints.jsonl` files. Existing coding agent journals remain separate. Checkpoints can contain source, tool results and model output. Each stage gets a fresh session. Job recovery restarts the review.
-- `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only and has no `prove` tool. `docker` runs proofs in a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `adapters/sandbox/` only wraps Docker and Fly calls.
-- Each of the four runs behind a proof has 20 seconds by default. Missing dependencies can make a proof inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
+- `EXECUTION_BACKEND` decides where the agent may run code. `snapshot` (default) reads files only. `docker` uses a disposable local container with no network. `sprites` gives each pull request one Fly Sprite. `services/sandbox.py` owns the Sprite and the pull request service hands it to the agent. `adapters/sandbox/` only wraps Docker and Fly calls.
+- One command, and each of the four runs behind a test, has 60 seconds by default. Missing dependencies can make a test inconclusive. Exclusions remove files from the sandbox, but repository contents can still contain secrets.
 
 ## Tracing
 
 Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` of the project's region to send traces to Langfuse. `garmrr trace-check` sends a test trace.
 
-- **Shape:** a pull request is one trace, with an observation for every batch, session, model turn and tool call. A reply in a thread is its own trace in the same session.
+- **Shape:** a pull request is one trace, with an observation for every session, model turn and tool call. A helper has its own turns and calls, marked with its profile. A reply in a thread is its own trace in the same session.
 - **Names and tags:** every observation carries the trace name, the pull request as session, its author as user, and the tags `dry_run` or `published` and `repo:owner/name`. Runs without a pull request are tagged `debug`.
 - **Content:** input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`. That sends prompts, code, the model's thinking, tool calls, findings and exception text, with recognizable credentials masked. Without it, session and user are hashes and the repository tag is left out.
 - **Thinking:** a turn's `thinking_tokens` are part of its output tokens, not extra. The text appears only when the provider sends it.

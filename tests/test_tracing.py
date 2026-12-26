@@ -130,7 +130,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
 
     async def test_repeated_refusals_end_the_session(self):
         spans = await self.trace("true", reports=50)
-        self.assertEqual([s.name for s in spans].count("report"), 5)
+        self.assertEqual([s.name for s in spans].count("report"), 8)
         self.assertIn("stopped: refused_calls", self.log.getvalue())
 
     async def test_a_session_that_runs_out_of_time_shows_where(self):
