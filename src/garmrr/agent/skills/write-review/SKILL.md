@@ -26,8 +26,13 @@ and what you would change.
 
 - The title and description in other words, lists of files, a tour of functions, praise.
 - Bugs. `report` puts each one next to its line, and garmrr lists them under your text.
-- A verdict, counts, or what you checked and could not check. garmrr adds those.
+- A verdict or counts. garmrr adds those.
+- What you checked. That goes in `checked`.
 - Headings, unless the text has parts that people will look up separately.
+
+**`checked` says what you looked at and what you found**, also when nothing is wrong. Name what could have broken, the file,
+and how it turned out: "Empty cart in `cart.py`: still returns 0", "Old tokens in `auth.py`: could not test, no database
+here". List only what you followed through the code or ran. Never list a check you did not make, and say so if one stays open.
 
 **Match the length to the change.** One sentence for a change of a few lines, and never more than 100 words. If the change
 is clear from its title, say only what follows from it. Use plain words and short sentences, and real names, values and

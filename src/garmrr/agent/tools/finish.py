@@ -1,4 +1,4 @@
-"""What the agent hands in at the end: the text people read first, labels, and earlier findings to close."""
+"""What the agent hands in at the end: the text people read first, what it checked, labels, and earlier findings to close."""
 
 from core_harness import Tool
 
@@ -8,8 +8,8 @@ from garmrr.agent.models.markdown import prose
 from garmrr.agent.models.text import sanitize
 from garmrr.agent.tools.files import is_test
 
-SHORTEST, REVIEW, REASON, ANSWER = 200, 800, 300, 1000
-MOST_LABELS = 3
+SHORTEST, REVIEW, CHECK, REASON, ANSWER = 200, 800, 160, 300, 1000
+MOST_LABELS, MOST_CHECKS = 3, 4
 
 
 def room(rows):
@@ -22,11 +22,17 @@ class Finish:
         self.names = {item["name"].casefold(): item["name"] for item in labels}
         self.open = {f["id"]: f for f in findings}
         self.asked, self.answer = asked, None
-        self.review, self.labels, self.settled = None, [], []
+        self.text, self.checked, self.labels, self.settled = None, [], [], []
 
-    async def finish(self, review=None, labels=None, close=None, answer=None):
+    @property
+    def review(self):
+        listed = "\n".join(["**Checked**\n", *(f"- {line}" for line in self.checked)]) if self.checked else None
+        return "\n\n".join(filter(None, [self.text, listed])) or None
+
+    async def finish(self, review=None, checked=None, labels=None, close=None, answer=None):
         wrong = []
-        for part in (self.write(review), self.respond(answer), self.label(labels), *map(self.settle, close or ())):
+        for part in (self.write(review), self.cover(checked), self.respond(answer), self.label(labels),
+                     *map(self.settle, close or ())):
             try:
                 await part
             except (ValueError, TypeError, AttributeError) as error:
@@ -34,9 +40,19 @@ class Finish:
         return f"refused: {'; '.join(wrong)}. Everything else is saved" if wrong else "accepted"
 
     async def write(self, review):
-        if review is None and self.review:
+        if review is None and self.text:
             return
-        self.review = prose(review, self.limit)
+        self.text = prose(review, self.limit)
+
+    async def cover(self, checked):
+        if checked is None and self.checked:
+            return
+        if not isinstance(checked, list) or not 1 <= len(checked) <= MOST_CHECKS or not all(isinstance(c, str) for c in checked):
+            raise ValueError(f"checked: list 1 to {MOST_CHECKS} things you checked and what you found")
+        try:
+            self.checked = [prose(" ".join(line.split()), CHECK) for line in checked]
+        except ValueError as error:
+            raise ValueError(f"checked: {error} for each") from None
 
     async def respond(self, answer):
         if not self.asked or answer is None and self.answer:
@@ -85,6 +101,9 @@ class Finish:
         properties = {
             "review": text("What the reader sees first, in the form that suits this pull request. Lists, tables, quotes and code "
                            "blocks work. Links, mentions, images, HTML and diagrams do not", maxLength=self.limit),
+            "checked": {"type": "array", "minItems": 1, "maxItems": MOST_CHECKS, "description": (
+                "What you checked and what you found, listed under review. Most important first"),
+                "items": text("One short line, such as: Two saves at once in `store.py`: the lock covers both", maxLength=CHECK)},
         }
         if self.asked:
             properties["answer"] = text("Your reply to the person who wrote focus, posted as a comment of its own. Same rules",
@@ -104,8 +123,8 @@ class Finish:
                 }}}
         return Tool(self.finish, name="finish", description=(
             "Hand in the review when you are done looking. Findings go through report, not here. "
-            "Calling it again replaces the text and the labels."
-        ), parameters={"type": "object", "required": ["review", *(["answer"] if self.asked else [])],
+            "Calling it again replaces what you give it."
+        ), parameters={"type": "object", "required": ["review", "checked", *(["answer"] if self.asked else [])],
                        "properties": properties})
 
 

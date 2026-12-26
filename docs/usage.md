@@ -137,7 +137,7 @@ After an incomplete review, `/garmrr full` checks everything again.
 
 ## What a review looks like
 
-- **One overview comment**, edited by every review: the verdict, a short text and every open finding. Commit, coverage, model, tokens and cost are folded under **About this review**. GitHub does not notify anyone about edits.
+- **One overview comment**, edited by every review: the verdict, a short text, what garmrr checked and what it found, and every open finding. Commit, coverage, model, tokens and cost are folded under **About this review**. GitHub does not notify anyone about edits.
   - Tokens and cost cover that one review, helpers included. Thinking counts as output.
   - The cost is an estimate from the list prices that ship with Symphony, not your bill. It leaves out sandboxes and model calls that were cut off and tried again. A model without a known price, such as one behind a gateway, shows tokens only.
 - **One comment per finding**, posted while the review is still running, as soon as garmrr has checked its evidence and run its test. The overview lists the new ones so far, and the verdict follows at the end. It sits on the changed line, with its severity, the model that found it and, if a helper drove it, the [profile](#profiles). **Reproduced** means a test passed on the old code and failed on the new.
