@@ -16,6 +16,7 @@ SO_FAR = "showing what was found so far"
 @dataclass
 class Result:
     review: str | None = None
+    answer: str | None = None
     comments: list = field(default_factory=list)
     model: str | None = None
     labels: list = field(default_factory=list)
@@ -71,6 +72,7 @@ async def review(pr, files, record, sandbox, started, found=None):
     unread = len(report.get("unread") or ())
     return Result(
         review=report.get("review") or pr.get("so_far") or (None if stopped else report["summary"]),
+        answer=report.get("answer"),
         comments=[dict(c, model=session.get("model")) for c in report["comments"]], model=session.get("model"),
         labels=report.get("labels") or [], settled=report.get("settled") or [], warnings=warnings - {None},
         helpers=[who["profile"] for who in session.get("helpers") or ()], reviewed=len(files) - unread, unread=unread)

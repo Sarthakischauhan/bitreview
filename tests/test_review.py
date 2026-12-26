@@ -182,7 +182,9 @@ class ReviewTests(unittest.TestCase):
         self.bot(db)
         reply = dict(id=9, path="a.py", body="/garmrr I pushed the fix", in_reply_to_id=1, author_association="OWNER")
         self.assertEqual(len(self.bot(db)), 0)
-        self.assertEqual([p for p, _ in self.bot(db, inline=[reply])], POSTED)
+        posts = self.bot(db, inline=[reply])
+        self.assertEqual([p for p, _ in posts], [POSTED[0], "/repos/o/r/pulls/1/comments/1/replies", *POSTED[1:]])
+        self.assertIn("> I pushed the fix", posts[1][1]["body"])
         self.assertEqual(self.bot(db, inline=[reply]), [])
 
     def test_a_command_is_acknowledged(self):

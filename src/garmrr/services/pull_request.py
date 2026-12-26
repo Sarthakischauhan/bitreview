@@ -9,7 +9,7 @@ from garmrr.adapters.github.auth import GitHubError, allowed, clone_token, insta
 from garmrr.adapters.github.content import load_config
 from garmrr.adapters.github.pull_request import PullRequest, mine
 from garmrr.models import presentation
-from garmrr.models.commands import TRUSTED, accepted, commands, focus, helped, review_markers
+from garmrr.models.commands import TRUSTED, accepted, commands, helped, questions, review_markers
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import overview, review, threads
 from garmrr.settings import Settings
@@ -82,7 +82,7 @@ async def consider(pull, store, pr, publish, token, reviews, comments, said):
         store.mark_done(target.key)
         return
     if fresh:
-        target = replace(target, focus=next(focus(c["body"]) for c in accepted(said) if c["id"] == request))
+        target = replace(target, questions=questions(said, {r for _, r in markers}))
     with store.run(pull.path, target.sha) as record, tracing.span(
         "garmrr.pull_request", "chain", **tracing.pull_request(pull, pr, publish), review_id=record["id"]
     ) as observation:

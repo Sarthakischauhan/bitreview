@@ -19,8 +19,8 @@ that helps most with this pull request, then stop. Two reviews should look alike
 **Start with the effect**, not with what was edited. "Emails that failed while the mail server was down are now
 sent later instead of being lost" beats "Updates the queue handler and adds a retry helper with tests".
 
-**If `focus` asked for something that is not a bug**, answer that first, even with "nothing stood out". Name the file
-for each point and what you would change.
+**If there is a `focus`**, reply to it in `answer` and not here, even with "nothing stood out". Name the file for each point
+and what you would change.
 
 **Leave out** what the reader already has or does not need:
 
