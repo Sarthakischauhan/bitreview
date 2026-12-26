@@ -74,29 +74,9 @@ Each repository can have an optional `.garmrr.json` on its base branch.
 
 The file can be up to 12 KB. A mistake in it stops the review.
 
-## Product context
-
-Write [docs/product.md](product.md) on the base branch. Describe who uses the product, what they
-can do today and which limits are deliberate. Pair each exception with a nearby case that would
-be a bug. For example, a trial account cannot export, but a subscriber on the same screen can.
-Label future plans separately. Include relevant paths, flags and tests where useful.
-
-The optional `product` helper reads that file when asked. To give the lead the same context on
-every review, include it in `.garmrr.json` as this repository does. Keep any existing guidance
-files in the list. The 8,000 character limit applies across all of them.
-
-```json
-{"guidance": ["docs/product.md", "AGENTS.md", "CLAUDE.md"]}
-```
-
-For another location, name it in the task or override `.agents/profiles/product.yaml` with a copy
-of the [profile](../src/garmrr/agent/profiles/product.yaml) pointing at your file. Helpers receive
-only their task and changed filenames, so pass relevant acceptance criteria and any excerpts they
-cannot read. Only the lead reports findings. Missing context alone is never a finding.
-
 ## Profiles
 
-A profile says who reviews. garmrr brings four: `reviewer` leads, `scout` reads large areas, `skeptic` tries to refute a finding and `product` checks whether behavior is intentional. Add your own in `.agents/profiles/` on the base branch, one YAML file each. A file with the name of a built-in one replaces it.
+A profile says who reviews. garmrr brings three: `reviewer` leads, `scout` reads large areas and `skeptic` tries to refute a finding. Add your own in `.agents/profiles/` on the base branch, one YAML file each. A file with the name of a built-in one replaces it.
 
 ```yaml
 # .agents/profiles/migrations.yaml
