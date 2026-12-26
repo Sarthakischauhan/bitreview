@@ -27,7 +27,7 @@ Each report holds pins (suite hash, case ids, dataset versions, split, model, mo
 
 ## Compare two agents
 
-Every report names the agent that made it, such as `1.0.0+3fa9c1d2`: the version in `src/garmrr/agent/version.py` and a hash of the agent's files. `evals.compare` prints both when they differ.
+Every report names the agent that made it, such as `0.0.1+3fa9c1d2`: the version in `src/garmrr/agent/version.py` and a hash of the agent's files. `evals.compare` prints both when they differ.
 
 1. Check out the older commit in a second folder (`git worktree add ../garmrr-old <commit>`).
 2. Run the same cases, model and mode in both folders, each with its own `--out` and `--cassettes`.

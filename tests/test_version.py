@@ -40,7 +40,7 @@ class Version(unittest.TestCase):
         overall = {**{key: None for key, _, _ in grade.COLUMNS}, **empty}
         new = dict(pins=pins(Args, [], "s"), cases=[], metrics=dict(overall=overall, by_source={}))
         old = json.loads(json.dumps(new))
-        old["pins"]["harness"]["agent"] = "0.9.0+00000000"
-        self.assertIn(f'agent: "0.9.0+00000000" -> "{version.agent_version()}"', compare(old, new))
+        old["pins"]["harness"]["agent"] = "0.0.0+00000000"
+        self.assertIn(f'agent: "0.0.0+00000000" -> "{version.agent_version()}"', compare(old, new))
         del old["pins"]["harness"]
         self.assertIn(f'agent: null -> "{version.agent_version()}"', compare(old, new))

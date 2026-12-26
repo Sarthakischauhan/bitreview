@@ -33,7 +33,7 @@ What it stands on:
 | `tracing.py` | Langfuse |
 | `version.py` | Which agent this is |
 
-**Versions.** Every report, trace and eval names its agent, such as `1.0.0+3fa9c1d2`. Raise `VERSION` in `version.py` when a change should make reviews different: a prompt, profile, skill, tool, limit or addon. The part after the plus is a hash of the files, so a forgotten bump still shows. [Compare two versions](../../../evals/README.md#compare-two-agents).
+**Versions.** Every report, trace and eval names its agent, such as `0.0.1+3fa9c1d2`. Raise `VERSION` in `version.py` when a change should make reviews different: a prompt, profile, skill, tool, limit or addon. The part after the plus is a hash of the files, so a forgotten bump still shows. [Compare two versions](../../../evals/README.md#compare-two-agents).
 
 **Use Symphony first.** It already runs the loop, the tools, the time and token limits, retries and persistence. Write an addon only for what it lacks.
 

@@ -15,6 +15,7 @@ import asyncio, os, subprocess, sys
 for name in ("garmrr.server", "fastapi", "uvicorn", "jwt"):
     sys.modules[name] = None
 from garmrr.cli import parse
+from garmrr.agent import VERSION
 from tests.fixtures import played
 
 git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", *args], check=True, capture_output=True)
@@ -35,7 +36,7 @@ with played(play), contextlib.redirect_stdout(out):
     args.run(args)
 report = json.loads(out.getvalue())["report"]
 assert [c["path"] for c in report["comments"]] == ["a.py"], report
-assert report["harness"]["agent"].startswith("1."), report
+assert report["harness"]["agent"].startswith(VERSION + "+"), report
 """
 
 
