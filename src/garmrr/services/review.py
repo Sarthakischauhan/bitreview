@@ -19,7 +19,8 @@ from garmrr.models.config import GUIDANCE
 from garmrr.models.diff import UNOPENED, shown_fix
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import profiles, session
-from garmrr.services.feedback import findings, learn, still_open
+from garmrr.services.feedback import learn, still_open
+from garmrr.services.live import Live, key, unseen
 from garmrr.services.sandbox import Sandbox
 from garmrr.settings import Settings
 
@@ -78,10 +79,15 @@ async def run(target, config, record, since, full):
     if publish and chosen:
         target = replace(target, overview=await announce(target))
     pr = agent_input(target, config, record["id"], chosen, since)
+    live = Live(target) if publish else None
     machine, whole_code = open_source(target, pr, chosen)
     async with machine as sandbox:
-        results = await session.review(pr, chosen, record, sandbox, started) if chosen else session.Result(review=pr["so_far"])
-    comments = rank(unseen(pull, results.comments) if publish and results.comments else results.comments)
+        results = (await session.review(pr, chosen, record, sandbox, started, live and live.post) if chosen
+                   else session.Result(review=pr["so_far"]))
+    comments = rank(results.comments)
+    if publish and comments:
+        new = unseen(pull, comments)
+        comments = [c for c in comments if key(c) in live.posted or c in new]
     current = pull.fetch()
     if current["head"]["sha"] != sha or current["state"] != "open" or current["draft"]:
         record["status"] = "stale"
@@ -94,8 +100,8 @@ async def run(target, config, record, since, full):
     complete = bool(results.reviewed and whole_code and not (incomplete or excluded or patchy))
     verdicts = {s["id"]: s for s in results.settled}
     settled = [explained(pull, sha, dict(f, **verdicts[f["id"]])) for f in pr["open_findings"] if f["id"] in verdicts]
-    gone = {f["comment"] for f in settled}
-    before = still_open(pull, pr)
+    gone = {f["comment"] for f in settled} | set(live.posted.values() if live else ())
+    before = still_open(pull, pr)  # Without the ones posted just now, because comments has them.
     if before is not None:
         before = [f for f in before if f["comment"] not in gone]
     decision = verdict.decide(severities(before, comments), complete)
@@ -116,7 +122,7 @@ async def run(target, config, record, since, full):
     if not publish:
         show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled))
     elif chosen or skipped:
-        event, labels = await post(target, comments, settled, event, body, labels)
+        event, labels = await post(target, [c for c in comments if key(c) not in live.posted], settled, event, body, labels)
         record.update(status="published", published=len(comments), event=event, labels=labels)
     print(pull.path, sha[:8], len(comments), "findings", "live" if publish else "dry run", flush=True)
     target.store.complete((target.key, target.run_id), target.scope, sha)
@@ -174,7 +180,7 @@ def agent_input(target, config, review_id, files, since):
 def open_source(target, pr, files):
     """Where the agent reads the whole code. Returns the sandbox to enter, if any, and whether there is any code.
 
-    The Sprite is deleted before anything is posted.
+    The Sprite is deleted before the verdict is posted.
     """
     settings = Settings.load()
     if not settings.repo_tools or not files:
@@ -187,14 +193,6 @@ def open_source(target, pr, files):
     return nullcontext(), bool(snapshot)
 
 
-def unseen(pull, comments):
-    posted = {
-        (c["path"], None if c.get("subject_type") == "file" else c.get("line"), presentation.plain(c["body"]))
-        for c in findings(pull.diff_comments())
-    }
-    return [c for c in comments if (c["path"], c["line"], presentation.plain(c["body"])) not in posted]
-
-
 def severities(before, comments):
     """Open and new findings together, or None when the open ones are unknown and no new one decides it."""
     new = [c["severity"] for c in comments]
@@ -204,7 +202,7 @@ def severities(before, comments):
 
 
 async def post(target, comments, settled, event, body, labels):
-    """Return the event and labels that GitHub accepted."""
+    """Post the verdict, and the findings that are not on GitHub yet. Return the event and labels that GitHub accepted."""
     pull = target.pull
     await coordinator.guard()
     for finding in settled:  # The reply is what counts later, so a retry after a crash between the two does both again.

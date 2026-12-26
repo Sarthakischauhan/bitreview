@@ -7,6 +7,7 @@ What garmrr does. A service decides and calls the other packages for the rest, s
 | `jobs.py` | Runs one job from the queue under the lease of its pull request |
 | `pull_request.py` | Decides whether a pull request needs a review |
 | `review.py` | Reviews one commit: chooses the files, gets the findings, decides the verdict and posts it |
+| `live.py` | Posts each finding as soon as the agent has backed it up |
 | `session.py` | Gives the changed files to the agent in one session, and counts what it left unread |
 | `profiles.py` | Loads the profiles of a repository from its base branch, next to garmrr's own |
 | `codebase.py` | Opens the code that the agent may read and run: a Sprite, a local copy or only the diff |

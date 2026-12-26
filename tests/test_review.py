@@ -39,7 +39,7 @@ class ReviewTests(unittest.TestCase):
     def test_files_the_agent_never_opened_count_as_skipped(self):
         many = [dict(files[0], filename=name) for name in ("a.py", "b.py", "c.py")]
 
-        async def review(pr, sent, sandbox=None, seconds=None):
+        async def review(pr, sent, sandbox=None, seconds=None, found=None):
             return dict(summary="Adds a.", comments=[], unread=["b.py", "c.py"])
 
         with patch(__name__ + ".files", many):
@@ -49,7 +49,7 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("some of this went unchecked", body)
 
     def test_a_review_that_stops_first_does_not_describe_the_change(self):
-        async def review(model, pr, batch, *_):
+        async def review(model, pr, batch, *_, **runtime):
             return dict(summary="Stopped at tools before finishing.", stopped="tools", comments=[])
 
         body = overview(self.simulate("abc", True, review=review))

@@ -44,27 +44,28 @@ def select(files, config):
     return chosen, len(wanted) - len(chosen), len(files) - len(wanted)
 
 
-async def review_files(pr, files, sandbox=None, seconds=None, model=None):
+async def review_files(pr, files, sandbox=None, seconds=None, model=None, found=None):
     """Open the code and let the agent review these files. The server, the command line and the evals all start here."""
     with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
         async with open_codebase(pr, files, sandbox) as codebase:
-            report = await agent.review(model or Settings.load().model, pr, files, codebase, seconds)
+            report = await agent.review(model or Settings.load().model, pr, files, codebase, seconds, found)
         annotate(observation, output=report)
         return report
 
 
-async def review(pr, files, record, sandbox, started):
+async def review(pr, files, record, sandbox, started, found=None):
     """Run the session in the time that is left and keep its details in the record of this run.
 
     started is when this pull request began, so setup counts towards its time limit.
+    found(finding) is awaited for each finding as soon as it is accepted.
     """
     seconds = policy().worker.review_seconds
     if seconds is not None:
         seconds -= time.monotonic() - started
         if seconds <= 0:
             return Result(review=pr.get("so_far"), warnings={f"Time limit reached, {SO_FAR}"}, unread=len(files))
-    report = await review_files(pr, files, sandbox, seconds)
+    report = await review_files(pr, files, sandbox, seconds, found=found)
     record["session"] = {k: report.get(k) for k in ("rejected", "coverage", "session", "stopped", "unread")}
     session, stopped = report.get("session") or {}, report.get("stopped")
     for who in (dict(session, profile="reviewer"), *(session.get("helpers") or ())):

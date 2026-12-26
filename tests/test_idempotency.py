@@ -12,6 +12,7 @@ import httpx
 
 from garmrr.adapters.github import auth
 from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.models import presentation
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request, session
 
@@ -25,6 +26,7 @@ class GitHub:
 
     def __init__(self):
         self.head, self.reviews, self.comments, self.inline, self.compared = "a" * 40, [], [], [], []
+        self.refuse = False  # Comments on the diff outside a review.
         self.files = [{"filename": n, "patch": PATCH} for n in ("a.py", "b.py")]
 
     def say(self, body):
@@ -52,6 +54,11 @@ class GitHub:
             self.compared.append(path.rsplit("/", 1)[-1])
             return httpx.Response(200, json={"status": "ahead", "files": [{"filename": "b.py"}]})
         if path == PULL + "/comments":
+            if post:
+                if self.refuse:
+                    return httpx.Response(422)
+                self.inline.append(dict(body, id=len(self.inline) + 100, user=BOT))
+                return httpx.Response(201, json=self.inline[-1])
             return httpx.Response(200, json=self.inline)
         if path == PULL + "/files":
             return httpx.Response(200, json=self.files)
@@ -67,12 +74,15 @@ class RestartTests(unittest.TestCase):
     def setUp(self):
         self.github, self.reviewed = GitHub(), []
 
-    def event(self, **env):
-        """Handle one webhook on a host with an empty database."""
-        async def review(pr, files, sandbox=None, seconds=None):
+    def event(self, during=None, **env):
+        """Handle one webhook on a host with an empty database. during() runs once the first finding is out."""
+        async def review(pr, files, sandbox=None, seconds=None, found=None):
             self.reviewed.append([f["filename"] for f in files])
-            return {"summary": "Change", "comments": [
-                dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")]}
+            bug = dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")
+            if during:
+                await found(bug)
+                during()
+            return {"summary": "Change", "comments": [bug]}
 
         db = sqlite3.connect(":memory:")
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(self.github)) as api, \
@@ -84,6 +94,41 @@ class RestartTests(unittest.TestCase):
         self.event()
         self.event()
         self.assertEqual((len(self.reviewed), len(self.github.reviews)), (1, 1))
+
+    def test_a_finding_is_posted_while_the_agent_still_works(self):
+        def during():
+            self.assertEqual([c["body"] for c in self.github.inline], [inline["body"]])
+            self.assertIn("1 new bug so far", self.github.comments[-1]["body"])
+            self.assertIn("Breaks", self.github.comments[-1]["body"])
+            self.assertEqual(self.github.reviews, [])
+
+        inline = presentation.inline(dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**"))
+        self.event(during)
+        self.assertEqual((len(self.github.inline), len(self.github.reviews)), (1, 0))  # Not again with the verdict.
+        shown, = self.github.comments
+        self.assertIn("1 open bug to fix before merging", shown["body"])
+        self.assertNotIn("so far", shown["body"])
+
+    def test_a_crash_after_a_live_finding_does_not_repeat_it(self):
+        def crash():
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.event(crash)
+        self.event(lambda: None)
+        self.assertEqual((len(self.reviewed), len(self.github.inline), len(self.github.reviews)), (2, 1, 0))
+
+    def test_a_refused_live_finding_goes_out_with_the_verdict(self):
+        self.github.refuse = True
+        self.event(lambda: self.assertEqual(self.github.inline, []))
+        self.assertEqual((len(self.github.inline), len(self.github.reviews)), (1, 1))
+
+    def test_nothing_is_posted_live_on_an_outdated_commit(self):
+        started = self.github.pr()
+        self.github.head = "b" * 40
+        with patch.object(self.github, "pr", side_effect=[started, *[self.github.pr()] * 9]):
+            self.event(lambda: None)
+        self.assertEqual((self.github.inline, self.github.reviews), ([], []))
 
     def test_a_review_from_before_the_overview_had_its_own_comment_counts(self):
         self.github.reviews.append(dict(user=BOT, body=f"<!-- garmrr:{self.github.head}:0 -->"))
