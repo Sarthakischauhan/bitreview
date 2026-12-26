@@ -136,6 +136,16 @@ After an incomplete review, `/garmrr full` checks everything again.
 - **A suggestion you can commit** when the fix fits in up to 20 added lines. If the bug was reproduced, the test is run again with the fix. **Fix tested** means it passed, and a suggestion that fails is not posted.
 - **A new review** only for an approval, a block or a finding that GitHub refused during the review.
 
+## For coding agents
+
+The `garmrr-reviews` skill teaches an agent to open a pull request, wait for garmrr in the background and act on what it finds. Add it to any repository where garmrr is installed:
+
+```sh
+npx skills add Sarthakischauhan/garmrr --skill garmrr-reviews
+```
+
+Or copy [the folder](../.agents/skills/garmrr-reviews) to `.agents/skills/`, or to `.claude/skills/` for Claude Code. Its script needs Python 3.9 and a signed-in GitHub CLI, only reads, and tells the agent when the verdict on the newest commit is in.
+
 ## Learning
 
 Before each review garmrr reads how people responded to its findings on that pull request:
