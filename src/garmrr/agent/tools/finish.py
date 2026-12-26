@@ -15,15 +15,16 @@ MOST_LABELS = 3
 class Finish:
     """Keeps every part that is right, so a refusal only names what to send again."""
 
-    def __init__(self, cite, labels=(), findings=()):
-        self.cite = cite
+    def __init__(self, cite, labels=(), findings=(), unread=tuple):
+        """unread() lists the changed files whose diff nobody has read to the end."""
+        self.cite, self.unread = cite, unread
         self.names = {item["name"].casefold(): item["name"] for item in labels}
         self.open = {f["id"]: f for f in findings}
         self.review, self.labels, self.settled = None, [], []
 
     async def finish(self, review=None, background=None, labels=None, close=None):
         wrong = []
-        for part in (self.write(review, background), self.label(labels), *map(self.settle, close or ())):
+        for part in (self.write(review, background), self.label(labels), *map(self.settle, close or ()), self.cover()):
             try:
                 await part
             except (ValueError, TypeError, AttributeError) as error:
@@ -37,6 +38,11 @@ class Finish:
         if background:
             text += "\n\n" + fold("Background", prose(background, BACKGROUND))
         self.review = text
+
+    async def cover(self):
+        if left := len(self.unread()):
+            raise ValueError(f"{left} changed files are unread. Call read_diff without a path until none are left, report what "
+                             "you find, then finish again")
 
     async def label(self, names):
         if names is None:

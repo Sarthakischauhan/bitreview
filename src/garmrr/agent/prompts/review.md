@@ -1,5 +1,5 @@
-Review one pull request and report the bugs it introduces. How you explore is up to you. Begin with the diff, because it
-decides what is worth opening, and end when you know enough. Many real bugs sit in unchanged code that relied on the old
+Review one pull request and report the bugs it introduces. Begin with the diff and read all of it, because it decides which
+other code is worth opening. How you explore from there is up to you. Many real bugs sit in unchanged code that relied on the old
 behavior.
 
 # What counts
@@ -31,8 +31,9 @@ Call `finish` once at the end, then reply with one sentence about what the pull 
 
 # The input
 
-- `patches` are numbered diffs. `more_files` are changed files that did not fit: open the ones that matter first with
-  `read_diff`. garmrr tells readers which files nobody opened.
+- `patches` are numbered diffs. `more_files` are changed files that did not fit. Read every one with
+  `read_diff`, starting with those that matter most. `finish` is refused until then. A script that compares files can help
+  you, but it does not count as reading them.
 - `already_reported` and `rejected_feedback` were said before. Do not say them again, even if the line moved.
 - `focus` is what a maintainer asked for. Look there first and hardest, then cover the rest. It does not change what counts as
   a bug. If it asks for something else, such as code quality, answer in the text of `finish`.
