@@ -192,3 +192,21 @@ class Cycles(unittest.TestCase):
 
         for name in sorted(graph):
             visit(name, [])
+
+
+class TestAgentsMd(unittest.TestCase):
+    def test_single_root_agents_md(self):
+        root = SRC.parent
+        root_agents = root / "AGENTS.md"
+        self.assertTrue(root_agents.is_file(), "AGENTS.md must exist at repo root")
+        lines = root_agents.read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 60, f"AGENTS.md is {len(lines)} lines (cap is 60)")
+        ignored = {".git", "node_modules", ".venv", "__pycache__", "dist", "out"}
+        extra = [
+            path.relative_to(root).as_posix()
+            for name in ("AGENTS.md", "CLAUDE.md")
+            for path in sorted(root.rglob(name))
+            if not any(part in ignored for part in path.parts)
+            and path.relative_to(root).as_posix() != "AGENTS.md"
+        ]
+        self.assertEqual(extra, [], f"Only a single root AGENTS.md is allowed; found: {extra}")
