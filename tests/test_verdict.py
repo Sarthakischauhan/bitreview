@@ -433,11 +433,11 @@ class VerdictTests(unittest.TestCase):
     def test_a_review_cannot_end_without_the_reply(self):
         ending = Finish(None, asked=True)
         self.assertIn("answer", ending.tool().parameters["required"])
-        self.assertIn("waiting for a reply", asyncio.run(ending.finish(review="x")))
-        self.assertEqual(ending.review, "x")
+        self.assertIn("waiting for a reply", asyncio.run(ending.finish(review="x", checked=["x"])))
+        self.assertEqual(ending.text, "x")
         self.assertEqual(asyncio.run(ending.finish(answer="No.")), "accepted")
         self.assertEqual(asyncio.run(ending.finish(review="y")), "accepted")
-        self.assertEqual((ending.review, ending.answer), ("y", "No."))
+        self.assertEqual((ending.text, ending.answer), ("y", "No."))
         self.assertNotIn("answer", Finish(None).tool().parameters["properties"])
 
     def test_a_wrong_finding_is_withdrawn_with_the_reason(self):
@@ -692,7 +692,7 @@ class VerdictTests(unittest.TestCase):
         for names in (["nope"], ["bug"] * 4, [1], "bug"):
             self.assertIn("refused", asyncio.run(ending.finish(review="x", labels=names)))
         self.assertEqual(ending.labels, [])
-        self.assertEqual(asyncio.run(ending.finish(review="x", labels=["bug", "BUG"])), "accepted")
+        self.assertEqual(asyncio.run(ending.finish(review="x", checked=["x"], labels=["bug", "BUG"])), "accepted")
         self.assertEqual(ending.labels, ["Bug"])
         for labels, left in ((None, ["Bug"]), ([], [])):
             self.assertEqual(asyncio.run(ending.finish(review="x", labels=labels)), "accepted")

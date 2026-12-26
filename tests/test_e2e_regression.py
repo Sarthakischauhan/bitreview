@@ -569,7 +569,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
             })
             self.assertEqual(res, "accepted")
             res = await by_name["finish"].execute(sink=None, args={
-                "review": "Changes total() to compute an average.", "labels": ["bug"]})
+                "review": "Changes total() to compute an average.", "checked": ["Empty cart in `cart.py`: crashes"], "labels": ["bug"]})
             self.assertEqual(res, "accepted")
             return {"output_text": "done", "tool_calls": [], "usage": {"total_tokens": 120}}
 
@@ -611,7 +611,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
                 "fix": "Guard empty items.",
                 "evidence": [{"path": "cart.py", "revision": "head", "line": 2, "code": "return sum(items) / len(items)"}],
             })
-            await by_name["finish"].execute(sink=None, args={"review": "Computes average."})
+            await by_name["finish"].execute(sink=None, args={"review": "Computes average.", "checked": ["Empty cart in `cart.py`: crashes"]})
             return {"output_text": "done", "tool_calls": [], "usage": {}}
 
         with played(first_review):
@@ -627,7 +627,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
             by_name = {t.name: t for t in tools}
             self.assertEqual(len(data.get("open_findings", [])), 1)
             fid = data["open_findings"][0]["id"]
-            res = await by_name["finish"].execute(sink=None, args={"review": "Guards empty carts.", "close": [{
+            res = await by_name["finish"].execute(sink=None, args={"review": "Guards empty carts.", "checked": ["Empty cart in `cart.py`: returns 0"], "close": [{
                 "id": fid,
                 "outcome": "fixed",
                 "reason": "total() now guards empty items and returns 0.",
@@ -645,6 +645,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
         overview = self.platform.issue_comments[0]["body"]
         self.assertIn("Closed since the last review", overview)
         self.assertIn(sha2, overview)
+        self.assertIn("**Checked**\n\n- Empty cart in `cart.py`: returns 0\n", overview)
 
     def test_e2e_multi_turn_thread_reply_preserves_reviewer_role(self):
         root_finding = self.platform.add_finding_comment(

@@ -39,7 +39,7 @@ Call `finish` once at the end, then reply with one sentence about what the pull 
   a bug. Reply to it in `answer` of `finish`, with the answer in the first sentence and what it rests on after that. If you
   cannot find something out here, for example because it takes the web, say so in the first sentence. Never guess.
 - `so_far` is the text readers see from an earlier review, when only newer commits are left to check. Yours replaces it, so
-  cover the whole pull request and keep what still holds.
+  cover the whole pull request and keep what still holds. Its **Checked** list goes in `checked`, not in `review`.
 - `available_labels` can be given to `finish`: at most three that clearly describe the whole change, judged by the code. Skip
   labels for decisions or workflow, such as wontfix. No label is better than a guess.
 - `rules` and `guidance` come from the repository and say what to check for.

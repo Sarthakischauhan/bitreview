@@ -166,7 +166,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
             async def script(call):
                 for args in tries:
-                    said.append(await call("finish", review="x", close=[
+                    said.append(await call("finish", review="x", checked=["x"], close=[
                         dict(dict(id="f1", outcome="fixed", reason="Because.", evidence=[shown]), **args)]))
 
             result = await self.run_agent(script, pr=dict(open_findings=[dict(found, since=since)]))
@@ -193,14 +193,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_finish_keeps_what_is_right_and_names_what_is_not(self):
         async def script(call):
             self.schema = next(t for t in self.tools if t.name == "finish").get_schema()["parameters"]["properties"]
-            refused = await call("finish", review="Adds a cart.", labels=["docs"], close=[dict(id="f9")])
+            refused = await call("finish", review="Adds a cart.", checked=["Empty cart: fine"], labels=["docs"], close=[dict(id="f9")])
             for part in ("labels: docs not in available_labels", "f9: not in open_findings", "Everything else is saved"):
                 self.assertIn(part, refused)
             self.assertEqual(await call("finish", labels=["BUG"]), "accepted")
 
         result = await self.run_agent(script, pr=dict(available_labels=[dict(name="bug")]))
-        self.assertEqual((result["review"], result["labels"]), ("Adds a cart.", ["bug"]))
-        self.assertEqual(set(self.schema), {"review", "labels"})
+        self.assertEqual((result["review"], result["labels"]), ("Adds a cart.\n\n**Checked**\n\n- Empty cart: fine", ["bug"]))
+        self.assertEqual(set(self.schema), {"review", "checked", "labels"})
 
     def test_moved_and_indented_lines_are_not_edits(self):
         patch = "@@ -1,3 +1,3 @@\n-    base = old()\n-gone()\n same()\n+# Why\n+        base = old()"
@@ -227,11 +227,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             for bad, why in (({}, "write 1 to"), (dict(review="x" * 801), "write 1 to"), (dict(review="```\nx"), "close the code"),
                              (dict(review="<details>x"), "leave out <details>")):
                 self.assertIn(why, await call("finish", **bad))
-            self.assertEqual(await call("finish", review="First try"), "accepted")
-            self.assertEqual(await call("finish", review=text + "\n\nAsk @ops"), "accepted")
+            self.assertEqual(await call("finish", review="First try", checked=["Old"]), "accepted")
+            self.assertEqual(await call("finish", review=text + "\n\nAsk @ops",
+                                        checked=["Empty cart in `cart.py`:\n still 0", "Totals: ask @ops"]), "accepted")
 
         self.assertEqual((await self.run_agent(script))["review"],
-                         f"{text}\n\nAsk `@ops`")
+                         f"{text}\n\nAsk `@ops`\n\n**Checked**\n\n- Empty cart in `cart.py`: still 0\n- Totals: ask `@ops`")
+
+    def test_a_review_says_what_was_checked(self):
+        ending = Finish(None)
+        for bad in (None, [], ["a"] * 5, "a", [1], [""], ["x" * 161]):
+            self.assertIn("checked: ", asyncio.run(ending.finish(review="Adds x.", checked=bad)), bad)
+        self.assertEqual(ending.review, "Adds x.")
+        asyncio.run(ending.finish(checked=["Empty input: fine"]))
+        self.assertEqual(ending.review, "Adds x.\n\n**Checked**\n\n- Empty input: fine")
 
     def test_the_skill_reaches_the_agent_without_its_header(self):
         self.assertIn("You decide what this review looks like", REVIEW)
