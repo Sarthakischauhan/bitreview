@@ -19,6 +19,7 @@ from garmrr.adapters import tracing
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
 from garmrr.agent.agent import run
+from garmrr.services.session import review_files
 
 SECRET = "ghp_" + "a1" * 15
 FIELD = "langfuse.observation."
@@ -52,7 +53,7 @@ class Provider:
 class Tracing(unittest.IsolatedAsyncioTestCase):
     broken, answer = False, None
 
-    async def trace(self, capture, hang=False, reports=1, **limits):
+    async def trace(self, capture, hang=False, reports=1, outcome=None, **limits):
         exporter = self.exporter = InMemorySpanExporter()
         provider = TracerProvider(sampler=ALWAYS_ON)
         provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -72,7 +73,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 contextlib.suppress(HarnessLimitExceeded), \
                 span("garmrr.pull_request", "chain", **tracing.pull_request(PullRequest(None, "me/shop", 7), {"user": {"login": "ann"}}, False)):
             data = {"patch": "private code"}
-            await run("fake:m", "Be careful.", data, [Tool(report)], limits)
+            await run("fake:m", "Be careful.", data, [Tool(report)], limits, outcome=outcome)
         provider.shutdown()
         return exporter.get_finished_spans()
 
@@ -89,6 +90,9 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         # Thinking is shown with the turn that did it, and its tokens stay part of the priced output.
         self.assertEqual(json.loads(first[FIELD + "output"])["thinking"], "Maybe the key leaks: REDACTED")
         self.assertEqual(first["thinking_tokens"], 5)
+        self.assertEqual(first["cache_hit_rate"], 0.4)
+        self.assertEqual([session[k] for k in ("input_tokens", "cached_input_tokens", "cache_hit_rate")], [200, 80, 0.4])
+        self.assertIn("100 tokens in (40% cached), 7 out", self.log.getvalue())
         self.assertNotIn("thinking", json.loads(last[FIELD + "output"]))
         started = datetime.fromisoformat(first[FIELD + "completion_start_time"]).timestamp() * 1e9
         self.assertTrue(spans[0].start_time - 1e6 <= started <= spans[0].end_time)
@@ -134,11 +138,29 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertIn("stopped: refused_calls", self.log.getvalue())
 
     async def test_a_session_that_runs_out_of_time_shows_where(self):
-        spans = await self.trace("true", hang=True, max_runtime_seconds=0.3)
+        spans = await self.trace("true", hang=True, outcome=dict, max_runtime_seconds=0.3)
         self.assertEqual([s.name for s in spans],
                          ["garmrr.turn", "report", "garmrr.turn", "garmrr.session", "garmrr.pull_request"])
         self.assertEqual(spans[2].attributes[FIELD + "status_message"], "max_runtime_seconds")
         self.assertIn("stopped: max_runtime_seconds", self.log.getvalue())
+        self.assertEqual((spans[3].attributes["input_tokens"], spans[3].attributes["cache_hit_rate"]), (100, 0.4))
+
+    async def test_a_limit_between_turns_counts_each_turn_once(self):
+        spans = await self.trace("true", reports=50, outcome=dict)
+        turns = [s for s in spans if s.name == "garmrr.turn"]
+        session = next(s for s in spans if s.name == "garmrr.session")
+        self.assertEqual(session.attributes["input_tokens"], 100 * len(turns))
+
+    async def test_a_review_adds_up_its_sessions(self):
+        used = lambda read, cached: dict(prompt_tokens=read, cache_read_tokens=cached)  # noqa: E731
+        report = dict(summary="S", session=dict(usage=used(900, 800), helpers=[dict(profile="scout", usage=used(100, 0))]))
+        exporter, provider = InMemorySpanExporter(), TracerProvider(sampler=ALWAYS_ON)
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        with patch("garmrr.agent.review", return_value=report), \
+                patch("garmrr.adapters.tracing.tracer", return_value=provider.get_tracer("test")):
+            await review_files({"title": "t"}, [])
+        review, = (s.attributes for s in exporter.get_finished_spans() if s.name == "garmrr.review")
+        self.assertEqual([review[k] for k in ("input_tokens", "cached_input_tokens", "cache_hit_rate")], [1000, 800, 0.8])
 
     async def test_a_tool_that_raises_is_an_error_in_a_complete_trace(self):
         self.broken = True

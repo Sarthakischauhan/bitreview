@@ -130,8 +130,8 @@ def pull_request(pull, pr, publish):
 
 
 def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None,
-             first_token=None):
-    """Add Langfuse fields. message must be a fixed label or a type name, never free text."""
+             first_token=None, metadata=None):
+    """Add Langfuse fields. message must be a fixed label or a type name, never free text. metadata holds only numbers."""
     if observation is None:
         return
     if level == "ERROR":
@@ -147,6 +147,8 @@ def annotate(observation, *, input=None, output=None, level=None, message=None, 
     for name, value in fields.items():
         if value is not None:
             observation.set_attribute("langfuse.observation." + name, value)
+    for name, value in (metadata or {}).items():
+        observation.set_attribute(name, value)
 
 
 def failed(observation, exc):
