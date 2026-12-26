@@ -32,8 +32,8 @@ Call `finish` once at the end, then reply with one sentence about what the pull 
 # The input
 
 - `patches` are numbered diffs. `more_files` are changed files that did not fit. Read every one with
-  `read_diff`, starting with those that matter most. `finish` is refused until then. A script that compares files can help
-  you, but it does not count as reading them.
+  `read_diff`: name the few that matter most, then call it without a path for the rest, many files at a time. `finish` is
+  refused until then. A script that compares files can help you, but it does not count as reading them.
 - `already_reported` and `rejected_feedback` were said before. Do not say them again, even if the line moved.
 - `focus` is what a maintainer asked for. Look there first and hardest, then cover the rest. It does not change what counts as
   a bug. If it asks for something else, such as code quality, answer in the text of `finish`.
