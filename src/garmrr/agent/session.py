@@ -1,7 +1,4 @@
-"""The way in: choose the files of a change, open its code and let the agent review them in one session.
-
-Works on any list of patches, so it needs no GitHub and no server.
-"""
+"""Choose the files of a change, open its code and let the agent review them in one session."""
 
 from fnmatch import fnmatchcase
 

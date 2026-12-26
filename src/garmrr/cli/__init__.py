@@ -1,4 +1,4 @@
-"""The garmrr command. What needs the server is imported by its own subcommand, so the agent runs without it."""
+"""The garmrr command. A subcommand imports the server only if it needs it."""
 
 import argparse
 import asyncio

@@ -1,4 +1,4 @@
-"""The agent. It reviews a list of patches on its own, without the server: `await review_files({"title": ...}, files)`."""
+"""The agent: its prompts, skills, tools and addons, and agent.py, which puts them together and runs it."""
 
 from garmrr.agent.agent import OutOfQuota, answer, review
 from garmrr.agent.session import review_files, select

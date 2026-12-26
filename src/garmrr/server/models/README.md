@@ -1,6 +1,6 @@
 # models
 
-Data and rules of the server that work without the outside world: no network, files, database or settings. What the agent needs too is in [its own models](../../agent/models/README.md).
+Data, rules and wording for GitHub, with no I/O. The rest is in the [models of the agent](../../agent/models/README.md).
 
 | | |
 | --- | --- |

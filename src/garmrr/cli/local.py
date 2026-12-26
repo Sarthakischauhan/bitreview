@@ -1,4 +1,4 @@
-"""Review the changes in this checkout with the agent alone. No GitHub, no server."""
+"""Review the changes in this checkout."""
 
 import subprocess
 

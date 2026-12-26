@@ -27,13 +27,7 @@ Each report holds pins (suite hash, case ids, dataset versions, split, model, mo
 
 ## Compare two agents
 
-Every report names the agent that made it, such as `0.0.1+3fa9c1d2`: the version in `src/garmrr/agent/version.py` and a hash of the agent's files. `evals.compare` prints both when they differ.
-
-1. Check out the older commit in a second folder (`git worktree add ../garmrr-old <commit>`).
-2. Run the same cases, model and mode in both folders, each with its own `--out` and `--cassettes`.
-3. Compare the two reports with `python -m evals.compare old.json new.json`.
-
-Recording calls the model for every case, so agree on the cost first. One run per case is noisy: do not read much into a difference of one or two.
+Run the same cases, model and mode from a checkout of each version, then pass both reports to `evals.compare`. It names the two versions. Recording calls the model for every case.
 
 ## Case format
 

@@ -1,6 +1,6 @@
 # models
 
-Data and rules that work without the outside world: no network, files, database or settings. The agent, the server and the command line may import these.
+Data and rules that work without the outside world: no network, files, database or settings. Everyone may import these.
 
 | | |
 | --- | --- |
