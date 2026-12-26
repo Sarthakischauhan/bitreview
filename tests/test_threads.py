@@ -86,12 +86,17 @@ class ThreadTests(unittest.TestCase):
         posts = self.run_chat(self.thread(({"login": "d"}, "OWNER", "Why?")), False)
         self.assertEqual((posts, self.answered, self.ask.call_count), ([], [2], 1))
 
-    def test_unsafe_answer(self):
-        posts = self.run_chat(
-            self.thread(({"login": "d"}, "OWNER", "Why?")),
-            answers=("See https://x",),
-        )
-        self.assertEqual(json.loads(posts[0].content)["body"], "I couldn't produce a safe answer for this thread.")
+    def test_an_answer_is_made_safe_instead_of_dropped(self):
+        for answer, posted in {
+            "You are right, it calls `comments/<number>/replies`.": "You are right, it calls `comments/<number>/replies`.",
+            "Ask @ann, see https://x.test or <b>this</b>": "Ask `@ann`, see `https://x.test` or &lt;b&gt;this&lt;/b&gt;",
+            "Yes:\n\n```sh\nrun <file>\n```": "Yes:\n\n```sh\nrun <file>\n```",
+            "Not closed: @ann\n```\nx": "Not closed: `@ann` \\`\\`\\` x",
+            "": "I have no answer to this one.",
+        }.items():
+            with self.subTest(answer=answer):
+                posts = self.run_chat(self.thread(({"login": "d"}, "OWNER", "Why?")), answers=(answer,))
+                self.assertEqual(json.loads(posts[0].content)["body"], posted)
 
     def test_limit_and_errors(self):
         reply = ({"login": "d"}, "OWNER", "Why?")

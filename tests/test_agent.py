@@ -259,7 +259,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def script(call):
             for change, reason in (
                 (dict(test=TEST), "no sandbox"),
-                (dict(line=9), "cart.py:9 is not a changed line"),
+                (dict(line=9), "cart.py:9 is not a changed line. Changed lines here with side head: 2; with side base: 2"),
+                (dict(path="report.py"), "report.py:2 is not a changed line. This file did not change. Changed files: cart.py"),
                 (dict(side="head", line=1), "cart.py:1 is not a changed line"),
                 (dict(evidence=[]), "cite at least one line"),
                 (dict(evidence=[dict(FINDING["evidence"][0], code="return total(None)")]), "It reads: return total([])"),
@@ -280,7 +281,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["comments"]), 1)
         self.assertFalse(result["comments"][0]["proven"])
         self.assertNotIn("suggestion", result["comments"][0]["body"])
-        self.assertEqual(len(result["rejected"]), 13)
+        self.assertEqual(len(result["rejected"]), 14)
         self.assertNotIn("bash", self.names)
 
     async def test_real_symphony_loop_drives_the_tools(self):

@@ -37,7 +37,7 @@ Reply to a finding to ask about it. garmrr answers in the thread, and says so wh
 
 - It answers the team on open pull requests that are not drafts: each reply once, and at most three per event.
 - A reply that only says "not an issue", "false positive", "won't fix" or "ignore" rejects the finding and gets no answer.
-- An answer with a link, a mention or HTML is replaced by a fixed notice.
+- Links, mentions and HTML in an answer are shown as code or plain text.
 
 ## Repository settings
 

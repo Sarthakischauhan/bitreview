@@ -3,8 +3,8 @@
 import re
 from html import escape
 
-from garmrr.models.markdown import fold
-from garmrr.models.text import redact
+from garmrr.models.markdown import fold, prose
+from garmrr.models.text import redact, sanitize
 
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
 STARTED = "<!-- garmrr-started -->", "<!-- /garmrr-started -->"
@@ -18,7 +18,7 @@ SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
 DRAWN = re.compile(r"[a-z0-9-]{1,40}/[A-Za-z0-9._:-]{1,80}")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FIXED, WITHDRAWN = "<!-- garmrr-fixed -->", "<!-- garmrr-withdrawn -->"
-UNSAFE = re.compile(r"@|://|www\.|[<>]", re.I)
+ANSWER = 4000
 
 BLOCKED = "Fix the high findings before merging."
 NOT_RESOLVED = ("<sub>GitHub did not let Garmr resolve this conversation. The app needs the **Contents: Read and write** "
@@ -55,8 +55,10 @@ def failure(kind, reason):
 
 
 def reply(text):
-    text = redact(text)
-    return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
+    try:
+        return prose(text, ANSWER)
+    except ValueError:
+        return sanitize(text)[:ANSWER] or "I have no answer to this one."
 
 
 def settled(sha, finding, resolved, url):
