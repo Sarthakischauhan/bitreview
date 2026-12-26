@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import time
@@ -62,7 +63,10 @@ async def deliver(request: Request):
         delivery = message["delivery"]
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", delivery):
             return Response(status_code=400)
-        if abs(time.time() - message["timestamp"]) > 300:
+        ts = message["timestamp"]
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not math.isfinite(ts):
+            return Response(status_code=400)
+        if abs(time.time() - ts) > 300:
             return Response(status_code=401)
         job = route(message["event"], message["payload"])
     except (TypeError, KeyError, ValueError, AttributeError):

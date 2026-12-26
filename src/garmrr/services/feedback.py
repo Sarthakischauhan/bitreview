@@ -19,13 +19,13 @@ def learn(pull, store):
     comments, ours, verdicts = [], {}, {}
     try:
         comments = pull.diff_comments()
-        ours = {c["id"]: c for c in mine(comments)}
+        ours = {c["id"]: c for c in mine(comments) if not c.get("in_reply_to_id")}
         for c in comments:
             if (c.get("in_reply_to_id") in ours and c.get("author_association") in TRUSTED
                     and DISMISSED.search(c.get("body") or "")):
                 verdicts[c["in_reply_to_id"]] = "rejected"
-            elif c["id"] in ours and WITHDRAWN in (c.get("body") or ""):
-                verdicts[c.get("in_reply_to_id")] = "rejected"
+            elif c.get("in_reply_to_id") in ours and mine([c]) and WITHDRAWN in (c.get("body") or ""):
+                verdicts[c["in_reply_to_id"]] = "rejected"
         for id in ours.keys() - verdicts.keys():
             if verdict := judged(pull.reactions(ours[id])):
                 verdicts[id] = verdict
