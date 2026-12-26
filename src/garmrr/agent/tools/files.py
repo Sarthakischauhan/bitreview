@@ -24,7 +24,6 @@ class ToolError(Exception):
 
 
 def resolve(ref):
-    """Map a snapshot id like "owner__repo/<sha>" to an existing directory or file under SNAPSHOT_ROOT."""
     if not isinstance(ref, str) or not ref or ref.startswith("/") or "\\" in ref or "\0" in ref:
         return None
     parts = ref.split("/")
@@ -84,7 +83,6 @@ class RepoTools:
         self.calls = self.used = 0
         self._files = {}
 
-    # boundaries
 
     def visible(self, rel):
         return not any(fnmatchcase(rel, p) for p in self.exclude)
@@ -110,7 +108,6 @@ class RepoTools:
         return rel, target
 
     def lines(self, revision, rel):
-        """Text lines of a visible file, or None for binary, oversized or unreadable files."""
         target = self.root(revision) / rel
         try:
             if target.stat().st_size > MAX_FILE:
@@ -123,7 +120,6 @@ class RepoTools:
         return data.decode("utf-8", "replace").splitlines()
 
     def text(self, path, revision):
-        """The lines of a visible file, for checking a quote. Spends none of the agent's budget."""
         try:
             return self.lines(revision, self.locate(revision, path)[0]) or []
         except ToolError:
@@ -145,7 +141,6 @@ class RepoTools:
             self._files[revision] = found[:MAX_FILES]
         return self._files[revision]
 
-    # accounting
 
     def run(self, name, fn):
         if (self.max_calls is not None and self.calls >= self.max_calls) or (
@@ -175,7 +170,6 @@ class RepoTools:
             self.used += len(text.encode())
         return text
 
-    # search engine: ripgrep with a Python fallback, both filtered through the same boundaries
 
     def scan(self, revision, pattern, limit, regex=False, glob=None):
         allowed = set(self.files(revision))
@@ -241,7 +235,6 @@ class RepoTools:
             proc.stdout.close()
             proc.stderr.close()
 
-    # tools
 
     def read_file(self, path, start_line=1, end_line=None, revision="head"):
         return self.run("read_file", lambda: self.excerpt(path, start_line, end_line, revision))

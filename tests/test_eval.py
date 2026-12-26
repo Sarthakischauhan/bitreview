@@ -23,7 +23,6 @@ CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 
 
 def added(patch_text):
-    """Map head line numbers to added text, parsing hunk headers like GitHub patches."""
     rows, number = {}, None
     for row in patch_text.split("\n"):
         if match := re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@$", row):
@@ -37,7 +36,6 @@ def added(patch_text):
 
 
 async def scripted(model, system, data, tools, limits, **runtime):
-    """Stand-in for a model session: report the first added line."""
     path, rows = data["patches"][0]
     line, code = next((int(r.split(" ", 1)[0]), r.split(" +", 1)[1]) for r in rows
                       if r.split(" ", 1)[-1].startswith("+") and r.split(" +", 1)[1].strip())
@@ -116,7 +114,7 @@ class Grading(unittest.TestCase):
     defect = {"id": "d1", "path": "a.py", "lines": [10, 20]}
 
     def test_window(self):
-        hit = lambda **f: grade.hits(dict(path="a.py", **f), self.defect)  # noqa: E731
+        hit = lambda **f: grade.hits(dict(path="a.py", **f), self.defect)
         self.assertTrue(hit(line=12))
         self.assertTrue(hit(line=8))
         self.assertFalse(hit(line=13))
@@ -156,8 +154,8 @@ class Grading(unittest.TestCase):
         self.assertEqual(grade.adjudications(None), {})
 
     def test_metrics(self):
-        d = lambda i, line: {"id": i, "path": "a.py", "lines": [line]}  # noqa: E731
-        f = lambda line: {"path": "a.py", "line": line}  # noqa: E731
+        d = lambda i, line: {"id": i, "path": "a.py", "lines": [line]}
+        f = lambda line: {"path": "a.py", "line": line}
         results = [
             result("one", [d("d1", 10), d("d2", 50)], [f(10), f(11), f(90)]),
             result("clean", [], [f(5)], latency=3.0, cost=0.3),
@@ -304,11 +302,11 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with played(scripted), patch("garmrr.agent.agent.monotonic", count(0, 3).__next__):  # Each session takes 3 seconds.
+            with played(scripted), patch("garmrr.agent.agent.monotonic", count(0, 3).__next__):
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            for path in Path(folder, "c").glob("*.json"):  # Older recordings do not name the model.
+            for path in Path(folder, "c").glob("*.json"):
                 path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "model"}))
             with played(offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
@@ -324,7 +322,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(caller["latency"], 3.0)
         self.assertEqual(caller["tool_calls"][0], {"name": "read_file", "arguments": {"path": "x"}, "stage": "review"})
         self.assertEqual(caller["grade"]["found"], ["tuple-return"])
-        drop = lambda m: {k: v for k, v in m["overall"].items() if k != "median_latency"}  # noqa: E731
+        drop = lambda m: {k: v for k, v in m["overall"].items() if k != "median_latency"}
         self.assertEqual(drop(replayed["metrics"]), drop(recorded["metrics"]))
         self.assertEqual(replayed["pins"]["cassette_mode"], "replay")
         self.assertIn("FileNotFoundError", missing["cases"][0]["error"])
@@ -410,8 +408,6 @@ class LabelTests(unittest.TestCase):
 
 
 class SyncTests(unittest.TestCase):
-    """GitHub has a 👎 on a finding and on an overview that a later review has rewritten since."""
-
     base, first, second = "a" * 40, "b" * 40, "c" * 40
 
     def setUp(self):

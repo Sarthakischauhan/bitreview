@@ -11,7 +11,6 @@ from pathlib import Path
 from evals import ROOT
 from evals.replay import SOURCES, check
 
-# Only these label keys reach the case, so fixes and review comments stay out.
 LABELS = ("id", "title", "body", "tags", "split")
 DEFECT = ("id", "path", "lines", "side", "root_cause", "description")
 
@@ -21,7 +20,6 @@ def git(repo, *args, data=None):
 
 
 def tree(repo, sha, max_bytes):
-    """Text files at sha, plus the paths that were skipped as binary, oversized or unreadable."""
     names = [n.decode() for n in git(repo, "ls-tree", "-r", "-z", "--name-only", sha).split(b"\0") if n]
     skipped = {n for n in names if "\n" in n}
     names = [n for n in names if n not in skipped]
@@ -47,7 +45,6 @@ def tree(repo, sha, max_bytes):
 
 
 def history(repo, sha, count):
-    """The last commits reachable from base: never the PR's own or later commits."""
     if count <= 0:
         return []
     out = git(repo, "log", f"-n{count}", "--name-only", "--format=%x1e%H%x1f%cI%x1f%B%x1f", sha)

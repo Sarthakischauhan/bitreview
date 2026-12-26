@@ -13,7 +13,6 @@ CASE = ["--case", "py-return-contract-caller"]
 
 
 async def investigator(model, system, data, tools, limits, **runtime):
-    """Stand-in model that drives the real tools the way an agent would."""
     calls = []
 
     async def use(name, **args):

@@ -10,7 +10,7 @@ from contextlib import aclosing
 from core_ai import StreamEvent
 from core_harness import Addon, HarnessLimitExceeded
 
-RETRIES = 2  # Of a call that took too long, as in the OpenAI and Anthropic SDKs.
+RETRIES = 2
 
 
 class Watchdog(Addon):
@@ -32,16 +32,15 @@ def watched(stream, seconds):
             async with aclosing(stream(*args, **options)) as source:
                 try:
                     while True:
-                        # Around each step, not the loop, so that it never cancels the caller.
                         async with asyncio.timeout_at(deadline):
                             event = await anext(source)
-                        if event.type == "retry":  # Symphony starts the call again itself, perhaps after a rate limit.
+                        if event.type == "retry":
                             deadline = now() + (event.retry_after or 0) + seconds
                         else:
                             started = True
                         given = now()
                         yield event
-                        deadline += now() - given  # The caller's own time does not count.
+                        deadline += now() - given
                 except StopAsyncIteration:
                     return
                 except TimeoutError:

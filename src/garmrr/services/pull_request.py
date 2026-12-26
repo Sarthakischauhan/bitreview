@@ -14,11 +14,10 @@ from garmrr.repositories.reviews import Reviews
 from garmrr.services import overview, review, threads
 from garmrr.settings import Settings
 
-EYES, DONE = "eyes", "hooray"  # GitHub has eight reactions and none is a check mark.
+EYES, DONE = "eyes", "hooray"
 
 
 async def handle(db, job, transport=None):
-    """Do one job from the queue."""
     installation, repo, number, kind = job
     if not allowed(installation):
         return
@@ -43,12 +42,10 @@ async def handle(db, job, transport=None):
             except (GitHubError, RuntimeError) as error:
                 if kind == "recount":
                     raise
-                # A reply can only settle a finding, never reopen one, and the answer is already posted.
                 print(pull.path, "not recounted after a reply", type(error).__name__, flush=True)
 
 
 async def process(pull, store, pr, publish, token=nullcontext):
-    """Review this commit unless something says not to, and show on the commands where that stands."""
     reviews = await own_reviews(pull, pr["head"]["sha"]) if publish else []
     if pr["draft"]:
         return
@@ -63,16 +60,12 @@ async def process(pull, store, pr, publish, token=nullcontext):
 
 
 async def consider(pull, store, pr, publish, token, reviews, comments, said):
-    """Return whether the pull request changed during the review, so nothing was posted and the next one has to answer."""
     request, full, paused, helps = commands(said)
-    # GitHub is the durable record. The local database can vanish when a host restarts.
     markers, shown = [], None
     if publish:
         ours = mine(comments)
         help_reply(pull, store, set(helps) - helped(bodies(ours)))
-        # A review that never finished leaves only its notice. The next one takes that comment over.
         shown = overview.latest(ours)
-        # Reviews from before the overview had its own comment carry markers too.
         markers = review_markers(bodies([*reviews, *([shown] if shown else [])]))
     target = review.Target(pull, store, pr, publish, token, request, reviews, shown)
     if store.is_done(target.key):
@@ -82,7 +75,6 @@ async def consider(pull, store, pr, publish, token, reviews, comments, said):
     fresh = request and not served
     if (paused or not config.get("automatic", True)) and not fresh:
         return
-    # Anyone can open a pull request on a public repository, but only the team decides to spend on it.
     if pr.get("author_association") not in TRUSTED and not fresh:
         print(pull.path, "not reviewed: the author is outside the team. A collaborator can comment /garmrr", flush=True)
         return
@@ -103,18 +95,14 @@ async def consider(pull, store, pr, publish, token, reviews, comments, said):
 
 
 async def own_reviews(pull, sha):
-    """garmrr's earlier reviews. An approval covers one commit, so older ones are taken back
-    before anything can stop the next review."""
     await coordinator.guard()
     reviews = mine(pull.reviews())
     old = [r for r in reviews if r.get("state") == "APPROVED" and r.get("commit_id") != sha]
     pull.withdraw(old, "New commits arrived after this approval.")
-    # Keep them in the history, which says what was already reviewed.
     return [dict(r, state="DISMISSED") if r in old else r for r in reviews]
 
 
 def replies(pull):
-    """Comments on the diff, which may hold commands too. A review can go ahead without them."""
     try:
         return pull.diff_comments()
     except GitHubError as error:
@@ -123,27 +111,24 @@ def replies(pull):
 
 
 def acknowledge(pull, orders):
-    """Prick up our ears at the newest command. GitHub has no dog among its reactions."""
     if not orders:
         return
     try:
         if not any(r["content"] in (EYES, DONE) for r in mine(pull.reactions(orders[-1]))):
             pull.react(orders[-1], EYES)
-    except GitHubError as error:  # Only a courtesy, so the review goes on.
+    except GitHubError as error:
         print(pull.path, "command not acknowledged", type(error).__name__, flush=True)
 
 
 def finish(pull, orders):
-    """Swap our eyes for the done reaction, also on older commands that this review answered."""
     try:
         for order in orders:
-            # The newest one may have got its eyes after we read it.
             if order is not orders[-1] and not (order.get("reactions") or {}).get(EYES):
                 continue
             for eyes in [r for r in mine(pull.reactions(order)) if r["content"] == EYES]:
-                pull.react(order, DONE)  # First, so a crash in between leaves both and a retry cleans up.
+                pull.react(order, DONE)
                 pull.unreact(order, eyes)
-    except GitHubError as error:  # Only a courtesy, the review is already posted.
+    except GitHubError as error:
         print(pull.path, "command not marked as done", type(error).__name__, flush=True)
 
 

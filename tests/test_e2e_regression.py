@@ -39,8 +39,6 @@ def sign_job(body_bytes):
 
 
 class LocalPlatform:
-    """In-process stateful Coordinator (/lease) + GitHub REST/GraphQL server on localhost."""
-
     def __init__(self, repo="acme/demo", number=7, base_sha="a" * 40, head_sha="b" * 40):
         self.repo = repo
         self.number = number

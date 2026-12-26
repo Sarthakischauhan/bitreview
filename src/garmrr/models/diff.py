@@ -4,15 +4,10 @@ import re
 
 IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico")
 UNOPENED = "image, content not shown"
-EMPTY = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"  # Git's id for a file without content.
+EMPTY = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
 
 def notice(file):
-    """What to say about a file that GitHub lists without any changed line, or None if that hides something.
-
-    Deleted and empty files have nothing left to read, and an image cannot run. Any other binary could, so it stays
-    unreviewed. A large text file has no patch either, but GitHub counts its changed lines.
-    """
     if file.get("patch") or file.get("changes"):
         return None
     status = file.get("status")
@@ -26,10 +21,6 @@ def notice(file):
 
 
 def changes(files):
-    """Number every diff row. Anchors map (path, line, side) of a changed line to its hunk's first line.
-
-    A file without lines, such as one that was only renamed, has one anchor with line None for the whole file.
-    """
     patches, anchors = [], {}
     for file in files:
         path, lines, old, new = file["filename"], [], None, None
@@ -56,7 +47,7 @@ def changes(files):
     return patches, anchors
 
 
-SHOWN_ROWS = 12  # Enough of a fix to recognize it. The reply links to the rest.
+SHOWN_ROWS = 12
 
 
 def squash(text):
@@ -64,7 +55,6 @@ def squash(text):
 
 
 def edits(files):
-    """The lines that some commits added and removed. Lines only moved within a file or indented are in neither."""
     gained, lost = set(), set()
     for file in files:
         rows = (file.get("patch") or "").split("\n")
@@ -75,14 +65,9 @@ def edits(files):
 
 
 def shown_fix(files, finding, evidence):
-    """The changed lines that settled a finding: around the quoted code if that is new, else around the line that is gone.
-
-    Returns the path, a changed line in head if there is one, and the rows of the patch. None if no patch shows it.
-    """
     gained, lost = edits(files)
     blocks = [(file["filename"], block) for file in files for block in changed_blocks(file.get("patch") or "")]
     real = {"+": gained, "-": lost}
-    # Long source lines are clipped when read, so compare only their start.
     quoted = [(item["path"], "+", squash(item["code"].strip().splitlines()[0])[:200]) for item in evidence]
     for path, sign, code in [*quoted, (finding["path"], "-", (finding.get("code") or "")[:200])]:
         for block in (block for name, block in blocks if name == path and code):
@@ -96,7 +81,6 @@ def shown_fix(files, finding, evidence):
 
 
 def changed_blocks(patch):
-    """Runs of added and removed rows, each row with its line in head. A removed row has none."""
     blocks, new, inside = [], 0, False
     for row in patch.split("\n"):
         if hunk := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", row):
@@ -112,7 +96,6 @@ def changed_blocks(patch):
 
 
 def patch_lines(patches):
-    """Source text visible in the numbered patches, keyed by (path, revision, line)."""
     found = {}
     for path, rows in patches:
         for row in rows:
@@ -122,7 +105,6 @@ def patch_lines(patches):
 
 
 def fitting(files, room):
-    """Split files into those whose patches fit in this many characters together, and the rest. None means no limit."""
     shown, rest = [], []
     for file in files:
         size = len(file.get("patch") or "")
@@ -133,7 +115,6 @@ def fitting(files, room):
 
 
 def review_input(pr, files, rest=()):
-    """What the agent is told first, and every line that can hold a comment. rest are changed files it has to open."""
     patches = changes(files)[0]
     anchors = changes([*files, *rest])[1]
     data = dict(

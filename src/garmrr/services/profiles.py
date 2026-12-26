@@ -7,10 +7,6 @@ MOST = 20
 
 
 def load(pull, sha):
-    """Return the profiles by name, and a warning for each file that could not be used.
-
-    sha is the base commit, so a pull request cannot change who reviews it. A file replaces garmrr's own of that name.
-    """
     found, warnings, seen = {}, [], set()
     paths = pull.profile_paths(sha)
     for path in paths[:MOST]:

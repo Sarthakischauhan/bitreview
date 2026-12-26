@@ -109,7 +109,6 @@ test("no quota uses up every attempt and the reason survives", async () => {
   const {generation} = await send("claim",null,"d");
   await send("release",generation,"d","quota");
   assert.deepEqual(await send("claim",null,"d"), {state:"failed", reason:"quota"});
-  // A later event starts with all of its attempts.
   const next = await send("claim",null,"next");
   await send("release",next.generation,"next",null);
   assert.equal((await send("claim",null,"next")).state,"claimed");
@@ -130,7 +129,6 @@ test("crashed runs count as attempts and an unclaimed expired lease stays renewa
   crash();
   assert.equal((await send("renew","a",first.generation)).state,"renewed");
   crash();
-  // Another delivery on the PR is not charged for the crash.
   const other = await send("claim","b",null,"other");
   assert.equal(rows.get("failed:d").count,1);
   assert.equal(rows.get("failed:other"),undefined);
@@ -166,11 +164,9 @@ test("an outage alerts once after two misses, and once when it ends", async t =>
     return reply();
   });
   const check = async next => { reply = next; await worker.scheduled({}, env); return alerts.length; };
-  // One miss, such as a restart, stays quiet.
   assert.equal(await check(loading), 0);
   assert.equal(await check(up), 0);
   assert.equal(await check(() => { throw Error("unreachable"); }), 0);
-  // An alert that could not be sent is tried again.
   accepts = false;
   await assert.rejects(check(loading));
   accepts = true;
@@ -194,7 +190,7 @@ test("an event that ran out of retries is reported before it is dropped", async 
     ack: () => events.push("ack"), retry: ({delaySeconds}) => events.push(delaySeconds)}]}, {ALERT_URL: "https://alerts.invalid/hook"});
   await send({repository: {full_name: "o/r"}, pull_request: {number: 2}});
   assert.match(events[0], /o\/r#2.*abc/);
-  assert.ok(events[1] * 100 > 24 * 3600);  // wrangler.jsonc allows 100 retries, and the queue keeps a message for a day.
+  assert.ok(events[1] * 100 > 24 * 3600);
   status = 200;
   await send({repository: {full_name: "o/r"}, issue: {number: 3}});
   assert.match(events[2], /o\/r#3/);
@@ -225,16 +221,12 @@ test("lease rejects oversized bodies, malformed JSON, and missing scope", async 
     method: "POST", body, headers: {"X-Garmrr-Lease": leaseSig("queue", body)},
   }), env);
   const now = Math.floor(Date.now() / 1000);
-  // Oversized body without a Content-Length header must still be rejected with 413.
   assert.equal((await send("x".repeat(2049))).status, 413);
-  // Malformed signed JSON returns 400 instead of 500.
   assert.equal((await send("{not json")).status, 400);
-  // Missing or non-string scope returns 400 instead of 500.
   assert.equal((await send(JSON.stringify({action: "claim", timestamp: now}))).status, 400);
   assert.equal((await send(JSON.stringify({action: "claim", timestamp: now, scope: ""}))).status, 400);
   assert.equal((await send(JSON.stringify({action: "claim", timestamp: now, scope: 123}))).status, 400);
   assert.equal(forwarded, 0);
-  // Valid signed lease request is forwarded to the Durable Object.
   const ok = await send(JSON.stringify({action: "claim", timestamp: now, scope: "1:o/r:2"}));
   assert.equal(ok.status, 200);
   assert.equal(forwarded, 1);

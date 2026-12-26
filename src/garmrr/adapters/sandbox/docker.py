@@ -11,7 +11,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.settings import Settings, policy
 
-UPLOAD = 100_000_000  # Bytes that garmrr copies into a container.
+UPLOAD = 100_000_000
 
 
 async def docker(*args, data=None):
@@ -49,7 +49,7 @@ async def docker_shell(data, budget):
         )
 
         async def execute(command):
-            async with asyncio.timeout(budget.command_seconds + 4):  # A process left in the background holds the output open.
+            async with asyncio.timeout(budget.command_seconds + 4):
                 return await docker(
                     "exec", "-w", "/tmp/review/head", name, *bounded(command, budget.command_seconds),
                 )
@@ -84,10 +84,6 @@ def archive(repository):
 
 @asynccontextmanager
 async def lazy_shell(repository):
-    """Yield run(command, fresh=False), or None unless Docker is enabled.
-
-    The container starts on first use. fresh replaces it with a new one, without anything earlier commands did.
-    """
     if Settings.load().backend != "docker":
         yield None
         return

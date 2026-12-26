@@ -14,8 +14,6 @@ class Journal(PersistenceAddon):
 
 
 class Checkpoints(NullPersistence):
-    """Written for people to read. Every session is new, so nothing is ever loaded back."""
-
     def __init__(self, directory):
         self.directory = Path(directory)
 

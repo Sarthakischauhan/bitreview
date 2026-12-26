@@ -19,7 +19,7 @@ class Bash:
         try:
             output = await self.shell(command)
         except TimeoutError as error:
-            if str(error):  # The sandbox itself is out of time.
+            if str(error):
                 raise
             return f"error: no answer in {self.seconds} seconds. Send the output of a background process to a file"
         if self.bytes is not None:

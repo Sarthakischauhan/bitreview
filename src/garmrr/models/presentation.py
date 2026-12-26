@@ -6,19 +6,15 @@ from html import escape
 from garmrr.models.markdown import fold
 from garmrr.models.text import redact
 
-# The part of an overview that describes the pull request, so that a later review can keep it.
 ABOUT = "<!-- garmrr-about -->", "<!-- /garmrr-about -->"
-# The notice that a review is running. The finished overview replaces it.
 STARTED = "<!-- garmrr-started -->", "<!-- /garmrr-started -->"
 CHIPS = "https://raw.githubusercontent.com/Sarthakischauhan/garmrr/main/assets/chips/"
 LABELS = {"high": "High", "medium": "Medium", "reproduced": "Reproduced", "fix-tested": "Fix tested"}
 CHIP_LINE = re.compile(rf'^<img src="{re.escape(CHIPS)}.*$\n?', re.M)
-# Open pull requests still have findings from before the chips.
 OLD_TAGS = {"high": "**High**", "medium": "**Medium**", "reproduced": "🎾 Reproduced", "fix-tested": "🦴 Fix tested"}
 OLD_LINE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, OLD_TAGS.values()))})(?: · |$))+$\n?", re.M)
 OLD_MODEL = re.compile(r"\n*<sub>Sniffed out by .*</sub>\s*\Z")
 SAME_MAKER = {"gemini": "google", "grok": "xai", "x-ai": "xai"}
-# What edge/chips.mjs can draw.
 DRAWN = re.compile(r"[a-z0-9-]{1,40}/[A-Za-z0-9._:-]{1,80}")
 FIELDS = ("path", "line", "side", "start_line", "start_side")
 FIXED, WITHDRAWN = "<!-- garmrr-fixed -->", "<!-- garmrr-withdrawn -->"
@@ -47,7 +43,6 @@ Add what to look at after a review command, such as `/garmrr focus on error hand
 
 
 def failure(kind, reason):
-    """What to tell the pull request when no attempts are left."""
     what, again = {
         "review": ("finish this review", "comment `/garmrr`"),
         "chat": ("answer a reply", "send the reply again"),
@@ -60,13 +55,11 @@ def failure(kind, reason):
 
 
 def reply(text):
-    """An answer in a thread. One with links, mentions or HTML is replaced as a whole."""
     text = redact(text)
     return "I couldn't produce a safe answer for this thread." if UNSAFE.search(text) else text
 
 
 def settled(sha, finding, resolved, url):
-    """The last word on a finding: what convinced the agent and the change that did it. GitHub links commit ids."""
     stuck = None if resolved else NOT_RESOLVED
     if finding["outcome"] != "fixed":
         said = f"{WITHDRAWN}\n🐾 **Withdrawn.** There was no squirrel, this was not a bug."
@@ -85,7 +78,6 @@ def settled(sha, finding, resolved, url):
 
 
 def closed(findings, url):
-    """Which earlier findings this review closed, and why."""
     def result(finding):
         if finding["outcome"] != "fixed":
             return "Withdrawn, not a bug"
@@ -102,7 +94,6 @@ def chips(finding):
 
 
 def model_chip(model, edge):
-    """vercel:openai/gpt-5.4-mini shows the logo of its maker, OpenAI. The Worker at edge draws it, without one it is text."""
     provider, _, name = model.partition(":")
     maker, _, short = name.rpartition("/")
     gateway = escape(f" via {provider}") if maker else ""
@@ -113,14 +104,12 @@ def model_chip(model, edge):
 
 
 def plain(body):
-    """A posted comment without its chips, for anything that reads it back."""
     for extra in (CHIP_LINE, OLD_MODEL, OLD_LINE):
         body = extra.sub("", body or "")
     return re.sub(r"\n{3,}", "\n\n", body).strip()
 
 
 def posted(path, line, body):
-    """A finding as read back from its comment. Severity is None if the comment does not show one."""
     shown = "".join(m[0] for pattern in (CHIP_LINE, OLD_LINE) if (m := pattern.search(body or "")))
     has = {name: f"{CHIPS}{name}.svg" in shown or OLD_TAGS[name] in shown for name in LABELS}
     return dict(path=path, line=line, body=plain(body), severity=next((s for s in ("high", "medium") if has[s]), None),
@@ -128,7 +117,6 @@ def posted(path, line, body):
 
 
 def inline(finding, edge=None):
-    """The title stays first, because it identifies the finding in later reviews."""
     title, _, rest = finding["body"].partition("\n\n")
     row = " ".join(filter(None, (chips(finding), finding.get("model") and model_chip(finding["model"], edge))))
     body = "\n\n".join(filter(None, (title, row, rest)))
@@ -142,7 +130,6 @@ def count(number, noun):
 
 
 def headline(verdict, findings, reviewed, known):
-    """The one line that says how it went."""
     bugs = count(len(findings), "open bug")
     if verdict == "safe":
         return "All clear, safe to merge"
@@ -170,7 +157,6 @@ def table(findings):
 
 
 def recounted(shown, verdict, findings):
-    """An overview with a new headline and table. Everything else in it stays as the review wrote it."""
     body = re.sub(r"\| \| Bug \| Where \|\n(?:\|.*\n)+\n", "", shown, count=1)
     if not findings:
         body = body.replace(f"\n- {SETTLE}\n- {TREATS}", "")
@@ -181,13 +167,11 @@ def recounted(shown, verdict, findings):
 
 
 def about(body):
-    """What the agent wrote in an overview, or None."""
     found = re.search(f"{re.escape(ABOUT[0])}\n(.*?)\n{re.escape(ABOUT[1])}", body or "", re.S)
     return found and found[1]
 
 
 def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known):
-    """What the review covers, and every reason that something went unchecked."""
     covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
     return [covers, *warnings, *(text for applies, text in (
         (images, f"Did not open {count(images, 'image')}"),
@@ -200,7 +184,6 @@ def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_onl
 
 
 def started(sha, shown, found=()):
-    """The overview while a review runs: a notice with the bugs found so far, then what was shown before."""
     earlier = shown.rpartition(STARTED[1])[2].strip()
     result = "The result below is from an earlier review." if earlier else "The result will replace this comment."
     so_far = [f"\n{count(len(found), 'new bug')} so far:\n\n{table(found)}\n"] if found else []
@@ -209,10 +192,6 @@ def started(sha, shown, found=()):
 
 
 def overview(marker, verdict, findings, review, details, model=None, reviewed=0, known=True, edge=None, done=None):
-    """The one comment that is kept up to date: how it went, what the agent wrote, every open finding. The rest is folded.
-
-    known is False when GitHub could not say which earlier findings are still open.
-    """
     details = [*details, *([SETTLE, TREATS] if findings else [])]
     return "\n\n".join(filter(None, [
         f"{marker}\n## 🐾 {headline(verdict, findings, reviewed, known)}",

@@ -9,13 +9,10 @@ from garmrr.agent.addons.trace import Trace
 from garmrr.agent.prompts import HELPER
 from garmrr.settings import Settings, policy
 
-# Only the reviewer reports and hands in. Helpers cannot start helpers.
 OWN = ("spawn_agent", "report", "finish")
 
 
 class Subagents(SubagentAddon):
-    """Symphony runs the child. This says who it can be and how long it may take, and keeps what it used."""
-
     def __init__(self, profiles, files, seconds=None):
         super().__init__(exclude_tools=OWN)
         self.profiles = {profile.name: profile for profile in profiles}
@@ -26,7 +23,6 @@ class Subagents(SubagentAddon):
 
     def build_child(self, parent, identity, *, config):
         child = super().build_child(parent, identity, config=config)
-        # Symphony starts children without limits. Half of the time that is left keeps some for the reviewer.
         seconds = None if self.deadline is None else max(1, (self.deadline - time.monotonic()) / 2)
         child.limits = parent.limits.model_copy(update={"max_runtime_seconds": seconds})
         child.max_turns = parent.max_turns
@@ -49,9 +45,8 @@ class Subagents(SubagentAddon):
                 result = await self.spawn(harness, f"{task}\n\nChanged files:\n{self.files}", label=who.name, config=ChildConfig(
                     model_id=policy().allowed(who.model), system_prompt=who.introduce(HELPER),
                     tool_names=None if who.tools is None else (*who.tools, "read_diff"),
-                    # The registry is shared, so Watchdog already guards it.
                     addon_factory=lambda _: [trace, CompactionAddon(), Journal(Settings.load().session_dir)]))
-            finally:  # One that ran out of time was paid for too.
+            finally:
                 self.sessions.append(dict(profile=who.name, usage=trace.used, elapsed=round(time.monotonic() - started, 3)))
             return result.output_text or "error: the helper said nothing"
 

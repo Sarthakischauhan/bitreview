@@ -12,8 +12,6 @@ OPTIONAL = {"side", "start_line", "suggestion", "test"}
 
 
 class Prover:
-    """Runs the test of a finding in the sandbox. What the runs prove is up to models/proof.py."""
-
     def __init__(self, shell):
         self.shell, self.proofs, self.lock = shell, {}, asyncio.Lock()
 
@@ -21,12 +19,11 @@ class Prover:
         try:
             return await self.shell(script, fresh=fresh)
         except TimeoutError as error:
-            if str(error):  # The sandbox itself is out of time.
+            if str(error):
                 raise
-            return "exit=124"  # A process left in the background held the output open.
+            return "exit=124"
 
     async def prove(self, command, path=None, content=None):
-        """Run a test twice on both revisions. ValueError says why it shows no bug."""
         if not isinstance(command, str) or not command.strip() or len(command) > 2000:
             raise ValueError("the command of a test must be 1 to 2000 characters")
         if (path is None) != (content is None):
@@ -34,12 +31,11 @@ class Prover:
         if path is not None and (path.startswith("/") or ".." in path.split("/") or len(content) > 20000):
             raise ValueError("the path of a test must stay in the repository and its content under 20000 characters")
         key = command, path, content
-        if key in self.proofs:  # Reported again, with another suggestion for example.
+        if key in self.proofs:
             return self.proofs[key]
         async with self.lock:
             runs = {"head": [], "base": []}
             for n, revision in enumerate(("head", "base", "head", "base")):
-                # The agent may have edited its copy, so a proof starts from a clean one.
                 runs[revision].append(await self.run(script(revision, command, path, content or ""), fresh=n == 0))
         proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
         if not proven:
@@ -48,19 +44,16 @@ class Prover:
         return self.proofs[key]
 
     async def fixes(self, proof, fix):
-        """Rerun a proof with the fix applied. Return (works, output), or (None, "") if it could not run."""
         if proof.path == fix.path:
-            return None, ""  # The test would overwrite the fix.
+            return None, ""
         async with self.lock:
             out = await self.run(script("head", proof.command, proof.path, proof.content or "", fix), fresh=True)
         code = exit_code(out)
-        # A timeout or a killed sandbox says nothing about the fix.
         return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())
 
 
 class Reporter:
     def __init__(self, anchors, cite, prover=None, prior=(), min_severity=None, found=None):
-        """found(finding) is awaited for each accepted finding."""
         self.anchors, self.cite, self.prover, self.found = anchors, cite, prover, found
         self.known = {(p.get("path"), heading(p.get("body") or "")) for p in prior}
         self.min_severity = min_severity
@@ -81,7 +74,7 @@ class Reporter:
         name = finding["path"], heading(result["body"])
         if name in self.known:
             raise ValueError("already reported")
-        if test is not None:  # Last, because it takes the longest.
+        if test is not None:
             proof = await self.prover.prove(**{k: v for k, v in test.items() if v})
             result = comment(finding, self.anchors, proof.text)
         result["tested"] = await self.check_fix(finding, proof)
@@ -89,7 +82,6 @@ class Reporter:
         return result
 
     async def check_fix(self, finding, proof):
-        """A suggestion for a reproduced bug has to make its test pass."""
         if proof is None or finding.get("suggestion") is None:
             return False
         last = finding["line"]
@@ -101,7 +93,6 @@ class Reporter:
         return bool(works)
 
     async def report(self, **finding):
-        # Some models fill in every field. A blank one means omitted, and a blank suggestion would delete code.
         finding = {k: v for k, v in finding.items() if v or k not in OPTIONAL}
         try:
             result = await self.check(finding)

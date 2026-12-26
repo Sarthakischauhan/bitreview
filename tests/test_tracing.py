@@ -27,8 +27,6 @@ IDENTITY = ("langfuse.trace.name", "langfuse.session.id", "langfuse.user.id", "l
 
 
 class Provider:
-    """Calls report once, then answers, or hangs instead of answering."""
-
     def __init__(self, hang, reports):
         self.turns, self.hang, self.reports = 0, hang, reports
 
@@ -87,7 +85,6 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertIn("report", first[FIELD + "output"])
         self.assertEqual(json.loads(first[FIELD + "usage_details"]),
                          {"input": 60, "input_cached_tokens": 40, "output": 7})
-        # Thinking is shown with the turn that did it, and its tokens stay part of the priced output.
         self.assertEqual(json.loads(first[FIELD + "output"])["thinking"], "Maybe the key leaks: REDACTED")
         self.assertEqual(first["thinking_tokens"], 5)
         self.assertEqual(first["cache_hit_rate"], 0.4)
@@ -98,7 +95,6 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(spans[0].start_time - 1e6 <= started <= spans[0].end_time)
         self.assertEqual((tool[FIELD + "type"], tool[FIELD + "level"]), ("tool", "WARNING"))
         self.assertIn("refused", tool[FIELD + "output"])
-        # Later turns record what is new, not the whole conversation again.
         self.assertIn("refused", last[FIELD + "input"])
         self.assertNotIn("private code", last[FIELD + "input"])
         self.assertIn("All done.", last[FIELD + "output"])
@@ -117,7 +113,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([s.name for s in spans if "private code" in s.attributes.get(FIELD + "input", "")], ["garmrr.turn"])
 
     async def test_text_that_a_turn_may_cut_is_recorded_on_its_own_too(self):
-        self.answer = "\"" * 1001  # Twice as long once encoded.
+        self.answer = "\"" * 1001
         with patch("garmrr.agent.addons.trace.SHARED_CHARS", 2000), patch("garmrr.agent.agent.SHARED_CHARS", 10):
             spans = await self.trace("true")
         self.assertEqual(spans[1].attributes[FIELD + "output"], self.answer)
@@ -195,7 +191,6 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inner.events[0].attributes["exception.message"], "bad token REDACTED")
         self.assertNotIn(SECRET, inner.to_json() + outer.to_json())
         self.assertEqual(outer.status.status_code.name, "ERROR")
-        # Runs without a pull request still belong to one named, tagged session.
         self.assertEqual({s.attributes["langfuse.trace.name"] for s in (inner, outer)}, {"garmrr.local_review"})
         self.assertEqual(len({s.attributes["langfuse.session.id"] for s in (inner, outer)}), 1)
         self.assertEqual(inner.attributes["langfuse.trace.tags"], ("debug",))
@@ -210,4 +205,4 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(exporter.get_finished_spans(), ())
             tracing.shutdown()
         self.assertEqual(len(exporter.get_finished_spans()), 1)
-        tracing.shutdown()  # Nothing left to do.
+        tracing.shutdown()

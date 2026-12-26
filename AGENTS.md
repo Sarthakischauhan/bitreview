@@ -65,17 +65,19 @@ An agent is its `prompts/`, `profiles/`, `skills/`, `tools/`, `addons/` and one 
 - Validate outside data where it enters, then trust it inside.
 - Prefer types that cannot hold an impossible state.
 - Give shared state one owner.
+- Only top-of-file comments or module docstrings are allowed in code; no mid-file or inline comments.
 - If a review comment comes up twice, turn it into a test or lint rule.
-- Use Conventional Commits (`fix(memory): ...`); CI checks every non-merge commit.
+- Use Conventional Commits (`fix(review): ...`); CI checks every non-merge commit.
 - When opening a PR or writing its description, read `.agents/skills/write-pull-requests/SKILL.md`.
 
 ## Check your work
 
 ```sh
 uv sync --locked --all-extras
+.venv/bin/python -m tests.instant
 .venv/bin/python -m unittest -q
 node --test edge/worker.test.mjs
-uvx ruff check
+uvx ruff@0.14.9 check
 ```
 
 Tests need no keys. Never commit `.env` or `app.pem`. Commits carry only the person who asked for them as author.

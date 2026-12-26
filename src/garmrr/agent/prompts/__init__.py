@@ -6,7 +6,6 @@ def load(name):
 
 
 def skill(name):
-    """The instructions of a bundled skill, without the header that describes it to people and tools."""
     text = files("garmrr.agent").joinpath("skills", name, "SKILL.md").read_text(encoding="utf-8")
     return text.split("---\n", 2)[2].strip()
 

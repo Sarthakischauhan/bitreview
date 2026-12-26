@@ -16,14 +16,12 @@ import httpx
 
 log = logging.getLogger(__name__)
 active = ContextVar("review_lease", default=None)
-# The coordinator grants 90 seconds. Stop retrying early enough that no other run can own the PR.
 LEASE = 90
 MARGIN = 15
 RETRY = 3
 
 
 def trusted(url):
-    """HTTPS, or plain HTTP to a bare name such as edge, as between containers."""
     parts = urlsplit(url)
     return parts.scheme == "https" or bool(parts.scheme == "http" and re.fullmatch(r"[a-z][a-z0-9_-]*", parts.hostname or ""))
 
@@ -40,7 +38,7 @@ class Lease:
         self.sha = sha
         self.current = None
         self.until = 0
-        self.reason = None  # Why the job failed. Sent with a release, returned once no attempts are left.
+        self.reason = None
         self.fields = dict(scope=f"{installation}:{repo.lower()}:{number}",
                            delivery=delivery, owner=uuid.uuid4().hex)
 
@@ -63,7 +61,6 @@ class Lease:
         return result["state"]
 
     async def release(self, reason=None):
-        """Give the pull request back. If this fails, the lease simply runs out."""
         self.reason = reason
         try:
             await self.send("release")
@@ -71,7 +68,6 @@ class Lease:
             log.warning("Lease release failed, waiting for expiry")
 
     async def confirm(self, action):
-        """Ride out coordinator blips while the last confirmed lease still protects this run."""
         while True:
             try:
                 return await self.send(action)
@@ -87,7 +83,6 @@ class Lease:
 
 
 def send_event(url, event, delivery):
-    """Post a pull request event to a Worker, signed as GitHub would. Return the status, or None if nothing listens."""
     body = json.dumps(event).encode()
     signature = hmac.new(os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest()
     try:

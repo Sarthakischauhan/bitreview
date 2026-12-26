@@ -52,7 +52,7 @@ Run `uv sync --locked --all-extras` and activate the environment.
 | `garmrr trace-check` | Send a test trace to Langfuse |
 | `garmrr review --local --base main` | Send tracked changes relative to main for a patch review without GitHub writes |
 | `garmrr sandbox-check` | Try clone, network block and checkpoint restore on real Fly Sprites |
-| `garmrr replay RUN_ID` | Inspect a stored report, including sessions and refused findings, without rerunning a model |
+| `garmrr replay REVIEW_ID` | Inspect a stored report, including sessions and refused findings, without rerunning a model |
 | `garmrr eval --help` | Replay labeled cases from a checkout |
 | `garmrr serve` | Start garmrr on port 8080 |
 
@@ -68,7 +68,7 @@ Run `uv sync --locked --all-extras` and activate the environment.
 
 ## Tracing
 
-Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` of the project's region to send traces to Langfuse. `garmrr trace-check` sends a test trace.
+Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_URL` of the project's region to send traces to Langfuse (set `LANGFUSE_PROJECT_ID` for Langfuse v4 real-time ingestion). `garmrr trace-check` sends a test trace.
 
 - **Shape:** a pull request is one trace, with an observation for every session, model turn and tool call. A helper has its own turns and calls, marked with its profile. A reply in a thread is its own trace in the same session.
 - **Names and tags:** every observation carries the trace name, the pull request as session, its author as user, and the tags `dry_run` or `published` and `repo:owner/name`. Runs without a pull request are tagged `debug`.
