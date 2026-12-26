@@ -74,7 +74,7 @@ class Stage(Budget):
 
 
 class PullRequestLimits(StrictConfig):
-    patch_chars: PositiveInt | None = 42000
+    patch_chars: PositiveInt | None = 800000
     review_seconds: PositiveFloat | None = 1800
 
 
