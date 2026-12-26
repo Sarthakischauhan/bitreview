@@ -5,15 +5,12 @@ Our bet is that a small number of verifiable findings earns more trust than a lo
 list of plausible concerns. Prefer showing what happened, what was checked and what
 remains uncertain. Keep the self-hosted path practical for a single maintainer.
 
-From a trusted Garmrr checkout with Symphony's web search enabled, run
-`symphony --profile product`. Try these requests.
+Every pull request is checked against the commitments below. A rule in [.garmrr.json](../.garmrr.json) tells Garmrr's
+reviewer to ask its [product profile](../.agents/profiles/product.yaml), which reads them from the base branch. It does
+no research and proposes no features. For those, give an agent this page and ask, for example:
 
 - “What should we build next? Refresh the research and argue against your top pick.”
-- “Check feature/foo against main. Which existing user promise changes?”
 - “Write acceptance criteria for the first release of review status.”
-
-This profile advises Garmrr's builders. It runs on demand outside the GitHub review service.
-For a PR, keep the trusted checkout and inspect local refs or a supplied patch.
 
 ## Existing commitments
 

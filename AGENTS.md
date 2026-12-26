@@ -3,8 +3,8 @@
 garmrr is a self-hosted GitHub App that reviews pull requests. One Symphony agent reads the change,
 tests its ideas in a sandbox and reports bugs it can back up. A wrong finding costs more trust than a missed one.
 
-Maintainers can run `symphony --profile product` from a trusted checkout for product direction
-and compatibility checks. See [product decisions](docs/product.md) and [research](docs/product-research.md).
+What garmrr promises its users is in [product decisions](docs/product.md), and every pull request is checked against it.
+Ideas for what to build next are in [research](docs/product-research.md).
 
 ## How it runs
 
