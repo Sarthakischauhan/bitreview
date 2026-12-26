@@ -11,6 +11,7 @@ from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent.prompts import REVIEW, SETTLE
 from garmrr.agent.tools.bash import Bash
+from garmrr.agent.tools.read_diff import ReadDiff
 from garmrr.agent.tools.report import Prover
 from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
@@ -435,6 +436,20 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), patch(__name__ + ".FILES", many):
             result = await self.run_agent(script)
         self.assertEqual(result["unread"], ["other.py"])  # Only its start was opened.
+
+    async def test_every_part_of_a_long_line_can_be_read(self):
+        code = "".join(f"f{n}();" for n in range(9000))
+        for limit in (None, 32000, 1000):
+            diff = ReadDiff([{"filename": "min.js", "patch": f"@@ -0,0 +1 @@\n+{code}"}], [{"filename": "min.js"}], limit)
+            start, seen = 1, ""
+            while start:
+                self.assertEqual(diff.unread, ["min.js"])
+                shown = await diff.read_diff("min.js", start)
+                self.assertLess(len(shown), limit or 32000)
+                shown, _, start = shown.partition("Continue with start=")
+                start = int(start.rstrip("]") or 0)
+                seen += "".join(part.lstrip("…") for part in shown.split("\n") if not part.startswith(("@@", "[")))
+            self.assertEqual((seen, diff.unread), (f"1 +{code}", []))
 
     async def test_a_test_that_shows_nothing_is_rejected(self):
         prover = Prover(self.shell)

@@ -8,12 +8,19 @@ CHARS = 28000  # Below what Symphony keeps of a tool result.
 ROW = 4000
 
 
+def parts(row, most):
+    """Split a very long line, such as minified code, so that all of it can be read. Later parts start with …"""
+    if len(row) <= most or most < 2:
+        return [row]
+    return [row[:most], *("…" + row[at:at + most - 1] for at in range(most, len(row), most - 1))]
+
+
 class ReadDiff:
     def __init__(self, files, rest, limit=None):
         """rest are the files that the first message only lists."""
-        self.rows = dict(changes(files)[0])
+        self.room = min(CHARS, max(1, limit - 200)) if limit else CHARS
+        self.rows = {path: [part for row in rows for part in parts(row, min(ROW, self.room))] for path, rows in changes(files)[0]}
         self.hidden = {file["filename"]: set(range(len(self.rows[file["filename"]]))) for file in rest}
-        self.room = min(CHARS, limit - 200) if limit else CHARS
 
     @property
     def unread(self):
@@ -27,14 +34,12 @@ class ReadDiff:
             return f"error: start must be 1 to {len(self.rows[path])}"
         shown, size = [], 0
         for n, row in enumerate(self.rows[path][start - 1:], start - 1):
-            text = row if len(row) <= ROW else row[:ROW] + " …"
-            if shown and size + len(text) > self.room:
+            if shown and size + len(row) > self.room:
                 shown.append(f"[{len(self.rows[path])} rows in all. Continue with start={n + 1}]")
                 break
-            shown.append(text)
-            size += len(text) + 1
-            if text is row:
-                self.hidden.get(path, set()).discard(n)
+            shown.append(row)
+            size += len(row) + 1
+            self.hidden.get(path, set()).discard(n)
         return "\n".join(shown)
 
     def tool(self):
