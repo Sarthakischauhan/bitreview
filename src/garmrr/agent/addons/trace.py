@@ -6,6 +6,7 @@ Observations are exported as they end, so a session that hangs or is killed stil
 import json
 import sys
 import time
+from datetime import UTC, datetime
 
 from core_harness import Addon
 
@@ -25,8 +26,10 @@ class Trace(Addon):
         self.reset()
 
     def reset(self):
-        self.text, self.calls, self.results = "", {}, 0
-        self.usage = dict.fromkeys(("prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens"), 0)
+        self.text, self.thinking, self.calls, self.results = "", "", {}, 0
+        self.first_token = None
+        self.usage = dict.fromkeys(
+            ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens"), 0)
 
     def attach(self, harness):
         self.id, self.effort = harness.session_id[:8], harness.reasoning_effort
@@ -59,10 +62,19 @@ class Trace(Addon):
         annotate(self.turn, input=new, model=self.model,
                  parameters={"reasoning_effort": self.effort} if self.effort else None)
 
+    def answering(self):
+        self.first_token = self.first_token or datetime.now(UTC)
+
+    def on_reasoning_delta(self, payload):
+        self.answering()
+        self.thinking += payload["delta"]
+
     def on_text_delta(self, payload):
+        self.answering()
         self.text += payload["delta"]
 
     def on_tool_call_started(self, payload):
+        self.answering()
         self.calls[payload["tool_call_id"]] = {"name": payload["tool_name"], "arguments": ""}
 
     def on_tool_call_delta(self, payload):
@@ -85,7 +97,8 @@ class Trace(Addon):
 
     def on_turn_completed(self, payload):
         self.say(f"turn {payload['turn']} took {time.monotonic() - self.started:.1f}s, "
-                 f"{self.usage['prompt_tokens']} tokens in, {self.usage['completion_tokens']} out, "
+                 f"{self.usage['prompt_tokens']} tokens in, {self.usage['completion_tokens']} out "
+                 f"({self.usage['reasoning_tokens']} thinking), "
                  f"calls: {', '.join(c.get('name') or '?' for c in self.calls.values()) or 'none'}")
         self.end_turn()
 
@@ -96,8 +109,13 @@ class Trace(Addon):
         usage = {"input": max(0, self.usage["prompt_tokens"] - cached - written),
                  "input_cached_tokens": cached, "input_cache_creation": written,
                  "output": self.usage["completion_tokens"]}
-        annotate(self.turn, output={"text": self.text, "tool_calls": list(self.calls.values())},
-                 usage={k: v for k, v in usage.items() if v}, **outcome)
+        output = {"text": self.text, "tool_calls": list(self.calls.values())}
+        if self.thinking:
+            output["thinking"] = self.thinking  # Last, so that a cut for length takes this first.
+        annotate(self.turn, output=output, usage={k: v for k, v in usage.items() if v}, first_token=self.first_token, **outcome)
+        if self.usage["reasoning_tokens"]:
+            # Already counted in output. As its own usage type it would need its own price in Langfuse.
+            self.turn.set_attribute("thinking_tokens", self.usage["reasoning_tokens"])
         self.turn.end()
         self.turn = None
 

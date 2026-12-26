@@ -67,7 +67,8 @@ Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_UR
 
 - **Shape:** a pull request is one trace, with an observation for every batch, session, model turn and tool call. A reply in a thread is its own trace in the same session.
 - **Names and tags:** every observation carries the trace name, the pull request as session, its author as user, and the tags `dry_run` or `published` and `repo:owner/name`. Runs without a pull request are tagged `debug`.
-- **Content:** input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`. That sends prompts, code, tool calls, findings and exception text, with recognizable credentials masked. Without it, session and user are hashes and the repository tag is left out.
+- **Content:** input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`. That sends prompts, code, the model's thinking, tool calls, findings and exception text, with recognizable credentials masked. Without it, session and user are hashes and the repository tag is left out.
+- **Thinking:** a turn's `thinking_tokens` are part of its output tokens, not extra. The text appears only when the provider sends it.
 - **Long tool results:** one over 1,000 characters is sent once, in the input of the next turn, unless that turn could get too large to keep whole.
 - **Timing:** observations are sent as they finish, so a stuck review shows its progress. On SIGTERM garmrr cancels running reviews and sends their traces. A process that is killed outright loses the unfinished ones.
 

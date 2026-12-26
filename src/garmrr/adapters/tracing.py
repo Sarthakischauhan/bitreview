@@ -129,7 +129,8 @@ def pull_request(pull, pr, publish):
     return dict(session=f"{pull.repo}#{pull.number}", user=(pr.get("user") or {}).get("login"), tags=tags)
 
 
-def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None):
+def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None,
+             first_token=None):
     """Add Langfuse fields. message must be a fixed label or a type name, never free text."""
     if observation is None:
         return
@@ -139,7 +140,8 @@ def annotate(observation, *, input=None, output=None, level=None, message=None, 
         observation.set_status(StatusCode.ERROR, message)
     fields = {"level": level, "status_message": message, "model.name": model,
               "model.parameters": json.dumps(parameters) if parameters else None,
-              "usage_details": json.dumps(usage) if usage else None}
+              "usage_details": json.dumps(usage) if usage else None,
+              "completion_start_time": first_token.isoformat() if first_token else None}
     if captures():
         fields.update({name: encode(value) for name, value in (("input", input), ("output", output)) if value is not None})
     for name, value in fields.items():
