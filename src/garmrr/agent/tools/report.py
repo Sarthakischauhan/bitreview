@@ -1,6 +1,7 @@
 """The only way a finding gets out. Refusals tell the agent what to fix."""
 
 import asyncio
+import re
 
 from core_harness import Tool
 
@@ -85,9 +86,9 @@ class Reporter:
 
     def driver(self, finding):
         profile = finding.get("driven_by")
-        paths = {finding["path"], *(item["path"] for item in finding["evidence"])}
+        paths = "|".join(map(re.escape, {finding["path"], *(item["path"] for item in finding["evidence"])}))
         said = self.answers.get(profile, ()) if isinstance(profile, str) else ()
-        return profile if any(path in answer for answer in said for path in paths) else None
+        return profile if any(re.search(rf"(?<![\w./-])(?:{paths})(?![\w/-]|\.\w)", answer) for answer in said) else None
 
     async def check_fix(self, finding, proof):
         if proof is None or finding.get("suggestion") is None:
