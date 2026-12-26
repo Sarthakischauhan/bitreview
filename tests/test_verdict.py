@@ -16,7 +16,7 @@ from garmrr.models import presentation, verdict
 from garmrr.models.config import validate
 from garmrr.models.diff import EMPTY, review_input
 from garmrr.repositories.reviews import Reviews
-from garmrr.services import overview, pull_request, session
+from garmrr.services import overview, pull_request, review, session
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}
@@ -404,8 +404,31 @@ class VerdictTests(unittest.TestCase):
                      user={"login": "dev"})
         comments = PullRequest.diff_comments
         with patch.object(PullRequest, "diff_comments", lambda pull: [*comments(pull), asked]):
+            github.broken.add("issues/comments/")
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.review(github, answer="Yes.")
+            github.broken.clear()
             self.review(github, answer="Yes.")
-        self.assertIn("garmrr-answer:70", github.threads[0]["comments"]["nodes"][-1]["body"])
+        said = [c["body"] for c in github.threads[0]["comments"]["nodes"]]
+        self.assertEqual([body.partition("\n")[0] for body in said[1:]], ["<!-- garmrr-answer:70 -->"])
+
+    def test_a_question_during_a_review_waits_for_the_next(self):
+        github = GitHub()
+        self.review(github)
+        self.again(github, "@garmrr first?")
+        announce = review.announce
+
+        async def interrupted(target):
+            overview = await announce(target)
+            self.again(github, "@garmrr second?")
+            return overview
+
+        with patch.object(review, "announce", interrupted):
+            self.review(github, answer="One.")
+        self.assertEqual(self.sent["focus"], "first?")
+        self.review(github, answer="Two.")
+        self.assertEqual(self.sent["focus"], "second?")
+        self.assertEqual([c["body"].rpartition("\n")[2] for c in github.said if "garmrr-answer" in c["body"]], ["One.", "Two."])
 
     def test_a_review_cannot_end_without_the_reply(self):
         ending = Finish(None, asked=True)
