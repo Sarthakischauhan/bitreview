@@ -20,8 +20,6 @@ LIMIT = 0.2
 
 
 class Provider:
-    """Plays one script per call. Each step is an event to send or a number of seconds to wait."""
-
     def __init__(self, *scripts):
         self.scripts, self.calls, self.closed = scripts, 0, 0
 
@@ -54,13 +52,11 @@ def silent():
 
 
 def endless():
-    """Never silent for long, so Symphony's own timeout would not notice."""
     while True:
         yield from (text("um "), LIMIT / 10)
 
 
 def limited():
-    """Symphony waits for a rate limit and starts again. Together that takes longer than one call may."""
     yield LIMIT * 0.6
     yield StreamEvent(type="retry", retry_after=LIMIT, retry_attempt=1, retry_reason="rate_limit")
     yield LIMIT * 1.5
@@ -83,7 +79,7 @@ class Watchdog(unittest.IsolatedAsyncioTestCase):
         for stuck in (silent, endless):
             with self.subTest(stuck.__name__):
                 record = await self.run_session(stuck, answer)
-                self.assertEqual(record["output_text"], "Done.")  # Nothing from the first try.
+                self.assertEqual(record["output_text"], "Done.")
                 self.assertEqual((self.provider.calls, self.provider.closed), (2, 2))
                 self.assertIn("model retry 1: no complete answer in 0.2s", self.log.getvalue())
 

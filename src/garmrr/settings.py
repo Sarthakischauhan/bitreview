@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field, NonNegativeInt, PositiveFloat, PositiveIn
 
 
 def provider_key_name(provider, values):
-    """Use Symphony's credential names."""
     spec = find_provider(provider)
     if spec is None:
         return provider.upper() + "_API_KEY"
@@ -27,7 +26,7 @@ class Settings(BaseModel):
     publish: bool = False
     repo_tools: bool = False
     workers: int = 1
-    edge: str | None = None  # The Worker, if GitHub can load images from it.
+    edge: str | None = None
 
     @classmethod
     def load(cls):
@@ -103,7 +102,6 @@ class RunPolicy(StrictConfig):
                 raise ValueError(f"{name} requires provider and model together")
 
     def allowed(self, model):
-        """The model that a profile asks for, or None if whoever runs garmrr did not allow it."""
         return model if model in self.profile_models else None
 
     def effort(self, stage):
@@ -123,7 +121,6 @@ class RunPolicy(StrictConfig):
 @lru_cache(maxsize=8)
 def read_policy(path):
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    # Reviews no longer run in batches, but a policy written for them still has to load.
     worker = data.get("worker") if isinstance(data, dict) else None
     for section, key in ((data, "request_chars"), (worker, "batches"), (worker, "context_files")):
         if isinstance(section, dict) and key in section:

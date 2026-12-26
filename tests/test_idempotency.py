@@ -22,11 +22,9 @@ PATCH = "@@ -1 +1 @@\n-x\n+y"
 
 
 class GitHub:
-    """Remembers what garmrr posts, unlike the host it runs on."""
-
     def __init__(self):
         self.head, self.reviews, self.comments, self.inline, self.compared = "a" * 40, [], [], [], []
-        self.refuse = False  # Comments on the diff outside a review.
+        self.refuse = False
         self.files = [{"filename": n, "patch": PATCH} for n in ("a.py", "b.py")]
 
     def say(self, body):
@@ -75,7 +73,6 @@ class RestartTests(unittest.TestCase):
         self.github, self.reviewed = GitHub(), []
 
     def event(self, during=None, **env):
-        """Handle one webhook on a host with an empty database. during() runs once the first finding is out."""
         async def review(pr, files, sandbox=None, seconds=None, found=None):
             self.reviewed.append([f["filename"] for f in files])
             bug = dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**")
@@ -104,7 +101,7 @@ class RestartTests(unittest.TestCase):
 
         inline = presentation.inline(dict(path="a.py", line=1, side="RIGHT", severity="high", body="**Breaks**"))
         self.event(during)
-        self.assertEqual((len(self.github.inline), len(self.github.reviews)), (1, 0))  # Not again with the verdict.
+        self.assertEqual((len(self.github.inline), len(self.github.reviews)), (1, 0))
         shown, = self.github.comments
         self.assertIn("1 open bug to fix before merging", shown["body"])
         self.assertNotIn("so far", shown["body"])

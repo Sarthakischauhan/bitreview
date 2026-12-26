@@ -28,21 +28,16 @@ from garmrr.settings import Settings, policy
 
 
 class OutOfQuota(RuntimeError):
-    """The model account cannot pay for more calls, so trying again is pointless."""
+    pass
 
 
 def choose(stage, model, profile=None):
-    """The model and effort of a session. A profile may ask for others."""
     config = policy()
     model, effort = Settings.load().stage_model(stage, model), config.effort(stage)
     return (config.allowed(profile.model) or model, profile.effort or effort) if profile else (model, effort)
 
 
 async def run(model, prompt, data, tools=(), limits=None, stage="review", outcome=None, profile=None, addons=()):
-    """Run one session and return its record. A profile adds who the agent is to the prompt.
-
-    outcome() adds what the tools collected. With it, a session that hits a limit still returns, and stopped names the limit.
-    """
     config, settings = policy(), Settings.load()
     model, effort = choose(stage, model, profile)
     if profile:
@@ -50,7 +45,7 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     started, trace = monotonic(), Trace()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
-        if len(json.dumps(text)) > SHARED_CHARS:  # Otherwise the first turn shows all of it.
+        if len(json.dumps(text)) > SHARED_CHARS:
             annotate(session, input=data)
         async with aclosing(core_ai.build_default_registry()) as registry:
             harness = CoreHarness(
@@ -87,17 +82,11 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
 
 
 async def review(model, pr, files, codebase, seconds=None, found=None):
-    """Review changed files in one session. codebase is what the agent can read and run, see services/codebase.py.
-
-    seconds is the time left for this pull request. Findings made before it runs out are kept.
-    found(finding) is awaited for each finding as soon as it is accepted.
-    """
     budget = policy()
     shown, rest = fitting(files, budget.worker.patch_chars)
     data, anchors = review_input(pr, shown, rest)
     limits = budget.limits("review")
     diff = ReadDiff(files, rest, limits["tool_result_max_chars"])
-    # The call budget covers exploration only, so a bug can always be reported.
     calls = limits.pop("max_tool_calls")
     if seconds is not None:
         limits["max_runtime_seconds"] = min(seconds, limits["max_runtime_seconds"] or seconds)
@@ -123,7 +112,6 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
             labels=ending.labels, settled=ending.settled, unread=diff.unread, helpers=team.sessions if team else [],
         ), profile=lead, addons=[team] if team else [],
     )
-    # Replayed sessions have no live tools, so findings always come from the record.
     outcome = record["outcome"]
     coverage = dict(mode=codebase.mode, tool_calls=len(record.get("tool_calls") or ()), proofs=outcome["proofs"])
     if codebase.warning:
@@ -139,7 +127,6 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
 
 
 async def answer(model, question):
-    """Answer a reply to one of garmrr's comments."""
     record = await run(model, ANSWER, question, stage="answer")
     text = record["output_text"].strip()
     if not text:

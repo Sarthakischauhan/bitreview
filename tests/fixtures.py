@@ -31,7 +31,6 @@ def encode(content):
 
 @contextmanager
 def played(play):
-    """Let play(model, system, data, tools, limits) act as the model, in place of Symphony's harness. Needs no key."""
     class Harness:
         def __init__(self, *, model_id, system_prompt, tools, config, session_id, **_):
             self.args, self.session_id = (model_id, system_prompt, tools, config), session_id

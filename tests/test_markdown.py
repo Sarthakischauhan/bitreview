@@ -20,10 +20,8 @@ class MarkdownTests(unittest.TestCase):
             ("Ask @ops", "Ask `@ops`"),
             ("<img src=x>", "&lt;img src=x&gt;"),
             ("![a](b)", "!\\[a](b)"),
-            # Code on one line must not depend on a backtick or bracket from another.
             ("a ` b\n`<b>@ops`", "a \\` b\n`<b>@ops`"),
             ("[click\n](//evil.com)", "\\[click\n](//evil.com)"),
-            # A table splits cells before it looks for code.
             ("| a |\n| --- |\n| `x | <b>` |", "| a |\n| --- |\n| \\`x | &lt;b&gt;\\` |"),
         ):
             self.assertEqual(prose(text, 500), want)

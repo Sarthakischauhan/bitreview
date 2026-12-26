@@ -7,7 +7,6 @@ export async function alert(env, text) {
   if (!res.ok) throw Error("Alert refused with " + res.status);
 }
 
-// Render answers with its own loading page while garmrr wakes, so read the body.
 export async function ping(env) {
   try {
     const res = await fetch(new URL("/readyz", env.BACKEND_URL), {signal: AbortSignal.timeout(60_000)});
@@ -17,7 +16,6 @@ export async function ping(env) {
   }
 }
 
-// One object remembers the last pings, so an outage sends one alert and its end sends another.
 export class Health {
   constructor(ctx, env) { this.storage = ctx.storage; this.env = env; }
 
@@ -25,9 +23,7 @@ export class Health {
     const {up} = await request.json();
     const {misses = 0, told = false} = await this.storage.get("state") ?? {};
     const next = {misses: up ? 0 : misses + 1, told};
-    // Save the miss first. If the alert fails, told stays as it was and the next ping tries again.
     await this.storage.put("state", next);
-    // One miss can be a restart or a slow wake.
     if (up ? told : !told && next.misses >= 2) {
       await alert(this.env, up ? "Garmrr is back up." : "Garmrr is down: two health checks in a row failed. New reviews are retried for about an hour.");
       await this.storage.put("state", {...next, told: !up});

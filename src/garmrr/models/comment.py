@@ -9,16 +9,14 @@ LIMITS = {"title": 200, "explanation": 1000, "fix": 600}
 def summarize(summary):
     if not isinstance(summary, str) or not summary.strip():
         return "Summary unavailable."
-    # Mask before cutting so half a credential cannot survive. Escape after so markup stays paired.
     return inert(" ".join(redact(summary).split())[:400])
 
 
 def comment(finding, anchors, proof=None):
-    """Build one comment. ValueError explains what the author of the finding must change."""
     path, line, side = finding["path"], finding["line"], SIDES.get(finding.get("side") or "head")
     if side is None:
         raise ValueError('side must be "head" for an added line or "base" for a removed line')
-    if (path, None, "RIGHT") in anchors:  # No lines to point at, so the comment is about the whole file.
+    if (path, None, "RIGHT") in anchors:
         if finding.get("suggestion") is not None:
             raise ValueError(f"{path} has no changed lines, so describe the fix and omit suggestion")
         line, side, finding = None, "RIGHT", dict(finding, start_line=None)
@@ -35,7 +33,7 @@ def comment(finding, anchors, proof=None):
     result = dict(path=path, line=line, side=side, severity=finding["severity"], proven=proof is not None)
     start = finding.get("start_line")
     if start == line:
-        start = None  # Models often spell a one-line comment as a range.
+        start = None
     if start is not None:
         if side == "LEFT" or type(start) is not int or not anchors[path, line, side] <= start < line:
             raise ValueError("start_line must be earlier than line in the same head hunk")
@@ -61,5 +59,4 @@ def heading(body):
 
 
 def rank(comments):
-    """High severity first, then reproduced findings."""
     return sorted(comments, key=lambda c: (c["severity"] != "high", not c.get("proven")))

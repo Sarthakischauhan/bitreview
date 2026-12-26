@@ -3,13 +3,11 @@ import {alert, Health, ping} from "./health.mjs";
 import {ReviewOwner} from "./owner.mjs";
 import {sign, verify} from "./signature.mjs";
 
-// Wrangler finds the Durable Object classes on the entry module.
 export {Health, ReviewOwner};
 
 const events = new Set(["pull_request", "issue_comment", "pull_request_review_comment", "pull_request_review_thread"]);
 const reply = status => new Response(null, {status});
 
-// GitHub calls this. Check it, keep the routing fields and queue them.
 async function webhook(request, env) {
   if (request.method !== "POST") return reply(405);
   if (!env.WEBHOOK_SECRET || !env.BACKEND_URL) return reply(503);
@@ -29,9 +27,7 @@ async function webhook(request, env) {
   if (!data?.installation?.id || !data?.repository?.full_name) return reply(204);
   const c = data.comment;
   if (c?.user?.type === "Bot") return reply(204);
-  // Garmrr resolves conversations itself during a review, which updates the overview anyway.
   if (event === "pull_request_review_thread" && data.sender?.type === "Bot") return reply(204);
-  // Preserve only routing fields. Garmrr fetches the current PR from GitHub.
   const payload = {
     action: data.action, repository: {full_name: data.repository.full_name},
     installation: {id: data.installation.id},
@@ -44,7 +40,6 @@ async function webhook(request, env) {
   return reply(202);
 }
 
-// garmrr calls this to own a pull request while it works on it.
 async function lease(request, env) {
   const signature = request.headers.get("X-Garmrr-Lease");
   if (!env.QUEUE_SECRET || request.method !== "POST" || !signature) return reply(401);
@@ -61,7 +56,6 @@ async function lease(request, env) {
   return env.OWNERS.getByName(message.scope).fetch("https://owner.internal/", {method: "POST", body});
 }
 
-// Queues moves an event here once its retries run out. Nothing else will review it.
 async function lost(batch, env) {
   for (const msg of batch.messages) {
     const {delivery, payload} = msg.body;
@@ -70,7 +64,6 @@ async function lost(batch, env) {
       await alert(env, `Garmrr gave up on ${payload.repository.full_name}#${number}. Comment /garmrr there to try again. GitHub delivery: ${delivery}`);
       msg.ack();
     } catch {
-      // 100 retries at this pace outlast the day that the queue keeps a message.
       msg.retry({delaySeconds: 900});
     }
   }
@@ -86,19 +79,16 @@ export default {
     return route ? route(request, env) : reply(404);
   },
 
-  // The schedule in wrangler.jsonc runs this.
   async scheduled(controller, env) {
     const body = JSON.stringify({up: await ping(env)});
     await env.HEALTH.getByName("garmrr").fetch("https://health.internal/", {method: "POST", body});
   },
 
-  // Send each queued event to garmrr until it says that the job is done.
   async queue(batch, env) {
     if (batch.queue === "garmrr-failed") return lost(batch, env);
     for (const msg of batch.messages) {
       try {
         const origin = new URL(env.BACKEND_URL);
-        // Plain HTTP only for a bare name such as garmrr, as between containers.
         if ((origin.protocol !== "https:" && !/^[a-z][a-z0-9_-]*$/.test(origin.hostname)) || !env.QUEUE_SECRET) throw Error("missing configuration");
         const body = JSON.stringify({...msg.body, timestamp: Math.floor(Date.now() / 1000)});
         const res = await fetch(new URL("/jobs", origin), {
@@ -109,8 +99,6 @@ export default {
           msg.ack();
           continue;
         }
-        // A healthy but unfinished review is not a delivery failure. Hand off
-        // the next poll durably before acknowledging the current message.
         if (res.status === 202 && res.headers.get("X-Garmrr-Pending") === msg.body.delivery) {
           const first = msg.body.queuedAt ?? msg.timestamp?.getTime() ?? Date.now();
           if (Date.now() - first < 23 * 3600_000) {

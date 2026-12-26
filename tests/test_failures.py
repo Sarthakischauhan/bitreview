@@ -46,7 +46,6 @@ class Reports(unittest.TestCase):
             failures.report((*JOB[:3], kind), delivery, sha, why)
 
     def test_each_delivery_is_reported_once(self):
-        # Someone quoting the marker does not count as garmrr having said it.
         self.comments.append(dict(user={"login": "ann"}, body="<!-- garmrr-failed:d -->"))
         for delivery in ("d", "d", "next"):
             self.report(delivery)
@@ -117,7 +116,7 @@ class Quota(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaises(OutOfQuota):
                             await run
                     else:
-                        await run  # One broken thread does not stop the others.
+                        await run
 
     async def release(self, error):
         sent = []

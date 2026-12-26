@@ -13,10 +13,7 @@ MOST_LABELS = 3
 
 
 class Finish:
-    """Keeps every part that is right, so a refusal only names what to send again."""
-
     def __init__(self, cite, labels=(), findings=(), unread=tuple):
-        """unread() lists the changed files whose diff nobody has read to the end."""
         self.cite, self.unread = cite, unread
         self.names = {item["name"].casefold(): item["name"] for item in labels}
         self.open = {f["id"]: f for f in findings}
@@ -105,15 +102,12 @@ class Finish:
 
 
 def counted(finding, evidence):
-    """The quotes that can show a fix. A test cannot, unless the finding is about that test."""
     return [item for item in evidence if item["path"] == finding["path"] or not is_test(item["path"])]
 
 
 def changed(finding, evidence):
-    """Whether the quoted code is new since the finding, or the line it is about is gone. True if GitHub could not say."""
     if finding.get("since") is None:
         return True
     gained, lost = edits(finding["since"])
-    # Long source lines are clipped when read, so compare only their start.
     quoted = {squash(item["code"].strip().splitlines()[0])[:200] for item in counted(finding, evidence)}
     return finding.get("code") in lost or not quoted.isdisjoint(line[:200] for line in gained)

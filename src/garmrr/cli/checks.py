@@ -39,7 +39,6 @@ def doctor():
 
 
 async def sandbox_check(repository):
-    """Clone the last two commits of a public repository, attack the copy and confirm it recovers."""
     head, base = last_commits(repository, 2)
     started = time.monotonic()
 

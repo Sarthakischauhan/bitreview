@@ -4,12 +4,11 @@ from core_harness import Tool
 
 from garmrr.models.diff import changes
 
-CHARS = 28000  # Below what Symphony keeps of a tool result.
+CHARS = 28000
 ROW = 4000
 
 
 def parts(row, most):
-    """Split a very long line, such as minified code, so that all of it can be read. Later parts start with …"""
     if len(row) <= most or most < 2:
         return [row]
     return [row[:most], *("…" + row[at:at + most - 1] for at in range(most, len(row), most - 1))]
@@ -17,14 +16,12 @@ def parts(row, most):
 
 class ReadDiff:
     def __init__(self, files, rest, limit=None):
-        """rest are the files that the first message only lists."""
         self.room = min(CHARS, max(1, limit - 200)) if limit else CHARS
         self.rows = {path: [part for row in rows for part in parts(row, min(ROW, self.room))] for path, rows in changes(files)[0]}
         self.hidden = {file["filename"]: set(range(len(self.rows[file["filename"]]))) for file in rest}
 
     @property
     def unread(self):
-        """Files with rows that were never shown."""
         return [path for path, rows in self.hidden.items() if rows]
 
     async def read_diff(self, path=None, start=1):
@@ -45,7 +42,6 @@ class ReadDiff:
         return "\n".join(shown)
 
     def following(self):
-        """As many rows that nobody has seen as fit, from one file after another."""
         shown, size = [], 0
         for path in self.unread:
             name = f"=== {path}"

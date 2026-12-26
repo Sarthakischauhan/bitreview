@@ -5,18 +5,13 @@ import re
 from garmrr.models.text import guard, redact
 
 FENCE = re.compile(r"```([\w+-]*)")
-DRAWN = {"geojson", "math", "mermaid", "stl", "suggestion", "topojson"}  # GitHub does more than show these.
+DRAWN = {"geojson", "math", "mermaid", "stl", "suggestion", "topojson"}
 BLOCK = re.compile(r"\s*(?:[-*+]\s+|\d{1,3}[.)]\s+|#{1,6}\s+|>\s?)?"
                    r"(?:\[[ xX]\]\s+|\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$)?")
 RULER = re.compile(r"[\s>|:+*-]*-[\s|:-]*")
 
 
 def prose(text, limit):
-    """Keep headings, lists, quotes, tables and code blocks. ValueError explains what to change.
-
-    Every line is made safe by itself. GitHub might otherwise pair a backtick or bracket with one on another line
-    and bring something to life that looked like code here.
-    """
     if not isinstance(text, str) or not text.strip() or len(text) > limit:
         raise ValueError(f"write 1 to {limit} characters")
     if re.search(r"</?(?:details|summary)", text, re.I):
@@ -45,14 +40,12 @@ def prose(text, limit):
 def line(row, table):
     start = BLOCK.match(row)[0]
     rest = row[len(start):]
-    start = re.sub(r"(?<!#)#{1,2}(?=\s)", "###", start) if start.lstrip().startswith("#") else start  # Below garmrr's own.
+    start = re.sub(r"(?<!#)#{1,2}(?=\s)", "###", start) if start.lstrip().startswith("#") else start
     if not table:
         return start + guard(rest)
-    # GitHub splits cells before it looks for code, except at \|.
     cells = rest.replace("\\|", "\0").split("|")
     return start + "|".join(guard(c) for c in cells).replace("\0", "\\|")
 
 
 def fold(title, text):
-    """Information that is there for whoever wants it."""
     return f"<details><summary>{title}</summary>\n\n{text}\n\n</details>"

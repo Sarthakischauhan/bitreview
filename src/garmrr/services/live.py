@@ -9,7 +9,6 @@ from garmrr.settings import Settings
 
 
 def key(finding):
-    """What makes two findings the same one."""
     line = None if finding.get("subject_type") == "file" else finding.get("line")
     return finding["path"], line, presentation.plain(finding["body"])
 
@@ -20,11 +19,9 @@ def unseen(pull, comments):
 
 
 class Live:
-    """Posts findings while the agent works. One that cannot be posted now goes out with the verdict."""
-
     def __init__(self, target):
         self.target, self.found = target, []
-        self.posted = {}  # The GitHub comment of each finding.
+        self.posted = {}
 
     async def post(self, finding):
         pull, sha = self.target.pull, self.target.sha

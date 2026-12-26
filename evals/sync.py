@@ -29,7 +29,6 @@ def langfuse():
 
 
 def observations(traces, **query):
-    """Langfuse shows a limited history, 30 days on the free plan, so older reviews are not found."""
     params = dict(query, fields="core,basic,io,metadata", limit=100)
     found = []
     while True:
@@ -41,7 +40,6 @@ def observations(traces, **query):
 
 
 def reviews(traces, repo, number):
-    """The published reviews of a pull request, oldest first."""
     found = []
     for o in observations(traces, name="garmrr.pull_request", sessionId=f"{repo}#{number}"):
         given, output = (json.loads(o[k] or "{}") for k in ("input", "output"))
@@ -52,7 +50,6 @@ def reviews(traces, repo, number):
 
 
 def described(traces, review):
-    """What a label keeps about the review it judges."""
     if not review:
         return {}
     session = next(iter(observations(traces, name="garmrr.session", traceId=review["trace"])), {})
@@ -66,7 +63,6 @@ def yes(question):
 
 
 def ask(question, read=str):
-    """Ask until read accepts the answer."""
     while True:
         try:
             if answer := input(f"{question}: ").strip():
@@ -76,7 +72,6 @@ def ask(question, read=str):
 
 
 def span(text, last):
-    """Line numbers from "62" or "62-68"."""
     first, _, end = text.partition("-")
     lines = list(range(int(first), int(end or first) + 1))
     if not lines or lines[0] < 1 or lines[-1] > last:
@@ -85,7 +80,6 @@ def span(text, last):
 
 
 def false_alarm(comment):
-    """Ask whether a finding was wrong. Returns what the label says about it, or None."""
     print(f"{comment['path']}:{comment['original_line']}\n\n{plain(comment['body'])}\n\n{comment['html_url']}")
     if not yes("Is this finding wrong?"):
         return None
@@ -97,7 +91,6 @@ def false_alarm(comment):
 
 
 def miss(api, repo, comment, review):
-    """Ask what a review missed. Returns what the label says about it, or None."""
     print(f"Reviewed {review['head'][:7]} with {review['findings']} findings\n\n{comment['html_url']}")
     if not yes("Did garmrr miss a bug in this commit?"):
         return None
@@ -116,17 +109,14 @@ def miss(api, repo, comment, review):
 
 
 def body_at(pull, pr, time):
-    """The description as garmrr saw it. A later edit may give the answer away."""
     owner, name = pull.repo.split("/")
     found = pull.graphql(EDITS, dict(owner=owner, name=name, number=pull.number))
-    edits = found["repository"]["pullRequest"]["userContentEdits"]["nodes"]  # Newest first, each with the whole text.
+    edits = found["repository"]["pullRequest"]["userContentEdits"]["nodes"]
     return next((e["diff"] for e in edits if e["editedAt"] <= time), pr["body"]) or ""
 
 
 def disliked(api, repo, kind, writes):
-    """Every pull request comment of garmrr's with a 👎 from someone who can write, and those reactions."""
     for comment in mine(pages(api, f"/repos/{repo}/{kind}/comments")):
-        # Among its comments on the conversation, only the overview is about a review.
         if comment["reactions"]["-1"] and (kind == "pulls" or review_markers([comment["body"]])):
             down = [r for r in pages(api, comment["url"] + "/reactions") if r["content"] == "-1" and writes(r["user"]["login"])]
             if down:
@@ -134,7 +124,6 @@ def disliked(api, repo, kind, writes):
 
 
 def collect(api, traces, repo, labels):
-    """Yield a new label for every 👎 that a person confirms."""
     if api.get(f"/repos/{repo}").raise_for_status().json()["private"]:
         raise SystemExit(f"{repo} is private, and labels are committed to a public repository")
     known = {label["id"] for label in labels}
@@ -146,7 +135,6 @@ def collect(api, traces, repo, labels):
         pr = pull.fetch()
         return dict(
             id=name(number, key), title=pr["title"], body=body_at(pull, pr, time), tags=[], split="dev", repo=repo, pull=number,
-            # GitHub keeps the base of a merged pull request as it was, so this is not the head itself.
             base=pull.compare(pr["base"]["sha"], head)["merge_base_commit"]["sha"], head=head, **answer,
             review=described(traces, review), found_by=dict(name=reaction["user"]["login"], url=comment["html_url"]))
 
@@ -167,7 +155,6 @@ def collect(api, traces, repo, labels):
     for number, comment, down in disliked(api, repo, "issues", writes):
         seen, asked = reviews(traces, repo, number), set()
         for reaction in down:
-            # One overview is rewritten by every review, so a reaction is about the last one before it.
             review = next((r for r in reversed(seen) if r["ended"] < reaction["created_at"]), None)
             if not review:
                 print(f"\n{comment['html_url']} has a 👎, but Langfuse no longer shows the review it is about")
@@ -182,7 +169,6 @@ def collect(api, traces, repo, labels):
 
 
 def upload(traces, labels):
-    """Copy every label to the dataset. Langfuse replaces an item with the same id."""
     traces.post("/api/public/v2/datasets", json=dict(
         name=DATASET, description="Copied from evals/labels.jsonl in garmrr. Edit them there.")).raise_for_status()
     for label in labels:
@@ -211,7 +197,7 @@ def main(argv=None):
             with installation_client(installation) as api, args.labels.open("a") as file:
                 for label in collect(api, traces, repo, labels):
                     file.write(json.dumps(label, ensure_ascii=False) + "\n")
-                    file.flush()  # An answer is kept even if the next question is interrupted.
+                    file.flush()
                     labels.append(label)
         upload(traces, labels)
     print(f"\n{len(labels) - before} new, {len(labels)} labels in {args.labels} and the Langfuse dataset {DATASET}")

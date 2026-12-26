@@ -15,7 +15,6 @@ KEEP = 30
 
 
 def prepare(api, full_name, base_sha, head_sha, changed_paths, exclude, root=None):
-    """Download base and head once each; return snapshot ids relative to root, or None on any failure."""
     repo_root = "/repos/" + full_name
     try:
         repo = full_name.replace("/", "__")

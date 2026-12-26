@@ -26,7 +26,6 @@ def signed(secret, body, signature):
 
 
 def route(event, payload):
-    """The job an event asks for, or None."""
     installation = (payload.get("installation") or {}).get("id")
     repo = (payload.get("repository") or {}).get("full_name")
     if not installation or not repo:
@@ -71,7 +70,7 @@ async def deliver(request: Request):
         job = route(message["event"], message["payload"])
     except (TypeError, KeyError, ValueError, AttributeError):
         return Response(status_code=400)
-    state = "done"  # Nothing to do for this event or installation.
+    state = "done"
     if job and allowed(job[0]):
         state = await jobs.dispatch(request.app.state.active_jobs, job, message, handle)
     if state == "done":

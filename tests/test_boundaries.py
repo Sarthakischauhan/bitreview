@@ -12,7 +12,7 @@ LAYERS = {
     "models": {"models"},
     "repositories": {"repositories"},
     "adapters": {"adapters", "models", "settings"},
-    "agent": {"agent", "adapters", "models", "settings"},  # Of the adapters only tracing, see below.
+    "agent": {"agent", "adapters", "models", "settings"},
     "services": {"services", "agent", "adapters", "repositories", "models", "settings"},
     "cli": {"cli", "services", "adapters", "repositories", "models", "settings"},
     "api": {"api", "services", "adapters", "repositories", "models", "settings"},
@@ -20,13 +20,11 @@ LAYERS = {
 
 
 def area(module):
-    """garmrr.agent.reviewer -> agent, garmrr -> ''."""
     parts = module.split(".")
     return parts[1] if len(parts) > 1 else ""
 
 
 def modules():
-    """Every module under src/garmrr with the garmrr modules and names it imports, lazy imports included."""
     found = {}
     for path in sorted((SRC / "garmrr").rglob("*.py")):
         parts = path.relative_to(SRC).with_suffix("").parts
@@ -49,7 +47,6 @@ def modules():
 
 
 def targets(target, alias):
-    """`from garmrr.services import jobs` imports garmrr.services.jobs."""
     if alias:
         path = SRC.joinpath(*target.split("."), alias)
         if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
@@ -85,14 +82,13 @@ class Boundaries(unittest.TestCase):
         self.assertEqual({p.name for p in (SRC / "garmrr").glob("*.py")}, {"__init__.py", "app.py", "settings.py"})
 
     def test_files_are_named_after_what_they_hold(self):
-        # Not after a role such as responder or helper. The two exceptions are outside systems.
         vague = re.compile(r"(helpers?|utils?|common|misc|[a-z]{2,}[eo]rs?)$")
         names = [p.stem for p in (SRC / "garmrr").rglob("*.py") if p.stem not in ("docker", "coordinator")]
         self.assertEqual([name for name in names if vague.search(name)], [])
 
     def test_a_tool_file_is_named_after_its_tool(self):
         for path in (SRC / "garmrr" / "agent" / "tools").glob("*.py"):
-            if path.stem not in ("__init__", "files"):  # files.py holds every tool that reads the repository.
+            if path.stem not in ("__init__", "files"):
                 self.assertIn(f'name="{path.stem}"', path.read_text(), path)
 
     def test_an_addon_file_is_named_after_its_addon(self):
@@ -114,7 +110,6 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(held, {"README.md", "__init__.py", "addons", "agent.py", "profiles", "prompts", "skills", "tools"})
 
     def test_the_agent_reaches_only_tracing(self):
-        # So no GitHub, no credentials and no sandbox. What it may read and run is handed to it.
         used = {targets(t, a) for name, imports in self.modules.items() if area(name) == "agent"
                 for t, a, _ in imports if t.startswith("garmrr.adapters")}
         self.assertEqual(used, {"garmrr.adapters.tracing"})
@@ -128,7 +123,6 @@ class Boundaries(unittest.TestCase):
                     self.assertIn(f"`{path.name}{'/' * path.is_dir()}`", text, folder)
 
     def test_services_do_real_work(self):
-        # Wording, parsing and rules touch nothing outside the process, so they belong in models.
         for name, imports in self.modules.items():
             if name.startswith("garmrr.services."):
                 self.assertTrue({area(targets(t, a)) for t, a, _ in imports} & {"adapters", "agent", "repositories"}, name)
@@ -156,7 +150,6 @@ class Boundaries(unittest.TestCase):
             self.assertNotRegex(path.read_text().lower(), r"cassette|import evals|from evals", path)
 
     def test_the_guest_program_stands_alone(self):
-        # It is copied into the sandbox, which has no garmrr package.
         self.assertEqual(self.modules["garmrr.adapters.sandbox.guest"], [])
 
     def test_no_private_names_across_packages(self):

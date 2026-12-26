@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import jwt
 
-GitHubError = httpx.HTTPError  # What services catch, so only adapters know the HTTP client.
+GitHubError = httpx.HTTPError
 
 
 def app_token():
@@ -32,20 +32,17 @@ def client(token, transport=None):
 
 
 def allowed(installation):
-    """INSTALLATION_ID lists who may spend money here. Empty or * allows every installation."""
     ids = {i.strip() for i in os.getenv("INSTALLATION_ID", "").split(",")} - {""}
     return not ids or "*" in ids or str(installation) in ids
 
 
 def installation_of(repo):
-    """The installation that covers a repository, or None."""
     with client(app_token()) as app:
         response = app.get(f"/repos/{repo}/installation")
         return None if response.status_code == 404 else response.raise_for_status().json()["id"]
 
 
 def last_commits(repo, count):
-    """The newest commits of a public repository, read without the app's key."""
     with connect() as api:
         found = api.get(f"/repos/{repo}/commits", params={"per_page": count}).raise_for_status().json()
     return [commit["sha"] for commit in found]
@@ -68,8 +65,6 @@ def mint(installation, transport=None, **scope):
 
 
 class InstallationAuth(httpx.Auth):
-    """Installation tokens last one hour. Replace them early so long reviews can still publish."""
-
     LIFETIME = 50 * 60
 
     def __init__(self, installation, transport=None):
@@ -91,7 +86,6 @@ def installation_client(installation, transport=None):
 
 @contextmanager
 def clone_token(installation, repository, transport=None):
-    """A read-only token for one repository, revoked on exit."""
     token = mint(installation, transport, repositories=[repository.split("/")[1]], permissions={"contents": "read"})
     try:
         yield token

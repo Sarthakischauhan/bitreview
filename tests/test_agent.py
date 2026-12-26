@@ -43,14 +43,12 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             write_tree(self.root / ("r/" + name), tree)
 
     async def shell(self, command, fresh=False):
-        """Run the real wrapper against the two trees, as a sandbox would."""
         if fresh:
             self.checkout()
         done = await asyncio.to_thread(subprocess.run, bounded(command, 10), cwd=self.root / "r/head", capture_output=True)
         return done.stdout.decode()
 
     async def run_agent(self, script, shell=True, snapshot=True, pr=None, sandbox=None, found=None):
-        """script(tools) plays the model, calling the same tools it would."""
         async def live(model, system, data, tools, limits, **runtime):
             self.data, self.limits = data, limits
             self.system = system
@@ -97,7 +95,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("still fails with your suggestion", refused)
             self.assertIn("ZeroDivisionError", refused)
             self.assertIn("still fails", await call("report", **finding, suggestion="return broken("))
-            # What the agent tries out in between must not decide whether the suggestion works.
             await call("bash", command="echo 'raise SystemExit(1)' > cart.py")
             self.assertEqual(await call("report", **finding, suggestion=fixed), "accepted")
 
@@ -181,16 +178,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(settled, [dict(id="f1", outcome="fixed", reason="`@dev` was right.", evidence=[shown])])
         self.assertEqual(self.data["open_findings"], [{k: found[k] for k in ("id", "path", "line", "body", "replies")}])
         self.assertTrue(self.system.endswith(SETTLE))
-        # Code that never changed cannot have been fixed, but the finding may have been wrong.
         said, settled = await settle([], {}, dict(outcome="not_a_bug"))
         self.assertEqual((said, settled[0]["outcome"]), (["refused", "accepted"], "not_a_bug"))
-        # A new test fixes nothing, and a bug that a test reproduced was one.
         write_tree(self.root / "r/head", {"tests/test_cart.py": "assert total([1]) == 1\n"})
         test = dict(path="tests/test_cart.py", revision="head", line=1, code="assert total([1]) == 1")
         self.assertEqual((await settle(files("+" + test["code"], test["path"]), dict(evidence=[test])))[0], ["refused"])
         found["proven"] = True
         self.assertEqual((await settle([], dict(outcome="not_a_bug")))[0], ["refused"])
-        # The line the finding is about is gone, or GitHub could not compare the commits.
         for unclear in (files(f"-{line}"), None):
             self.assertEqual((await settle(unclear, {}))[0], ["accepted"])
 
@@ -209,7 +203,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     def test_moved_and_indented_lines_are_not_edits(self):
         patch = "@@ -1,3 +1,3 @@\n-    base = old()\n-gone()\n same()\n+# Why\n+        base = old()"
         self.assertEqual(edits([{"filename": "a.py", "patch": patch}, {"filename": "b.py"}]), ({"# Why"}, {"gone()"}))
-        # The same line in another file is a change of its own.
         files = [{"filename": "a.py", "patch": "@@ -1 +0,0 @@\n-send()"}, {"filename": "b.py", "patch": "@@ -0,0 +1 @@\n+send()"}]
         self.assertEqual(edits(files), ({"send()"}, {"send()"}))
 
@@ -219,7 +212,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         finding = dict(path="cart.py", code="return sum(items) / len(items)")
         rows = ["-    return sum(items) / len(items)", "+    if not items:", "+        return 0"]
         self.assertEqual(shown_fix(files, finding, [dict(path="cart.py", code="  return 0")]), dict(path="cart.py", line=3, rows=rows))
-        # Nothing quoted is new, but the line that the finding is about is gone.
         self.assertEqual(shown_fix(files, finding, [dict(path="cart.py", code="x")]), dict(path="cart.py", line=2, rows=rows))
         self.assertIsNone(shown_fix(files, dict(finding, code=""), [dict(path="cart.py", code="x")]))
         long = [{"filename": "a.py", "patch": "@@ -0,0 +1,40 @@\n" + "\n".join(f"+{n}" for n in range(40))}]
@@ -292,7 +284,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("bash", self.names)
 
     async def test_real_symphony_loop_drives_the_tools(self):
-        """Only the model provider is fake. A refused report comes back to the model, which corrects it."""
         from core_ai import ModelRegistry
         from core_ai.types import StreamEvent
 
@@ -338,7 +329,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c["line"] for c in result["comments"]], [2])
         self.assertIsNone(result["stopped"])
         self.assertEqual((result["summary"], result["coverage"]["tool_calls"]), ("Simplifies total.", 3))
-        # The model hangs after its report was accepted. The finding survives the time limit.
         seen.clear()
         hang = 3
         with patch("core_ai.build_default_registry", return_value=registry), \
@@ -449,7 +439,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         config.write_text("worker: {patch_chars: 500}")
         with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), patch(__name__ + ".FILES", many):
             result = await self.run_agent(script)
-        self.assertEqual(result["unread"], ["other.py"])  # Only its start was opened.
+        self.assertEqual(result["unread"], ["other.py"])
 
     async def test_a_review_cannot_finish_before_every_diff_was_read(self):
         small = [{"filename": f"f{n}.py", "patch": f"@@ -0,0 +1 @@\n+x = {n}"} for n in range(300)]
@@ -464,7 +454,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLess(len(pages[-1]), 32000)
             seen = "\n".join(pages)
             self.assertLess(len(pages), 7)
-            self.assertNotIn("=== f7.py\n", seen)  # Nothing is shown twice.
+            self.assertNotIn("=== f7.py\n", seen)
             for text in ("=== f0.py\n@@ -0,0 +1 @@\n1 +x = 0", "=== f299.py\n", "\n3000 +value_2999 = 2999"):
                 self.assertEqual(seen.count(text), 1, text)
             self.assertEqual(await call("finish", review="Looks fine."), "accepted")
@@ -502,7 +492,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prover.proofs, {})
         proof = await prover.prove("python3 checks/t.py", "checks/t.py", "import sys; sys.path[:0] = ['.']\nfrom cart import total\ntotal([])\n")
         self.assertIn("from cart import total", proof.text)
-        with patch.object(prover, "shell", side_effect=AssertionError):  # The same test is not run again.
+        with patch.object(prover, "shell", side_effect=AssertionError):
             self.assertIs(await prover.prove(proof.command, proof.path, proof.content), proof)
         self.assertFalse((self.root / "r/head/checks").exists())
 

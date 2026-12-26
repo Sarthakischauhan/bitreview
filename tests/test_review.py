@@ -14,7 +14,6 @@ from garmrr.services import pull_request
 from garmrr.settings import policy
 from tests.fixtures import encode, files, finding, pr
 
-# The start, the findings, and the overview in place of the start.
 POSTED = ["/repos/o/r/issues/1/comments", "/repos/o/r/pulls/1/reviews", "/repos/o/r/issues/comments/7"]
 
 
@@ -110,7 +109,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([p.url.path for p in self.simulate("abc", True)], POSTED)
 
     def test_stale(self):
-        self.assertEqual({p.url.path for p in self.simulate("def", True)}, {POSTED[0]})  # It started, but has no result.
+        self.assertEqual({p.url.path for p in self.simulate("def", True)}, {POSTED[0]})
 
     def test_dry(self):
         self.assertEqual(len(self.simulate("abc", False)), 0)
@@ -121,7 +120,7 @@ class ReviewTests(unittest.TestCase):
 
         def handle(req):
             path = req.url.path
-            if path == "/graphql":  # A read, even though it is a POST.
+            if path == "/graphql":
                 return httpx.Response(404)
             if req.method in ("POST", "PATCH"):
                 (self.reactions if path.endswith("/reactions") else posts).append((path, json.loads(req.content)))
@@ -249,7 +248,7 @@ class ReviewTests(unittest.TestCase):
             if seconds:
                 self.assertEqual(self.review.call_args.args[3], seconds)
                 self.assertEqual(len(posts[1][1]["comments"]), 1)
-            else:  # Setting up took all of it.
+            else:
                 self.review.assert_not_called()
                 self.assertIn("Skipped 1 file", posts[-1][1]["body"])
                 self.assertIn("Time limit reached", posts[-1][1]["body"])
@@ -274,7 +273,7 @@ class ReviewTests(unittest.TestCase):
     def test_repeated_inline(self):
         mine = dict(finding, id=7, user={"login": "app[bot]"})
         posts = self.bot(self.state(), inline=[mine])
-        self.assertEqual([p for p, _ in posts], [POSTED[0], POSTED[2]])  # Nothing new to say on the diff.
+        self.assertEqual([p for p, _ in posts], [POSTED[0], POSTED[2]])
         posts = self.bot(self.state(), inline=[dict(mine, user={"login": "dev"})])
         self.assertEqual(posts[1][1]["comments"], [presentation.inline(finding)])
 
