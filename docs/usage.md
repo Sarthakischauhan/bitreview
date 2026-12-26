@@ -21,7 +21,7 @@ Only the team can give commands. Start a pull request comment, or a reply to a f
 | `/garmrr resume` | `walk` | Start them again |
 | `/garmrr help` | `speak` | List the commands |
 
-Add what to look at after a review command, such as `/garmrr focus on error handling`. That does not change what counts as a bug.
+Add a question or what to look at after a review command, such as `/garmrr focus on error handling` or `@garmrr does this break old clients?`. That does not change what counts as a bug. garmrr reviews, and then replies in a new comment, or in the thread if you asked there, so GitHub notifies you. Questions that arrive during a review wait for the next one and get one reply together. A review has no web access, and the reply says so if the answer needs it.
 
 `@garmrr` works in place of `/garmrr`. Under a finding, `@garmrr` followed by anything but a command from the table is a question, so `@garmrr why?` gets an answer and starts no review.
 

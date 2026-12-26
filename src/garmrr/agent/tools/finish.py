@@ -8,20 +8,21 @@ from garmrr.models.evidence import check, schema
 from garmrr.models.markdown import fold, prose
 from garmrr.models.text import sanitize
 
-REVIEW, BACKGROUND, REASON = 3000, 4000, 600
+REVIEW, BACKGROUND, REASON, ANSWER = 3000, 4000, 600, 2000
 MOST_LABELS = 3
 
 
 class Finish:
-    def __init__(self, cite, labels=(), findings=()):
+    def __init__(self, cite, labels=(), findings=(), asked=False):
         self.cite = cite
         self.names = {item["name"].casefold(): item["name"] for item in labels}
         self.open = {f["id"]: f for f in findings}
+        self.asked, self.answer = asked, None
         self.review, self.labels, self.settled = None, [], []
 
-    async def finish(self, review=None, background=None, labels=None, close=None):
+    async def finish(self, review=None, background=None, labels=None, close=None, answer=None):
         wrong = []
-        for part in (self.write(review, background), self.label(labels), *map(self.settle, close or ())):
+        for part in (self.write(review, background), self.respond(answer), self.label(labels), *map(self.settle, close or ())):
             try:
                 await part
             except (ValueError, TypeError, AttributeError) as error:
@@ -35,6 +36,14 @@ class Finish:
         if background:
             text += "\n\n" + fold("Background", prose(background, BACKGROUND))
         self.review = text
+
+    async def respond(self, answer):
+        if not self.asked or answer is None and self.answer:
+            return
+        try:
+            self.answer = prose(answer, ANSWER)
+        except ValueError as error:
+            raise ValueError(f"answer: {error}. Someone is waiting for a reply to focus") from None
 
     async def label(self, names):
         if names is None:
@@ -77,6 +86,9 @@ class Finish:
                            "blocks work. Links, mentions, images, HTML and diagrams do not", maxLength=REVIEW),
             "background": text("Optional, folded away. Same rules", maxLength=BACKGROUND),
         }
+        if self.asked:
+            properties["answer"] = text("Your reply to the person who wrote focus, posted as a comment of its own. Same rules",
+                                        maxLength=ANSWER)
         if self.names:
             properties["labels"] = {"type": "array", "maxItems": MOST_LABELS, "items": {"type": "string"},
                                     "description": "Names from available_labels that clearly describe the whole pull request"}
@@ -93,7 +105,8 @@ class Finish:
         return Tool(self.finish, name="finish", description=(
             "Hand in the review when you are done looking. Findings go through report, not here. "
             "Calling it again replaces the text and the labels."
-        ), parameters={"type": "object", "required": ["review"], "properties": properties})
+        ), parameters={"type": "object", "required": ["review", *(["answer"] if self.asked else [])],
+                       "properties": properties})
 
 
 def counted(finding, evidence):

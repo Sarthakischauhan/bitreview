@@ -62,7 +62,7 @@ Comment these on the pull request. Only owners, members and collaborators can.
 | Comment | Effect |
 | --- | --- |
 | `/garmrr` | Review now. Needed for pull requests from bots and outside contributors |
-| `/garmrr focus on error handling` | Review now and look at this first |
+| `/garmrr focus on error handling` | Review now, look at this first and reply in a new comment. A question works too |
 | `/garmrr full` | Review the whole pull request again |
 | `/garmrr pause`, `/garmrr resume` | Turn automatic reviews off and on |
 

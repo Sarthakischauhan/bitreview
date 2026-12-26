@@ -99,7 +99,7 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
         team = Subagents([p for p in profiles.values() if p is not lead], files, limits["max_runtime_seconds"])
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"),
                         found and (lambda finding: found(dict(finding, model=name))), team.answers if team else {})
-    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
+    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or (), bool(pr.get("focus")))
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
     explore = [*codebase.tools, *([bash.tool()] if bash else [])]
     tools = [*(tool for tool in explore if lead.allows(tool.name)),
@@ -107,7 +107,7 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
     record = await run(
         model, REVIEW + SETTLE * bool(ending.open), data, tools, limits, "review", outcome=lambda: dict(
             comments=reporter.comments, rejected=reporter.rejected,
-            proofs=len(prover.proofs) if prover else 0, review=ending.review,
+            proofs=len(prover.proofs) if prover else 0, review=ending.review, answer=ending.answer,
             labels=ending.labels, settled=ending.settled, unread=diff.unread, helpers=team.sessions if team else [],
         ), profile=lead, addons=[team] if team else [],
     )
@@ -119,7 +119,8 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
                    usage=record.get("usage", {}), helpers=outcome.get("helpers") or [])
     stopped = record.get("stopped")
     summary = f"Stopped at {stopped} before finishing." if stopped else record["output_text"]
-    return dict(summary=summarize(summary), review=outcome.get("review"), labels=outcome.get("labels") or [],
+    return dict(summary=summarize(summary), review=outcome.get("review"), answer=outcome.get("answer"),
+                labels=outcome.get("labels") or [],
                 stopped=stopped, comments=rank(outcome["comments"]), rejected=outcome["rejected"],
                 settled=outcome.get("settled") or [], unread=outcome.get("unread") or [],
                 coverage=coverage, session=session)

@@ -10,10 +10,11 @@ from typing import Any
 from garmrr.adapters import coordinator
 from garmrr.adapters.github.auth import GitHubError
 from garmrr.adapters.github.content import guidance
-from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.adapters.github.pull_request import PullRequest, mine
 from garmrr.adapters.github.snapshot import prepare
 from garmrr.agent.tools.finish import MOST_LABELS
 from garmrr.models import presentation, verdict
+from garmrr.models.commands import focus, helped
 from garmrr.models.comment import rank
 from garmrr.models.config import GUIDANCE
 from garmrr.models.diff import UNOPENED, shown_fix
@@ -35,7 +36,11 @@ class Target:
     request: int
     reviews: list
     overview: dict | None
-    focus: str = ""
+    questions: tuple | list = ()
+
+    @property
+    def focus(self):
+        return "\n".join(focus(c["body"]) for c in self.questions)
 
     @property
     def sha(self):
@@ -116,8 +121,10 @@ async def run(target, config, record, since, full):
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
         results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge,
         settled and presentation.closed(settled, pr["html_url"]))
+    if publish and target.questions:
+        await respond(target, results.answer)
     if not publish:
-        show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled))
+        show(comments, body, dict(verdict=decision, event=event, labels=labels, settled=results.settled, answer=results.answer))
     elif chosen or skipped:
         event, labels = await post(target, [c for c in comments if key(c) not in live.posted], settled, event, body, labels)
         record.update(status="published", published=len(comments), event=event, labels=labels)
@@ -186,6 +193,19 @@ def severities(before, comments):
     if before is None:
         return ["high"] if "high" in new else None
     return [f["severity"] for f in before] + new
+
+
+async def respond(target, answer):
+    pull, last = target.pull, target.questions[-1]
+    await coordinator.guard()
+    said = [c.get("body") or "" for c in mine(pull.conversation() + pull.diff_comments())]
+    if last["id"] in helped(said, "answer"):
+        return
+    body = presentation.answered(last["id"], [focus(c["body"]) for c in target.questions], answer)
+    if "path" in last:
+        pull.reply(last.get("in_reply_to_id") or last["id"], body)
+    else:
+        pull.comment(body)
 
 
 async def post(target, comments, settled, event, body, labels):

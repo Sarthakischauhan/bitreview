@@ -28,11 +28,15 @@ def accepted(comments):
     return sorted(said, key=lambda c: (c.get("created_at") or "", c["id"]))
 
 
+def trick(comment):
+    word = keyword(" ".join(comment["body"].split()[1:2]))
+    return TRICKS.get(word, word)
+
+
 def commands(comments):
     request, full, paused, helps = 0, False, False, []
     for c in accepted(comments):
-        word = keyword(" ".join(c["body"].split()[1:2]))
-        kind = TRICKS.get(word, word)
+        kind = trick(c)
         if kind in ("pause", "resume"):
             paused = kind == "pause"
         elif kind == "help":
@@ -40,6 +44,16 @@ def commands(comments):
         else:
             request, full = c["id"], kind == "full"
     return request, full, paused, helps
+
+
+def questions(comments, served):
+    waiting = []
+    for c in accepted(comments):
+        if c["id"] in served:
+            waiting = []
+        elif trick(c) not in ("pause", "resume", "help") and focus(c["body"]):
+            waiting.append(c)
+    return waiting
 
 
 def focus(body):
@@ -54,5 +68,5 @@ def review_markers(bodies):
     return [(m[1], int(m[2])) for m in found if m]
 
 
-def helped(bodies):
-    return {int(i) for body in bodies for i in re.findall(r"<!-- garmrr-help:(\d+) -->", body)}
+def helped(bodies, kind="help"):
+    return {int(i) for body in bodies for i in re.findall(rf"<!-- garmrr-{kind}:(\d+) -->", body)}

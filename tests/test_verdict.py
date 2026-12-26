@@ -48,7 +48,7 @@ class GitHub:
 
     @property
     def overview(self):
-        shown, = [c["body"] for c in self.said if c["user"] == BOT]
+        shown, = [c["body"] for c in self.said if c["user"] == BOT and "garmrr-answer" not in c["body"]]
         return shown
 
     def __call__(self, request):
@@ -362,6 +362,60 @@ class VerdictTests(unittest.TestCase):
         self.push(github, "b")
         self.review(github)
         self.assertEqual(self.sent["focus"], "")
+
+    def test_a_question_gets_a_reply_of_its_own(self):
+        github = GitHub()
+        replies = lambda: [c["body"] for c in github.said if "garmrr-answer" in c["body"]]  # noqa: E731
+        self.review(github)
+        self.again(github, "@garmrr is <b>this</b> safe?")
+        self.again(github, "/garmrr and what about @someone")
+        self.review(github, answer="Yes, both are.")
+        self.assertEqual(self.sent["focus"], "is <b>this</b> safe?\nand what about @someone")
+        last = max(c["id"] for c in github.said if c["user"] != BOT)
+        self.assertEqual(replies(), [f"<!-- garmrr-answer:{last} -->\n> is &lt;b&gt;this&lt;/b&gt; safe?\n>\n> and what about `@someone`"
+                                     "\n\nYes, both are."])
+        self.assertIn("All clear", github.overview)
+        self.push(github, "b")
+        self.review(github)
+        self.assertEqual((self.sent["focus"], len(replies())), ("", 1))
+        self.again(github, "/garmrr focus on errors")
+        self.review(github)
+        self.assertIn("without an answer", replies()[-1])
+        self.again(github, "/garmrr")
+        self.review(github)
+        self.assertEqual(len(replies()), 2)
+
+    def test_a_retry_does_not_reply_twice(self):
+        github = GitHub()
+        self.review(github)
+        self.again(github, "@garmrr is this safe?")
+        github.broken.add("issues/comments/")
+        with self.assertRaises(httpx.HTTPStatusError):
+            self.review(github, answer="Yes.")
+        github.broken.clear()
+        self.review(github, answer="Yes.")
+        self.assertEqual(sum("garmrr-answer" in c["body"] for c in github.said), 1)
+        self.assertIn("All clear", github.overview)
+
+    def test_a_question_in_a_thread_is_answered_there(self):
+        github = GitHub()
+        self.review(github, bug())
+        asked = dict(id=70, in_reply_to_id=1, path="a.py", body="/garmrr is this still true?", author_association="OWNER",
+                     user={"login": "dev"})
+        comments = PullRequest.diff_comments
+        with patch.object(PullRequest, "diff_comments", lambda pull: [*comments(pull), asked]):
+            self.review(github, answer="Yes.")
+        self.assertIn("garmrr-answer:70", github.threads[0]["comments"]["nodes"][-1]["body"])
+
+    def test_a_review_cannot_end_without_the_reply(self):
+        ending = Finish(None, asked=True)
+        self.assertIn("answer", ending.tool().parameters["required"])
+        self.assertIn("waiting for a reply", asyncio.run(ending.finish(review="x")))
+        self.assertEqual(ending.review, "x")
+        self.assertEqual(asyncio.run(ending.finish(answer="No.")), "accepted")
+        self.assertEqual(asyncio.run(ending.finish(review="y")), "accepted")
+        self.assertEqual((ending.review, ending.answer), ("y", "No."))
+        self.assertNotIn("answer", Finish(None).tool().parameters["properties"])
 
     def test_a_wrong_finding_is_withdrawn_with_the_reason(self):
         github = GitHub()
