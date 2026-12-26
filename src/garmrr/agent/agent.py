@@ -19,10 +19,9 @@ from garmrr.agent.prompts import ANSWER, REVIEW, SETTLE
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import Finish
 from garmrr.agent.tools.read_diff import ReadDiff
-from garmrr.agent.tools.report import Reporter
+from garmrr.agent.tools.report import Prover, Reporter
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import fitting, review_input
-from garmrr.models.proof import Prover
 from garmrr.models.text import out_of_quota
 from garmrr.settings import Settings, policy
 

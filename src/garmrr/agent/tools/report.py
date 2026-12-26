@@ -1,12 +1,61 @@
 """The only way a finding gets out. Refusals tell the agent what to fix."""
 
+import asyncio
+
 from core_harness import Tool
 
 from garmrr.models import evidence
 from garmrr.models.comment import comment, heading
-from garmrr.models.proof import Fix
+from garmrr.models.proof import SHOWN, Fix, Proof, describe, exit_code, script, verdict
 
 OPTIONAL = {"side", "start_line", "suggestion", "test"}
+
+
+class Prover:
+    """Runs the test of a finding in the sandbox. What the runs prove is up to models/proof.py."""
+
+    def __init__(self, shell):
+        self.shell, self.proofs, self.lock = shell, {}, asyncio.Lock()
+
+    async def run(self, script, fresh):
+        try:
+            return await self.shell(script, fresh=fresh)
+        except TimeoutError as error:
+            if str(error):  # The sandbox itself is out of time.
+                raise
+            return "exit=124"  # A process left in the background held the output open.
+
+    async def prove(self, command, path=None, content=None):
+        """Run a test twice on both revisions. ValueError says why it shows no bug."""
+        if not isinstance(command, str) or not command.strip() or len(command) > 2000:
+            raise ValueError("the command of a test must be 1 to 2000 characters")
+        if (path is None) != (content is None):
+            raise ValueError("a test needs path and content together")
+        if path is not None and (path.startswith("/") or ".." in path.split("/") or len(content) > 20000):
+            raise ValueError("the path of a test must stay in the repository and its content under 20000 characters")
+        key = command, path, content
+        if key in self.proofs:  # Reported again, with another suggestion for example.
+            return self.proofs[key]
+        async with self.lock:
+            runs = {"head": [], "base": []}
+            for n, revision in enumerate(("head", "base", "head", "base")):
+                # The agent may have edited its copy, so a proof starts from a clean one.
+                runs[revision].append(await self.run(script(revision, command, path, content or ""), fresh=n == 0))
+        proven, reason = verdict(*([exit_code(out) for out in runs[r]] for r in ("head", "base")))
+        if not proven:
+            raise ValueError(reason + "".join(f"\n\n{r} output:\n{runs[r][0][-SHOWN:].strip()}" for r in ("head", "base")))
+        self.proofs[key] = Proof(describe(command, content), command, path, content)
+        return self.proofs[key]
+
+    async def fixes(self, proof, fix):
+        """Rerun a proof with the fix applied. Return (works, output), or (None, "") if it could not run."""
+        if proof.path == fix.path:
+            return None, ""  # The test would overwrite the fix.
+        async with self.lock:
+            out = await self.run(script("head", proof.command, proof.path, proof.content or "", fix), fresh=True)
+        code = exit_code(out)
+        # A timeout or a killed sandbox says nothing about the fix.
+        return (None, "") if code in (None, 124, 125, 137) else (code == 0, out[-SHOWN:].strip())
 
 
 class Reporter:

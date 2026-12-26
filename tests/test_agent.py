@@ -11,9 +11,10 @@ from evals.replay import write_tree
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.agent.prompts import REVIEW, SETTLE
 from garmrr.agent.tools.bash import Bash
+from garmrr.agent.tools.report import Prover
 from garmrr.models import presentation
 from garmrr.models.diff import changes, edits, patch_lines, shown_fix
-from garmrr.models.proof import Fix, Proof, Prover, verdict
+from garmrr.models.proof import Fix, Proof, verdict
 from garmrr.services import sandbox
 from garmrr.services.codebase import NO_CONTEXT
 from garmrr.services.session import review_files
