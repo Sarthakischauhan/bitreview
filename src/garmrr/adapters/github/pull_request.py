@@ -205,7 +205,7 @@ class PullRequest:
         event = review["event"]
         if event == "COMMENT":
             self.withdraw(old, "Replaced by a newer review.")
-        if not review["comments"] and (event == "COMMENT" or STATES[event] in {r["state"] for r in old}):
+        if not review["comments"] and (event == "COMMENT" or (old and old[-1]["state"] == STATES[event])):
             return event
         response = self.api.post(self.path + "/reviews", json=review)
         if response.status_code == 422 and event != "COMMENT":

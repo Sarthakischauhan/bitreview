@@ -58,8 +58,9 @@ def targets(target, alias):
 
 
 class Boundaries(unittest.TestCase):
-    def setUp(self):
-        self.modules = modules()
+    @classmethod
+    def setUpClass(cls):
+        cls.modules = modules()
 
     def violations(self, source_areas, forbidden):
         bad = []
@@ -178,9 +179,11 @@ if __name__ == "__main__":
 
 class Cycles(unittest.TestCase):
     def test_no_import_cycles(self):
+        found = modules()
+        names = set(found)
         graph = {
-            name: {targets(t, a) for t, a, _ in imports if not t.startswith("relative")} & set(modules())
-            for name, imports in modules().items()
+            name: {targets(t, a) for t, a, _ in imports if not t.startswith("relative")} & names
+            for name, imports in found.items()
         }
         state = {}
 
