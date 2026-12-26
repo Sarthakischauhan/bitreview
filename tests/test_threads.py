@@ -38,7 +38,7 @@ class ThreadTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
-            patch("garmrr.services.threads.ask", side_effect=[*answers] * 2) as self.ask,
+            patch("garmrr.services.threads.agent.answer", side_effect=[*answers] * 2) as self.ask,
         ):
             for _ in range(2):
                 asyncio.run(threads.answer(PullRequest(api, "o/r", 1), Reviews(db), pr, publish, comments))
@@ -50,7 +50,7 @@ class ThreadTests(unittest.TestCase):
         posts = self.run_chat(self.thread(({"login": "dev"}, "MEMBER", "Why?")))
         self.assertEqual([p.url.path for p in posts], ["/repos/o/r/pulls/1/comments/1/replies"])
         self.assertEqual(json.loads(posts[0].content), {"body": "It returns None."})
-        sent = self.ask.call_args.args[0]
+        sent = self.ask.call_args.args[1]
         self.assertEqual((sent["question"], sent["diff_hunk"]), ("Why?", "@@ x"))
         self.assertEqual([m["role"] for m in sent["thread"]], ["reviewer", "user"])
         self.assertEqual(self.ask.call_count, 1)
@@ -60,13 +60,13 @@ class ThreadTests(unittest.TestCase):
     def test_answers_without_the_current_code(self):
         posts = self.run_chat(self.thread(({"login": "dev"}, "MEMBER", "Why?")), broken=True)
         self.assertEqual(len(posts), 1)
-        self.assertIsNone(self.ask.call_args.args[0]["current_code"])
+        self.assertIsNone(self.ask.call_args.args[1]["current_code"])
 
     def test_answers_see_the_code_around_an_outdated_comment(self):
         comments = self.thread(({"login": "dev"}, "MEMBER", "Fixed?"))
         comments[0].update(line=None, original_line=100)
         self.run_chat(comments)
-        rows = self.ask.call_args.args[0]["current_code"].split("\n")
+        rows = self.ask.call_args.args[1]["current_code"].split("\n")
         self.assertEqual((rows[0], rows[-1]), ("40 row 40", "159 row 159"))
 
     def test_ignored(self):
@@ -103,7 +103,7 @@ class ThreadTests(unittest.TestCase):
 
     def test_agent_answer(self):
         record = {"output_text": "  It was wrong.  "}
-        with patch("garmrr.adapters.symphony.complete", return_value=record) as run:
+        with patch("garmrr.agent.agent.run", return_value=record) as run:
             result = asyncio.run(answer_question("m:x", dict(question="Why?", thread=[{}], title="t")))
         self.assertEqual(result, "It was wrong.")
         self.assertNotIn("findings", run.call_args.args[1])

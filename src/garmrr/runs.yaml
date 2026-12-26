@@ -17,6 +17,7 @@ stages:
 repository_bytes: null
 tool_output_bytes: 32000
 request_chars: null
+model_call_seconds: 120  # One model call. Then it is tried twice more. Raise it for slow, high-effort models. null disables it.
 worker:
   patch_chars: 42000  # Batch target. Larger individual patches get their own batch.
   batches: null

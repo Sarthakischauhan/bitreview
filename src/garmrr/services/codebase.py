@@ -8,7 +8,7 @@ from pathlib import Path
 
 from garmrr.adapters.sandbox.docker import lazy_shell
 from garmrr.agent.tools.files import RepoTools, resolve
-from garmrr.models.diff import patch_lines
+from garmrr.models.diff import changes, patch_lines
 from garmrr.settings import policy
 
 NO_CONTEXT = "Repository context unavailable; reviewed patches only."
@@ -88,7 +88,8 @@ def hosted(sandbox, calls):
 
 
 @asynccontextmanager
-async def open_codebase(pr, patches, calls=None, sandbox=None):
+async def open_codebase(pr, files, sandbox=None):
+    calls = policy().limits("review")["max_tool_calls"]
     async with AsyncExitStack() as stack:
         codebase = None
         try:
@@ -101,4 +102,4 @@ async def open_codebase(pr, patches, calls=None, sandbox=None):
         except Exception as error:
             print("codebase unavailable", type(error).__name__, flush=True)
         wanted = sandbox or pr.get("snapshot")
-        yield codebase or PatchCodebase(patches, NO_CONTEXT if wanted else None)
+        yield codebase or PatchCodebase(changes(files)[0], NO_CONTEXT if wanted else None)

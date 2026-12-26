@@ -1,14 +1,19 @@
-"""Optional private checkpoint journals for Symphony sessions."""
+"""Save the checkpoints of each session to a private folder, if one is set."""
 
 import asyncio
 import os
 import re
 from pathlib import Path
 
-from core_harness import NullPersistence
+from core_harness import NullPersistence, PersistenceAddon
 
 
-class CheckpointJournal(NullPersistence):
+class Journal(PersistenceAddon):
+    def __init__(self, directory):
+        super().__init__(Checkpoints(directory) if directory else None)
+
+
+class Checkpoints(NullPersistence):
     """Written for people to read. Every session is new, so nothing is ever loaded back."""
 
     def __init__(self, directory):

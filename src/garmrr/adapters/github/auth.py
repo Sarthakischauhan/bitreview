@@ -37,6 +37,20 @@ def allowed(installation):
     return not ids or "*" in ids or str(installation) in ids
 
 
+def installation_of(repo):
+    """The installation that covers a repository, or None."""
+    with client(app_token()) as app:
+        response = app.get(f"/repos/{repo}/installation")
+        return None if response.status_code == 404 else response.raise_for_status().json()["id"]
+
+
+def last_commits(repo, count):
+    """The newest commits of a public repository, read without the app's key."""
+    with connect() as api:
+        found = api.get(f"/repos/{repo}/commits", params={"per_page": count}).raise_for_status().json()
+    return [commit["sha"] for commit in found]
+
+
 def pages(api, path):
     page = 1
     while True:

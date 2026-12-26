@@ -8,12 +8,16 @@ import re
 import subprocess
 import tempfile
 import unittest
+from itertools import count
 from pathlib import Path
 from unittest.mock import patch
 
-from evals import compare, grade, import_git, replay
+import httpx
+
+from evals import compare, grade, import_git, replay, sync
 from garmrr.agent import prompts
 from garmrr.models.diff import changes
+from tests.fixtures import played
 
 CASES = Path(__file__).resolve().parent.parent / "evals" / "cases"
 
@@ -39,13 +43,12 @@ async def scripted(model, system, data, tools, limits, **runtime):
                       if r.split(" ", 1)[-1].startswith("+") and r.split(" +", 1)[1].strip())
     report = next(t for t in tools if t.name == "report")
     await report.execute(sink=None, args=dict(
-        path=path, line=line, severity="high", title="Breaks callers", explanation="It changes.", fix="Undo it.",
+        path=path, line=line, severity="high", happens="ordinary", title="Breaks callers", explanation="It changes.", fix="Undo it.",
         evidence=[dict(path=path, revision="head", line=line, code=code)]))
     return {
         "output_text": "Changes behavior",
         "tool_calls": [{"name": "read_file", "arguments": {"path": "x"}}],
         "usage": {"prompt_tokens": 2000, "completion_tokens": 400},
-        "elapsed": 3.0,
     }
 
 
@@ -185,7 +188,7 @@ class Runner(unittest.TestCase):
     def test_tools_snapshot(self):
         seen = {}
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             root = Path(os.environ["SNAPSHOT_ROOT"])
             seen.update(pr=pr, root=root, files=files)
             seen["head"] = (root / pr["snapshot"]["head"] / "billing/invoice.py").read_text()
@@ -218,7 +221,7 @@ class Runner(unittest.TestCase):
     def test_diff_mode_and_errors(self):
         calls = []
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             calls.append(pr)
             if pr["title"].startswith("Turn job"):
                 raise RuntimeError("model failed")
@@ -246,15 +249,30 @@ class Runner(unittest.TestCase):
         case["head"]["big.txt"] = "x\n" * 30000
         args = replay.parser().parse_args(["--cassette-mode", "live"])
 
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with patch("garmrr.agent.review", review):
             out = asyncio.run(replay.review_case(case, args, Path("/nonexistent")))
         self.assertEqual((out["files"], out["excluded"], out["skipped"]), (["README.md", "big.txt"], ["docs/config.md"], []))
 
+    def test_a_defect_on_a_removed_line_is_matched(self):
+        defect = {"id": "d", "path": "guard.py", "lines": [2], "side": "LEFT", "root_cause": "r"}
+        case = dict(id="c", title="t", source="handmade", base={"guard.py": "a\nb\n"}, head={}, defects=[defect])
+        replay.check(case)
+        with self.assertRaises(ValueError):
+            replay.check(dict(case, defects=[dict(defect, side="RIGHT")]))
+
+        async def review(model, pr, files, *_):
+            return {"summary": "s", "comments": [
+                {"path": "guard.py", "line": 2, "side": "LEFT", "severity": "high", "body": "b"}]}
+
+        with patch("garmrr.agent.review", review):
+            out = asyncio.run(replay.review_case(case, replay.parser().parse_args(["--cassette-mode", "live"]), Path("/nonexistent")))
+        self.assertEqual((out["error"], grade.grade(out)["found"]), (None, ["d"]))
+
     def test_pins(self):
-        async def review(model, pr, files):
+        async def review(model, pr, files, *_):
             return {"summary": "s", "comments": []}
 
         with tempfile.TemporaryDirectory() as folder, patch("garmrr.agent.review", review):
@@ -285,11 +303,13 @@ class Runner(unittest.TestCase):
 
         ids = ["--case", "py-return-contract-caller", "--case", "docs-only"]
         with tempfile.TemporaryDirectory() as folder:
-            with patch("garmrr.adapters.symphony.live", scripted):
+            with played(scripted), patch("garmrr.agent.agent.monotonic", count(0, 3).__next__):  # Each session takes 3 seconds.
                 recorded = run(*ids, "--cassettes", f"{folder}/c", "--cassette-mode", "record",
                                "--out", f"{folder}/a.json", "--price-in", "1", "--price-out", "10")
             self.assertTrue(list(Path(folder, "c").glob("*.json")))
-            with patch("garmrr.adapters.symphony.live", offline):
+            for path in Path(folder, "c").glob("*.json"):  # Older recordings do not name the model.
+                path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "model"}))
+            with played(offline):
                 replayed = run(*ids, "--cassettes", f"{folder}/c", "--out", f"{folder}/b.json",
                                "--price-in", "1", "--price-out", "10")
                 missing = run("--case", "ts-guarded-caller", "--cassettes", f"{folder}/c", "--out", f"{folder}/m.json")
@@ -372,6 +392,114 @@ class Importer(unittest.TestCase):
         self.assertFalse({"fix", "comments"} & set(case))
         self.assertEqual((narrow["common"], narrow["history"]), ({}, []))
         replay.check(case)
+
+
+class LabelTests(unittest.TestCase):
+    def test_every_label_can_become_a_case(self):
+        rows = [json.loads(line) for line in (CASES.parent / "labels.jsonl").read_text().splitlines()]
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        for row in rows:
+            with self.subTest(row["id"]):
+                for sha in (row["base"], row["head"]):
+                    self.assertRegex(sha, r"^[0-9a-f]{40}$")
+                self.assertTrue(row["title"] and row["found_by"]["url"] and any(row["confirmed"].values()))
+                files = {found["path"]: "" for found in row["defects"] + row.get("false_alarms", [])}
+                self.assertTrue(files)
+                replay.check(dict({k: row[k] for k in import_git.LABELS}, source="garmrr", base={}, head=files, defects=row["defects"]))
+
+
+class SyncTests(unittest.TestCase):
+    """GitHub has a 👎 on a finding and on an overview that a later review has rewritten since."""
+
+    base, first, second = "a" * 40, "b" * 40, "c" * 40
+
+    def setUp(self):
+        self.private, self.permission, self.posted = False, "admin", []
+        bot = {"user": {"login": "garmrr[bot]"}, "reactions": {"-1": 1}}
+        root = "https://api.github.com/repos/me/shop"
+        self.finding = dict(
+            bot, id=5, created_at="2026-12-25T08:47:50Z", path="shop.py", original_start_line=2, original_line=5, side="RIGHT", body="**Wrong total**",
+            original_commit_id=self.first, url=root + "/pulls/comments/5", html_url="https://x/5", pull_request_url=root + "/pulls/7")
+        marked = f"<!-- garmrr:{self.second}:0 -->"
+        overview = dict(bot, id=6, body=marked, url=root + "/issues/comments/6", html_url="https://x/6", issue_url=root + "/issues/7")
+        helped = dict(bot, id=8, body="<!-- garmrr-help:1 -->", url=root + "/issues/comments/8", issue_url=root + "/issues/9")
+        down = [{"content": "-1", "created_at": "2026-12-25T08:52:00Z", "user": {"login": "me"}}]
+        self.github = {
+            "/repos/me/shop/pulls/comments": [self.finding], "/repos/me/shop/issues/comments": [helped, overview],
+            "/repos/me/shop/pulls/comments/5/reactions": down, "/repos/me/shop/issues/comments/6/reactions": down,
+            "/repos/me/shop/pulls/7": {"title": "Totals", "body": None, "base": {"sha": "d" * 40}},
+            **{f"/repos/me/shop/compare/{'d' * 40}...{sha}": {"merge_base_commit": {"sha": self.base}}
+               for sha in (self.first, self.second)},
+        }
+
+    def answer(self, request):
+        path = request.url.path
+        if request.url.host == "langfuse":
+            if request.method == "POST":
+                self.posted.append((path, json.loads(request.content)))
+                return httpx.Response(200, json={})
+            if request.url.params["name"] == "garmrr.session":
+                data = [{"startTime": "1", "metadata": {"attributes.model": "openai:m", "attributes.effort": "low"}}]
+            else:
+                data = [dict(traceId=trace, startTime=ended, endTime=ended, input=json.dumps({"sha": sha}),
+                             output=json.dumps({"status": "published", "verdict": "safe", "published": 0}))
+                        for trace, sha, ended in (("t2", self.second, "2026-12-25T08:55:33.814Z"),
+                                                  ("t1", self.first, "2026-12-25T08:47:54.346Z"))]
+            return httpx.Response(200, json={"data": data, "meta": {}})
+        if path == "/graphql":
+            edits = [{"editedAt": f"2026-12-25T{time}:00Z", "diff": text} for time, text in (("08:50", "The answer"), ("08:40", "As reviewed"))]
+            return httpx.Response(200, json={"data": {"repository": {"pullRequest": {"userContentEdits": {"nodes": edits}}}}})
+        if path == "/repos/me/shop":
+            return httpx.Response(200, json={"private": self.private})
+        if path.endswith("/permission"):
+            return httpx.Response(200, json={"permission": self.permission})
+        if "/contents/" in path:
+            self.assertIn(request.url.params["ref"], (self.first, self.second))
+            return httpx.Response(200, text="x\n" * 9) if path.endswith("/shop.py") else httpx.Response(404)
+        return httpx.Response(200, json=self.github[path])
+
+    def sync(self, *answers, labels=()):
+        api, traces = (httpx.Client(base_url=url, transport=httpx.MockTransport(self.answer))
+                       for url in ("https://api.github.com", "https://langfuse"))
+        with api, traces, patch.dict(os.environ, BOT_LOGIN="garmrr[bot]"), contextlib.redirect_stdout(io.StringIO()), \
+                patch("builtins.input", side_effect=answers):
+            found = list(sync.collect(api, traces, "me/shop", list(labels)))
+            sync.upload(traces, found)
+        return found
+
+    def test_a_confirmed_thumbs_down_becomes_a_label(self):
+        alarm, miss = self.sync("y", "The caller checks it", "y", "gone.py", "shop.py", "10", "8-9", "Off by one", "test_total")
+        for label in (alarm, miss):
+            self.assertEqual((label["base"], label["head"], label["body"]), (self.base, self.first, "As reviewed"))
+            self.assertEqual((label["review"]["trace"], label["review"]["model"]), ("t1", "openai:m"))
+        self.assertEqual((alarm["defects"], alarm["false_alarms"][0]["lines"]), ([], [2, 3, 4, 5]))
+        self.assertEqual((miss["defects"][0]["path"], miss["defects"][0]["lines"]), ("shop.py", [8, 9]))
+        items = [body for path, body in self.posted if path.endswith("dataset-items")]
+        self.assertEqual([i["id"] for i in items], ["shop-7-5", "shop-7-6-" + "b" * 7])
+        self.assertEqual(items[1]["expectedOutput"], {"defects": miss["defects"], "false_alarms": []})
+        self.assertNotIn("Off by one", json.dumps(items[1]["input"]))
+        self.assertEqual(self.sync(labels=[alarm, miss]), [])
+
+    def test_each_reaction_is_about_the_review_before_it(self):
+        self.github["/repos/me/shop/issues/comments/6/reactions"] = [
+            {"content": "-1", "created_at": f"2026-12-25T{time}:00Z", "user": {"login": "me"}} for time in ("08:52", "09:00", "09:01")]
+        found = self.sync("n", *("y", "shop.py", "3", "Off by one", "test_total") * 2)
+        self.assertEqual([(f["head"], f["review"]["trace"]) for f in found], [(self.first, "t1"), (self.second, "t2")])
+
+    def test_a_thumbs_down_needs_a_yes_and_write_access(self):
+        self.assertEqual(self.sync("", "n"), [])
+        self.permission = "read"
+        self.assertEqual(self.sync(), [])
+
+    def test_a_private_repository_is_refused(self):
+        self.private = True
+        with self.assertRaises(SystemExit):
+            self.sync()
+
+    def test_a_repeated_false_alarm_counts_against_precision(self):
+        wrong = [{"path": "shop.py", "lines": [2, 3]}]
+        graded = grade.grade(result(findings=[{"path": "shop.py", "line": 3}, {"path": "shop.py", "line": 9}], false_alarms=wrong))
+        self.assertEqual([f["verdict"] for f in graded["findings"]], ["incorrect", "unadjudicated"])
 
 
 if __name__ == "__main__":

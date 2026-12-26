@@ -11,6 +11,7 @@ services:
       - leases:/state
     environment:
       BACKEND_URL: http://garmrr:8080
+      ALERT_URL: ${ALERT_URL:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?required}
       QUEUE_SECRET: ${QUEUE_SECRET:?create one with openssl rand -hex 32}
     healthcheck:

@@ -6,6 +6,7 @@ import httpx
 
 from garmrr.adapters.github.auth import pages
 from garmrr.models.diff import notice
+from garmrr.models.text import reason
 
 STATES = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -14,13 +15,18 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: Strin
       pageInfo { hasNextPage endCursor }
       nodes { id isResolved resolvedBy { login } path line
         finding: comments(first: 1) { nodes {
-          databaseId originalCommit { oid } author { login __typename } body
+          databaseId originalCommit { oid } author { login __typename } body diffHunk
           reactions(content: THUMBS_DOWN, first: 50) { nodes { user { login } } }
         } }
         replies: comments(last: 100) { nodes { author { login __typename } authorAssociation body } }
       }
     }
   } }
+}"""
+BLAME = """query($owner: String!, $name: String!, $sha: GitObjectID!, $path: String!) {
+  repository(owner: $owner, name: $name) { object(oid: $sha) { ... on Commit {
+    blame(path: $path) { ranges { startingLine endingLine commit { oid } } }
+  } } }
 }"""
 RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } } }"
 
@@ -55,8 +61,12 @@ class PullRequest:
     def diff_comments(self):
         return list(pages(self.api, self.path + "/comments"))
 
-    def reactions(self, comment_id):
-        return pages(self.api, f"{self.root}/pulls/comments/{comment_id}/reactions")
+    def reactions(self, comment):
+        return pages(self.api, self.reactions_path(comment))
+
+    def reactions_path(self, comment):
+        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
+        return f"{self.root}/{kind}/comments/{comment['id']}/reactions"
 
     def files(self, base, head):
         """Changed files with their patches. Where GitHub sends none, the patch says in words what happened, if that is safe.
@@ -95,10 +105,32 @@ class PullRequest:
         names = {f["filename"] for f in compare.get("files", [])}
         return names if compare.get("status") == "ahead" and len(names) < 300 else None
 
+    def files_since(self, since, sha):
+        """The files that commits after since changed, with patches, or None if GitHub cannot say reliably."""
+        try:
+            compare = self.compare(since, sha)
+        except httpx.HTTPError:
+            return None
+        files = compare.get("files", [])
+        # After a force push the comparison starts elsewhere, and large files have no patch.
+        known = compare.get("status") in ("ahead", "identical") and len(files) < 300
+        return files if known and all(f.get("patch") or not f.get("changes") for f in files) else None
+
+    def commit_of(self, sha, path, line):
+        """The commit that last changed a line, or None if GitHub cannot say."""
+        owner, name = self.repo.split("/")
+        try:
+            data = self.graphql(BLAME, dict(owner=owner, name=name, sha=sha, path=path))
+            ranges = data["repository"]["object"]["blame"]["ranges"]
+            return next((r["commit"]["oid"] for r in ranges if r["startingLine"] <= line <= r["endingLine"]), None)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            print(self.path, "commit of a fix unknown", type(error).__name__, flush=True)
+            return None
+
     def graphql(self, query, variables):
         answer = self.api.post("/graphql", json={"query": query, "variables": variables}).raise_for_status().json()
-        if answer.get("errors"):
-            raise ValueError("GraphQL error")
+        if errors := answer.get("errors"):
+            raise ValueError(errors[0].get("message") or "GraphQL error")
         return answer["data"]
 
     def threads(self):
@@ -133,25 +165,29 @@ class PullRequest:
     # Writing
 
     def comment(self, body):
-        self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status()
+        return self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status().json()
 
     def edit_comment(self, comment_id, body):
         self.api.patch(f"{self.root}/issues/comments/{comment_id}", json={"body": body}).raise_for_status()
 
     def react(self, comment, content):
         """GitHub keeps one reaction of each kind per account, so doing this twice changes nothing."""
-        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
-        self.api.post(f"{self.root}/{kind}/comments/{comment['id']}/reactions", json={"content": content}).raise_for_status()
+        self.api.post(self.reactions_path(comment), json={"content": content}).raise_for_status()
+
+    def unreact(self, comment, reaction):
+        self.api.delete(f"{self.reactions_path(comment)}/{reaction['id']}").raise_for_status()
 
     def reply(self, comment_id, body):
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
 
     def resolve(self, thread):
-        """Fold a thread away. This is only tidier, so go on without it if the app may not."""
+        """Return whether GitHub resolved the thread. It refuses apps without Contents write, and the review still counts."""
         try:
             self.graphql(RESOLVE, {"thread": thread})
+            return True
         except (httpx.HTTPError, ValueError) as error:
-            print(self.path, "thread not resolved", type(error).__name__, flush=True)
+            print(self.path, "thread not resolved", reason(error), flush=True)
+            return False
 
     def review(self, review, old):
         """Post new findings and the approval or block, and return the event GitHub accepted.
@@ -178,14 +214,14 @@ class PullRequest:
         response.raise_for_status()
         return event
 
-    def withdraw(self, reviews, reason):
+    def withdraw(self, reviews, message):
         """Dismiss garmrr's own earlier approvals and blocks.
 
         A block that stays is only a nuisance. An approval that stays is not safe, so fail and let the job retry.
         """
         for review in reviews:
             try:
-                self.api.put(f"{self.path}/reviews/{review['id']}/dismissals", json={"message": reason}).raise_for_status()
+                self.api.put(f"{self.path}/reviews/{review['id']}/dismissals", json={"message": message}).raise_for_status()
             except httpx.HTTPError as error:
                 print(self.path, "could not withdraw", review["state"], type(error).__name__, flush=True)
                 if review["state"] == "APPROVED":

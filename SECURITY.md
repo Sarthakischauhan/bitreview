@@ -1,0 +1,26 @@
+# Security
+
+## Report a problem
+
+Open an issue that says you found a security problem, **without any details**, and ask for a private way to share them.
+
+## What garmrr can reach
+
+| Part | Has access to | Does not have |
+| --- | --- | --- |
+| garmrr process | The GitHub App key, the model key, pull requests and code of every installed repository | |
+| Review agent | The code under review and its tools | GitHub, or any key |
+| Sandbox, where pull request code runs | A copy of the code. No network once the clone is done | Any key. The clone token is read-only, covers one repository and is revoked before that code runs |
+| Cloudflare Worker | The webhook secret and the secret it shares with garmrr | The GitHub App key and the model key |
+
+- **Contents: Read and write** also lets the app push code. garmrr never does. GitHub requires it to resolve a review conversation. Protect your main branch, because a leaked app key could be used to push.
+- Everything in a pull request is treated as untrusted: its text, its code and what that code prints.
+- Webhooks and jobs are refused without a valid signature.
+- An approval comes from a model that reads the pull request, so it is not a security review. Keep a human approval on sensitive branches.
+
+## Where your code goes
+
+- **Model provider:** titles, descriptions, patches, rules, guidance files and the code the agent reads. This also happens in dry runs. Check its data policy before you install garmrr.
+- **Fly Sprites**, if turned on: a clone of the repository, deleted after the review.
+- **Langfuse**, if turned on: IDs, timings and token counts. With `LANGFUSE_CAPTURE_CONTENT=true` also prompts, code and findings, with recognizable credentials masked.
+- **Your own disk:** review history, the code itself when you review without Fly Sprites, and full sessions if you set `SESSION_DIR`.

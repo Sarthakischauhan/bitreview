@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 class Sprite:
     def __init__(self, box, deadline):
         self.box, self.deadline = box, deadline
-        self.lost = False  # A call failed because the Sprite did, not the command.
+        self.lost = False  # The last call did not reach the Sprite. A later one still may.
 
     async def run(self, *args, timeout=30, cwd=None):
         from sprites import ExecError
@@ -29,6 +29,7 @@ class Sprite:
             if time.monotonic() >= self.deadline or not isinstance(exc, (ExecError, TimeoutError)):
                 self.lost = True
             raise
+        self.lost = False
         return (result.stdout or b"").decode("utf-8", "replace")
 
     async def succeeds(self, *args):

@@ -1,4 +1,4 @@
-# Garmrr on Render Free
+# garmrr on Render Free
 
 **Trial architecture** • GitHub sends signed events to a Cloudflare Worker. A Cloudflare Queue wakes the same Worker as a consumer. It sends a separately signed job to one Render Free web service. garmrr runs the Symphony agent in that same process. A SQLite-backed Durable Object coordinates each PR. Each pull request gets one Fly Sprite. It clones the pinned commits from GitHub itself, then serves the file tools and runs tests. No tunnel or paid database is needed.
 
@@ -20,7 +20,7 @@ Recalculate using input tokens × $0.75/million plus output tokens × $4.50/mill
 
 ## 1. Prepare credentials
 
-Keep the GitHub App private, so only your own account can install it. The **Advanced** page of the app settings shows and changes this. Install it on one trusted repository first. Save the old webhook URL privately. Confirm the GitHub App has pull requests and issues read/write, contents read, and subscriptions to pull requests, issue comments and pull request review comments. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
+Keep the GitHub App private, so only your own account can install it. The **Advanced** page of the app settings shows and changes this. Install it on one trusted repository first. Save the old webhook URL privately. Confirm the GitHub App has pull requests and issues read/write, contents read/write (GitHub requires it to resolve a review conversation), and subscriptions to pull requests, issue comments, pull request review comments and pull request review threads. The existing app webhook secret stays with GitHub and Cloudflare. Generate a separate 32-byte shared secret for Cloudflare and Render with `openssl rand -hex 32`. Keep it in a password manager.
 
 Use a dedicated Fly organization on Sprites 2. Install the current flyctl, log in and create a token limited to the disposable Sprite name prefix. Check billing and credits before testing.
 
@@ -64,7 +64,7 @@ Supply these secret environment variables through the dashboard. Nothing secret 
 | APP_PRIVATE_KEY | Entire multiline app.pem including its header and footer, with real newlines |
 | QUEUE_SECRET | New random value from step 1 |
 | SPRITES_TOKEN | Prefix-limited Fly token |
-| OPENAI_API_KEY | For [Vercel AI Gateway](../SETUP.md#vercel-ai-gateway), replace this key in render.yaml with AI_GATEWAY_API_KEY. Include both for mixed routing. |
+| OPENAI_API_KEY | For [Vercel AI Gateway](setup.md#vercel-ai-gateway), replace this key in render.yaml with AI_GATEWAY_API_KEY. Include both for mixed routing. |
 
 The Blueprint uses garmrr[bot], one job worker and PUBLISH=false. Use the deployed origin shown by Render. Wait for readiness before connecting GitHub.
 
@@ -89,6 +89,12 @@ npx wrangler@4 secret put WEBHOOK_SECRET --config edge/wrangler.jsonc
 
 Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub App. Confirm the queue consumer and dead-letter queue in the dashboard. Check that an unsigned POST to the Worker /webhook returns 401. Use the workers.dev URL printed during deployment.
 
+For alerts, create an incoming webhook in Slack, or one in Discord with `/slack` added to the end of its URL. Without it, alerts only reach the Worker logs.
+
+```sh
+npx wrangler@4 secret put ALERT_URL --config edge/wrangler.jsonc
+```
+
 ## 4. Cut over and verify
 
 1. Stop any local containers. Set the GitHub App webhook to `https://YOUR-WORKER.workers.dev/webhook` with SSL verification enabled. A signed ping returns 204.
@@ -99,9 +105,17 @@ Use the same QUEUE_SECRET as Render and the same WEBHOOK_SECRET as the GitHub Ap
 
 ## Failure behavior and limits
 
-The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. Three failed attempts stop new claims for that delivery, and one is enough when the model account is out of quota. The next poll posts a comment saying that the job failed and then ends polling. If the comment cannot be posted, polling continues. A run that dies without reporting counts as one when its lease is reclaimed, including Render restarts. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Monitor both queues, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
+The Worker checks GitHub's HMAC before queuing routing metadata. The consumer signs the compact envelope with a fresh timestamp. Render checks that signature and a five-minute freshness window before touching SQLite. A 202 with a matching pending receipt schedules a fresh poll in 60 seconds before acknowledging the current message. After 23 hours polls use the normal retry budget. Only a 200 with a matching completion receipt ends polling successfully. Three failed attempts stop new claims for that delivery, and one is enough when the model account is out of quota. The next poll posts a comment saying that the job failed and then ends polling. If the comment cannot be posted, polling continues. A run that dies without reporting counts as one when its lease is reclaimed, including Render restarts. A loading page cannot acknowledge a review. Repeated failures go to garmrr-failed after 60 retries. Watch the queue, especially for reviews lasting over an hour. Cloudflare Free retention is 24 hours and the allowance is 10,000 standard operations per day. Polls and retries use quota.
 
-Render Free sleeps after idle time and can restart unexpectedly. Local SQLite can disappear. The overview comment carries a hidden marker with the commit and command it covers, so redeliveries, old commands, help replies and incremental reviews all continue correctly from GitHub alone. Dry runs post nothing, so a redelivery after a restart repeats model work. A crash between posting and recording is recovered from the marker. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. garmrr also deletes expired timestamped Garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.adapters.sandbox.sprites` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+Render Free sleeps after idle time and can restart unexpectedly. Local SQLite can disappear. The overview comment carries a hidden marker with the commit and command it covers, so redeliveries, old commands, help replies and incremental reviews all continue correctly from GitHub alone. Dry runs post nothing, so a redelivery after a restart repeats model work. A crash between posting and recording is recovered from the marker. Inspect failed jobs and GitHub deliveries before retrying. This trial trades durability for zero fixed hosting cost. The verifier deletes a Sprite on exit or lifetime expiry. garmrr also deletes expired timestamped garmrr Sprites at startup and every minute while awake. While Render is down, cleanup waits for restart. For independent recovery run `python -m garmrr.adapters.sandbox.sprites` with SPRITES_TOKEN from a separate scheduler. Inspect older names without timestamps manually. Verify the network policy and deletion on a trusted fixture before enabling sensitive repositories. No shell runs directly on Render.
+
+## Alerts
+
+The Worker requests `/readyz` every five minutes from 20:00 to 08:00 UTC, which is noon to midnight Pacific in winter and an hour later in summer. Two misses in a row send one alert, and the next success sends another. Change the hours in `triggers.crons` in `edge/wrangler.jsonc`. The pings keep Render awake for about 380 of the 750 free hours a month. All day would use 744. Outside those hours an event still wakes Render.
+
+An event that lands in garmrr-failed sends an alert at any hour, naming the pull request. The Worker then removes it from that queue. If the alert cannot be sent, it tries again every 15 minutes until the message expires. Comment `/garmrr` on the pull request to run it again.
+
+Nothing here notices GitHub failing to reach the Worker, for example after a wrong webhook URL. Check the app's Recent Deliveries for that.
 
 ## Coordination and isolation
 

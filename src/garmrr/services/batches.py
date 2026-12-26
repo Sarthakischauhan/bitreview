@@ -10,6 +10,7 @@ from garmrr import agent
 from garmrr.adapters.github.content import base_context
 from garmrr.adapters.tracing import annotate, span
 from garmrr.models.diff import review_input
+from garmrr.services.codebase import open_codebase
 from garmrr.settings import Settings, policy
 
 SO_FAR = "showing what was found so far"
@@ -24,7 +25,7 @@ class Results:
     review: str | None = None
     model: str | None = None
     labels: list = field(default_factory=list)
-    fixed: list = field(default_factory=list)
+    settled: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     reviewed: int = 0
     skipped: int = 0
@@ -45,7 +46,7 @@ class Results:
         self.review = report.get("review") or self.review or (None if report.get("stopped") else report["summary"])
         self.model = session.get("model") or self.model
         self.labels = report.get("labels") or self.labels
-        self.fixed += report.get("fixed") or []
+        self.settled += report.get("settled") or []
         self.comments += [dict(c, model=self.model) for c in report["comments"]]
         if warning := (report.get("coverage") or {}).get("warning"):
             self.warnings.add(warning)
@@ -88,10 +89,12 @@ def select(files, config):
     return batches, skipped, excluded
 
 
-async def review_batch(pr, files, sandbox=None, seconds=None):
+async def review_batch(pr, files, sandbox=None, seconds=None, model=None):
+    """Open the code and let the agent review these files. The server, the command line and the evals all start here."""
     with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
-        report = await agent.review(Settings.load().model, pr, files, sandbox, seconds)
+        async with open_codebase(pr, files, sandbox) as codebase:
+            report = await agent.review(model or Settings.load().model, pr, files, codebase, seconds)
         annotate(observation, output=report)
         return report
 
@@ -117,7 +120,8 @@ async def review_batches(pull, pr, batches, config, results, sandbox, started):
         if results.reviewed and pull.fetch()["head"]["sha"] != pr["head"]["sha"]:
             results.stale = True
             break
-        pr = dict(pr, open_findings=[f for f in pr["open_findings"] if f["id"] not in results.fixed],
+        settled = {s["id"] for s in results.settled}
+        pr = dict(pr, open_findings=[f for f in pr["open_findings"] if f["id"] not in settled],
                   so_far=results.so_far(), rules=batch_rules(config, batch),
                   base_context=base_context(pull.api, pull.root, pr["base"]["sha"], batch))
         if limits.request_chars and len(json.dumps(review_input(pr, batch)[0])) > limits.request_chars:

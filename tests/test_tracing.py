@@ -4,6 +4,7 @@ import io
 import json
 import os
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 from core_ai import ModelRegistry
@@ -14,9 +15,10 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-from garmrr.adapters import symphony, tracing
+from garmrr.adapters import tracing
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
+from garmrr.agent.agent import run
 
 SECRET = "ghp_" + "a1" * 15
 FIELD = "langfuse.observation."
@@ -32,13 +34,15 @@ class Provider:
     async def stream(self, model, messages, tools=None, **options):
         self.turns += 1
         if self.turns <= self.reports:
+            yield StreamEvent(type="reasoning_delta", delta="Maybe the key leaks: ")
+            yield StreamEvent(type="reasoning_delta", delta=SECRET)
             yield StreamEvent(type="toolcall_start", tool_call_id="c1", tool_name="report")
             yield StreamEvent(type="toolcall_delta", tool_call_id="c1", delta=json.dumps({"code": SECRET}))
         else:
             if self.hang:
                 await asyncio.sleep(30)
             yield StreamEvent(type="text_delta", delta="All done.")
-        yield StreamEvent(type="usage", prompt_tokens=100, completion_tokens=7, cache_read_tokens=40, total_tokens=107)
+        yield StreamEvent(type="usage", prompt_tokens=100, completion_tokens=7, reasoning_tokens=5, cache_read_tokens=40, total_tokens=107)
         yield StreamEvent(type="done")
 
     async def aclose(self):
@@ -46,7 +50,7 @@ class Provider:
 
 
 class Tracing(unittest.IsolatedAsyncioTestCase):
-    broken = False
+    broken, answer = False, None
 
     async def trace(self, capture, hang=False, reports=1, **limits):
         exporter = self.exporter = InMemorySpanExporter()
@@ -58,7 +62,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         async def report(code):
             if self.broken:
                 raise RuntimeError("disk full")
-            return "refused: " + code
+            return self.answer or "refused: " + code
 
         self.log = io.StringIO()
         with patch.dict(os.environ, LANGFUSE_CAPTURE_CONTENT=capture), \
@@ -68,7 +72,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
                 contextlib.suppress(HarnessLimitExceeded), \
                 span("garmrr.pull_request", "chain", **tracing.pull_request(PullRequest(None, "me/shop", 7), {"user": {"login": "ann"}}, False)):
             data = {"patch": "private code"}
-            await symphony.complete("fake:m", "Be careful.", data, [Tool(report)], limits)
+            await run("fake:m", "Be careful.", data, [Tool(report)], limits)
         provider.shutdown()
         return exporter.get_finished_spans()
 
@@ -82,6 +86,12 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertIn("report", first[FIELD + "output"])
         self.assertEqual(json.loads(first[FIELD + "usage_details"]),
                          {"input": 60, "input_cached_tokens": 40, "output": 7})
+        # Thinking is shown with the turn that did it, and its tokens stay part of the priced output.
+        self.assertEqual(json.loads(first[FIELD + "output"])["thinking"], "Maybe the key leaks: REDACTED")
+        self.assertEqual(first["thinking_tokens"], 5)
+        self.assertNotIn("thinking", json.loads(last[FIELD + "output"]))
+        started = datetime.fromisoformat(first[FIELD + "completion_start_time"]).timestamp() * 1e9
+        self.assertTrue(spans[0].start_time - 1e6 <= started <= spans[0].end_time)
         self.assertEqual((tool[FIELD + "type"], tool[FIELD + "level"]), ("tool", "WARNING"))
         self.assertIn("refused", tool[FIELD + "output"])
         # Later turns record what is new, not the whole conversation again.
@@ -95,10 +105,24 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({s.parent.span_id for s in spans[:3]}, {spans[3].context.span_id})
         self.assertNotIn(SECRET, "".join(s.to_json() for s in spans))
 
+    async def test_long_text_is_recorded_once(self):
+        self.answer = "x = 1\n" * 1000
+        first, tool, last, *_ = spans = await self.trace("true")
+        self.assertEqual(tool.attributes[FIELD + "output"], "6000 characters, in the input of the next turn")
+        self.assertIn(json.dumps(self.answer), last.attributes[FIELD + "input"])
+        self.assertEqual([s.name for s in spans if "private code" in s.attributes.get(FIELD + "input", "")], ["garmrr.turn"])
+
+    async def test_text_that_a_turn_may_cut_is_recorded_on_its_own_too(self):
+        self.answer = "\"" * 1001  # Twice as long once encoded.
+        with patch("garmrr.agent.addons.trace.SHARED_CHARS", 2000), patch("garmrr.agent.agent.SHARED_CHARS", 10):
+            spans = await self.trace("true")
+        self.assertEqual(spans[1].attributes[FIELD + "output"], self.answer)
+        self.assertIn("private code", spans[3].attributes[FIELD + "input"])
+
     async def test_content_stays_out_unless_enabled(self):
         spans = await self.trace("")
         text = "".join(s.to_json() for s in spans) + self.log.getvalue()
-        for private in ("private code", "Be careful.", "All done.", "me/shop", "ann\"", SECRET):
+        for private in ("private code", "Maybe the key", "Be careful.", "All done.", "me/shop", "ann\"", SECRET):
             self.assertNotIn(private, text)
         self.assertIn("tool report refused", self.log.getvalue())
         self.assertEqual({s.attributes["langfuse.session.id"] for s in spans}, {tracing.private("me/shop#7")})

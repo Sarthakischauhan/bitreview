@@ -1,7 +1,5 @@
 """Try garmrr from this machine: review a pull request or a local diff, or send an event to a running edge."""
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -9,18 +7,15 @@ import subprocess
 import tempfile
 import uuid
 
-import httpx
-
-from garmrr import agent
-from garmrr.adapters.github.auth import app_token, client, installation_client
+from garmrr.adapters.coordinator import send_event
+from garmrr.adapters.github.auth import installation_client, installation_of
 from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.adapters.tracing import span
 from garmrr.models.job import Job
 from garmrr.repositories.database import connect
 from garmrr.repositories.reviews import Reviews
 from garmrr.services import pull_request
-from garmrr.services.batches import select
-from garmrr.settings import Settings
+from garmrr.services.batches import review_batch, select
 
 LINK = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)([1-9]\d*)(?:[/?#].*)?")
 
@@ -30,11 +25,10 @@ def find(link):
     match = LINK.fullmatch(link)
     if not match:
         raise SystemExit("Use a link such as https://github.com/owner/name/pull/7")
-    with client(app_token()) as app:
-        response = app.get(f"/repos/{match[1]}/installation")
-    if response.status_code == 404:
+    installation = installation_of(match[1])
+    if installation is None:
         raise SystemExit(f"The GitHub App is not installed on {match[1]}")
-    return response.raise_for_status().json()["id"], match[1], int(match[2])
+    return installation, match[1], int(match[2])
 
 
 def head(installation, repo, number):
@@ -69,18 +63,13 @@ async def review(link, publish=False, sandbox=None, model=None):
 def send(link, url):
     """Sign the event GitHub would send for this pull request and post it to a local edge."""
     installation, repo, number = find(link)
-    body = json.dumps({
+    delivery = "local-" + uuid.uuid4().hex
+    status = send_event(url, {
         "action": "opened", "installation": {"id": installation}, "repository": {"full_name": repo},
         "pull_request": {"number": number, "head": {"sha": head(installation, repo, number)}},
-    }).encode()
-    signature = hmac.new(os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256).hexdigest()
-    delivery = "local-" + uuid.uuid4().hex
-    try:
-        status = httpx.post(url, content=body, timeout=10, headers={
-            "Content-Type": "application/json", "X-GitHub-Event": "pull_request",
-            "X-GitHub-Delivery": delivery, "X-Hub-Signature-256": "sha256=" + signature}).status_code
-    except httpx.TransportError:
-        raise SystemExit(f"Nothing is listening on {url}. Run: docker compose up -d --build --wait edge garmrr") from None
+    }, delivery)
+    if status is None:
+        raise SystemExit(f"Nothing is listening on {url}. Run: docker compose up -d --build --wait edge garmrr")
     if status != 202:
         raise SystemExit(f"The edge answered {status}" + (". Check WEBHOOK_SECRET" if status == 401 else ""))
     return delivery
@@ -103,8 +92,5 @@ async def review_diff(base):
         files.append({"filename": path, "patch": patch[i + 1 :] if i >= 0 else ""})
     batches, skipped, _ = select(files, {})
     with span("garmrr.local_review", "chain"):
-        results = [
-            await agent.review(Settings.load().model, {"title": "Local diff against " + ref}, batch)
-            for batch in batches
-        ]
+        results = [await review_batch({"title": "Local diff against " + ref}, batch) for batch in batches]
     return {"reports": results, "skipped": skipped}

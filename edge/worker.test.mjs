@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
 import test from "node:test";
-import worker, {ReviewOwner} from "./worker.mjs";
+import worker, {Health, ReviewOwner} from "./worker.mjs";
 
 const sign = (secret, body) => "sha256=" + createHmac("sha256", secret).update(body).digest("hex");
 
@@ -31,6 +31,23 @@ test("enqueue only verified routing metadata and confirm matching completion", a
   for (let i=0; i<3; i++) await worker.queue(batch, env);
   assert.equal(ack, 1);
   assert.equal(retry, 2);
+});
+
+test("a conversation resolved by a person is queued, one resolved by an app is not", async () => {
+  const messages = [];
+  const env = {WEBHOOK_SECRET: "github", QUEUE_SECRET: "queue", BACKEND_URL: "https://example.invalid",
+               REVIEWS: {send: async msg => messages.push(msg)}};
+  const send = type => {
+    const body = JSON.stringify({action:"resolved", installation:{id:1}, repository:{full_name:"o/r"},
+                                 pull_request:{number:2}, thread:{comments:[{body:"private"}]}, sender:{type}});
+    return worker.fetch(new Request("https://worker.invalid/webhook", {method: "POST", body, headers: {
+      "X-Hub-Signature-256": sign("github", body), "X-GitHub-Event":"pull_request_review_thread", "X-GitHub-Delivery":"abc"}}), env);
+  };
+  assert.equal((await send("Bot")).status, 204);
+  assert.equal((await send("User")).status, 202);
+  assert.equal(messages.length, 1);
+  assert.deepEqual([messages[0].payload.action, messages[0].payload.pull_request.number], ["resolved", 2]);
+  assert.ok(!JSON.stringify(messages).includes("private"));
 });
 
 test("pending hands off to a delayed poll before ack, failed sends retain delivery", async t => {
@@ -129,4 +146,70 @@ test("crashed runs count as attempts and an unclaimed expired lease stays renewa
   for (let i=0;i<3;i++) assert.equal((await send("claim","c")).state,"failed");
   assert.equal(rows.get("failed:d").count,3);
   assert.equal((await send("claim","e",null,"next")).state,"claimed");
+});
+
+test("an outage alerts once after two misses, and once when it ends", async t => {
+  const rows = new Map();
+  const env = {BACKEND_URL: "https://example.invalid", ALERT_URL: "https://alerts.invalid/hook"};
+  const health = new Health({storage: {get: key => rows.get(key), put: (key, val) => rows.set(key, val)}}, env);
+  env.HEALTH = {getByName: () => ({fetch: (url, init) => health.fetch(new Request(url, init))})};
+  const up = () => Response.json({ok: true}), loading = () => new Response("<html>waking</html>");
+  let reply, accepts = true;
+  const alerts = [];
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === env.ALERT_URL) {
+      if (accepts) alerts.push(JSON.parse(init.body).text);
+      return new Response(null, {status: accepts ? 200 : 500});
+    }
+    assert.equal(url.pathname, "/readyz");
+    return reply();
+  });
+  const check = async next => { reply = next; await worker.scheduled({}, env); return alerts.length; };
+  // One miss, such as a restart, stays quiet.
+  assert.equal(await check(loading), 0);
+  assert.equal(await check(up), 0);
+  assert.equal(await check(() => { throw Error("unreachable"); }), 0);
+  // An alert that could not be sent is tried again.
+  accepts = false;
+  await assert.rejects(check(loading));
+  accepts = true;
+  assert.equal(await check(loading), 1);
+  assert.equal(await check(loading), 1);
+  assert.match(alerts[0], /down/);
+  assert.equal(await check(up), 2);
+  assert.equal(await check(up), 2);
+  assert.match(alerts[1], /back up/);
+});
+
+test("an event that ran out of retries is reported before it is dropped", async t => {
+  const events = [];
+  let status = 500;
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    events.push(JSON.parse(init.body).text);
+    return new Response(null, {status});
+  });
+  const send = payload => worker.queue({queue: "garmrr-failed", messages: [{body: {delivery: "abc", payload},
+    ack: () => events.push("ack"), retry: ({delaySeconds}) => events.push(delaySeconds)}]}, {ALERT_URL: "https://alerts.invalid/hook"});
+  await send({repository: {full_name: "o/r"}, pull_request: {number: 2}});
+  assert.match(events[0], /o\/r#2.*abc/);
+  assert.ok(events[1] * 100 > 24 * 3600);  // wrangler.jsonc allows 100 retries, and the queue keeps a message for a day.
+  status = 200;
+  await send({repository: {full_name: "o/r"}, issue: {number: 3}});
+  assert.match(events[2], /o\/r#3/);
+  assert.equal(events[3], "ack");
+});
+
+test("a chip is drawn for any model name and nothing else gets in", async () => {
+  const get = path => worker.fetch(new Request("https://worker.invalid" + path), {});
+  const known = await get("/chips/openai/gpt-6.1-terra.svg"), other = await get("/chips/ollama/Qwen_3:8b.svg");
+  assert.equal(known.headers.get("Content-Type"), "image/svg+xml");
+  assert.match(await known.text(), /^<svg .*<title>gpt-6\.1-terra<\/title>.*scale.*<\/svg>$/);
+  const plain = await other.text();
+  assert.match(plain, /<title>Qwen_3:8b<\/title>/);
+  assert.doesNotMatch(plain, /scale|undefined|NaN/);
+  assert.doesNotMatch(await (await get("/chips/constructor/x.svg")).text(), /scale/);
+  for (const path of ["/chips/openai/%3Cscript%3E.svg", "/chips/openai/a b.svg", "/chips/openai/.png", "/chips/x.svg", "/chips/openai/" + "a".repeat(81) + ".svg"])
+    assert.equal((await get(path)).status, 404, path);
 });

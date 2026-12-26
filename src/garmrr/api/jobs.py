@@ -32,10 +32,12 @@ def route(event, payload):
         return None
     if event == "pull_request" and payload.get("action") in ACTIONS:
         return Job(installation, repo, payload["pull_request"]["number"], "review")
+    if event == "pull_request_review_thread" and payload.get("action") in ("resolved", "unresolved"):
+        return Job(installation, repo, payload["pull_request"]["number"], "recount")
     comment = payload.get("comment") or {}
     if payload.get("action") != "created" or (comment.get("user") or {}).get("type") == "Bot":
         return None
-    command = comment.get("author_association") in TRUSTED and is_command(comment.get("body"))
+    command = comment.get("author_association") in TRUSTED and is_command(comment)
     if event == "issue_comment" and command and "pull_request" in (payload.get("issue") or {}):
         return Job(installation, repo, payload["issue"]["number"], "review")
     if event == "pull_request_review_comment" and (command or comment.get("in_reply_to_id")):

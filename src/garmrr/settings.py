@@ -26,9 +26,11 @@ class Settings(BaseModel):
     publish: bool = False
     repo_tools: bool = False
     workers: int = 1
+    edge: str | None = None  # The Worker, if GitHub can load images from it.
 
     @classmethod
     def load(cls):
+        worker = os.getenv("COORDINATOR_URL", "")
         return cls(
             model=os.getenv("REVIEW_MODEL") or policy().defaults.model_id,
             backend=os.getenv("EXECUTION_BACKEND", "snapshot"),
@@ -36,6 +38,7 @@ class Settings(BaseModel):
             publish=os.getenv("PUBLISH") == "true",
             repo_tools=os.getenv("REPO_TOOLS") == "true",
             workers=os.getenv("REVIEW_WORKERS", "1"),
+            edge=worker.rstrip("/") if worker.startswith("https://") else None,
         )
 
     def stage_model(self, stage, default):
@@ -92,6 +95,7 @@ class RunPolicy(StrictConfig):
     repository_bytes: PositiveInt | None = None
     tool_output_bytes: PositiveInt | None = 32000
     request_chars: PositiveInt | None = None
+    model_call_seconds: PositiveFloat | None = 120
 
     def model_post_init(self, context):
         for name, cfg in [("defaults", self.defaults), *self.stages.items()]:

@@ -56,6 +56,61 @@ def changes(files):
     return patches, anchors
 
 
+SHOWN_ROWS = 12  # Enough of a fix to recognize it. The reply links to the rest.
+
+
+def squash(text):
+    return " ".join(text.split())
+
+
+def edits(files):
+    """The lines that some commits added and removed. Lines only moved within a file or indented are in neither."""
+    gained, lost = set(), set()
+    for file in files:
+        rows = (file.get("patch") or "").split("\n")
+        new, old = ({squash(row[1:]) for row in rows if row.startswith(sign)} for sign in "+-")
+        gained |= new - old
+        lost |= old - new
+    return gained, lost
+
+
+def shown_fix(files, finding, evidence):
+    """The changed lines that settled a finding: around the quoted code if that is new, else around the line that is gone.
+
+    Returns the path, a changed line in head if there is one, and the rows of the patch. None if no patch shows it.
+    """
+    gained, lost = edits(files)
+    blocks = [(file["filename"], block) for file in files for block in changed_blocks(file.get("patch") or "")]
+    real = {"+": gained, "-": lost}
+    # Long source lines are clipped when read, so compare only their start.
+    quoted = [(item["path"], "+", squash(item["code"].strip().splitlines()[0])[:200]) for item in evidence]
+    for path, sign, code in [*quoted, (finding["path"], "-", (finding.get("code") or "")[:200])]:
+        for block in (block for name, block in blocks if name == path and code):
+            for at, (number, row) in enumerate(block):
+                text = squash(row[1:])
+                if row[0] == sign and text[:200] == code and text in real[sign]:
+                    number = number or next((n for n, _ in block if n), None)
+                    first = max(0, min(at - SHOWN_ROWS // 2, len(block) - SHOWN_ROWS))
+                    return dict(path=path, line=number, rows=[r[:200] for _, r in block[first:first + SHOWN_ROWS]])
+    return None
+
+
+def changed_blocks(patch):
+    """Runs of added and removed rows, each row with its line in head. A removed row has none."""
+    blocks, new, inside = [], 0, False
+    for row in patch.split("\n"):
+        if hunk := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", row):
+            new, inside = int(hunk[1]), False
+        elif row[:1] in ("+", "-"):
+            if not inside:
+                blocks.append([])
+            blocks[-1].append((new if row[0] == "+" else None, row))
+            new, inside = new + (row[0] == "+"), True
+        elif row[:1] == " ":
+            new, inside = new + 1, False
+    return blocks
+
+
 def patch_lines(patches):
     """Source text visible in the numbered patches, keyed by (path, revision, line)."""
     found = {}
@@ -81,7 +136,10 @@ def review_input(pr, files):
     if pr.get("available_labels"):
         data["available_labels"] = pr["available_labels"]
     if pr.get("open_findings"):
-        data["open_findings"] = [{k: f[k] for k in ("id", "path", "line", "body")} for f in pr["open_findings"]]
+        data["open_findings"] = [
+            {k: f[k] for k in ("id", "path", "line", "body", "replies") if k in f} for f in pr["open_findings"]]
+    if pr.get("focus"):
+        data["focus"] = pr["focus"]
     if pr.get("so_far"):
         data["so_far"] = pr["so_far"]
     return data, anchors

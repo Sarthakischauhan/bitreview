@@ -7,7 +7,7 @@ from pathlib import Path
 
 class CommitMessages(unittest.TestCase):
     def test_conventional_commit_subjects(self):
-        script = Path(__file__).resolve().parents[1] / ".github/scripts/check-commit-message.py"
+        script = Path(__file__).resolve().parents[1] / ".github/scripts/check_commit_message.py"
         cases = {
             "fix(memory): handle empty capture\n": True,
             "feat!: change the public API\n\nDetails.\n": True,

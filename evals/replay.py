@@ -20,14 +20,14 @@ from urllib.parse import unquote
 
 from evals import ROOT, grade
 from evals.cassettes import cassettes
-from garmrr import agent
-from garmrr.adapters.github.content import GUIDANCE, base_context, guidance, load_config
+from garmrr.adapters.github.content import base_context, guidance, load_config
 from garmrr.agent import prompts
 from garmrr.models.comment import rank
-from garmrr.services.batches import batch_rules, select
+from garmrr.models.config import GUIDANCE
+from garmrr.services.batches import batch_rules, review_batch, select
 from garmrr.settings import Settings, policy
 
-SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony"}
+SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony", "garmrr"}
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -45,10 +45,11 @@ def check(case):
         bad = [p for p in case.get(name, {}) if not safe_path(p)]
         if bad:
             raise ValueError(f"{case['id']}: unsafe paths {bad}")
-    head = trees(case)[1]
+    base, head = trees(case)
     for defect in case["defects"]:
-        if defect["path"] not in head or not defect["lines"]:
-            raise ValueError(f"{case['id']}: defect {defect['id']} is not in head")
+        side, tree = ("base", base) if defect.get("side") == "LEFT" else ("head", head)
+        if defect["path"] not in tree or not defect["lines"]:
+            raise ValueError(f"{case['id']}: defect {defect['id']} is not in {side}")
 
 
 def load(folder, ids=(), split="all"):
@@ -142,7 +143,8 @@ async def review_case(case, args, root):
         "source": case["source"],
         "split": case.get("split", "dev"),
         "tags": case.get("tags", []),
-        "defects": [{k: d.get(k) for k in ("id", "path", "lines", "root_cause")} for d in case["defects"]],
+        "defects": [{k: d[k] for k in ("id", "path", "lines", "side", "root_cause") if k in d} for d in case["defects"]],
+        "false_alarms": case.get("false_alarms", []),
         "files": [], "skipped": [], "excluded": [], "findings": [], "summary": [], "error": None,
     }
     log = []
@@ -172,7 +174,7 @@ async def review_case(case, args, root):
             pr["rules"] = batch_rules(config, batch)
             pr["base_context"] = base_context(repo, "", "base", batch)
             with cassettes(args.cassettes, args.cassette_mode) as tape:
-                report = await agent.review(args.model, dict(pr), batch)
+                report = await review_batch(dict(pr), batch, model=args.model)
             log += tape.records
             result["summary"].append(report["summary"])
             comments += report["comments"]

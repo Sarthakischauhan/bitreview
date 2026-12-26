@@ -9,7 +9,7 @@ from garmrr.settings import Settings
 def report(job, delivery, sha, reason, transport=None):
     """Post one comment for this delivery, unless nobody is waiting for the result any more."""
     installation, repo, number, kind = job
-    if not Settings.load().publish:
+    if not Settings.load().publish or kind == "recount":  # The next review counts again.
         return
     marker = f"<!-- garmrr-failed:{delivery} -->"
     with installation_client(installation, transport) as api:
