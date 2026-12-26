@@ -32,7 +32,20 @@ uvx ruff@0.14.9 check
 - Pull request code runs only inside the Sprite sandbox; nothing it returns is trusted.
 - Prompts hold job rules; profiles hold character/model/tools (repos may override profiles, never prompts).
 - Limits live in `runs.yaml`; reaching one posts findings collected so far.
-- Use Conventional Commits (`fix(review): ...`); CI checks every non-merge commit. Never commit `.env` or `app.pem`.
+- Use Conventional Commits (`fix(review): ...`); CI checks every non-merge commit. Never commit `.env` or `app.pem`. Commits carry only the person who asked for them as author.
+
+## File names
+
+- Name a file after what it holds or does (`verdict.py`), not after a role (`responder.py`, `helpers.py`, `manager.py`).
+- A tool or addon file has the name of its tool or addon. Python files use snake_case. Guides go in `docs/`.
+
+## Code
+
+- Subtract before you add: no dead code, one-caller wrappers or second way to run the same thing.
+- Fix the root cause. Give shared state one owner. Validate outside data where it enters.
+- Only top-of-file comments or module docstrings; no mid-file or inline comments.
+- Put a limit or check inside a tool, not around model calls. Offer a profile, never run one on every review.
+- Use what Symphony has before writing your own.
 
 ## Progressive disclosure
 
