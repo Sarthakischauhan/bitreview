@@ -288,7 +288,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(pins["cases"], [r["id"] for r in first["cases"]])
         self.assertTrue(all(r["split"] == "heldout" for r in first["cases"]))
         self.assertNotEqual(pins["prompt"], second["pins"]["prompt"])
-        self.assertEqual(pins["limits"]["worker"]["patch_chars"], 42000)
+        self.assertEqual(pins["limits"]["worker"]["patch_chars"], 800000)
         self.assertEqual(pins["prices"], {"input": 0.25, "output": 2.0})
         self.assertIn("commit", pins)
         with self.assertRaises(SystemExit):

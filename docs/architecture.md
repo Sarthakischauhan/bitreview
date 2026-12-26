@@ -20,7 +20,7 @@ Set `REPO_TOOLS=true` to let the reviewer look beyond the patch. How it does tha
 
 Either way:
 
-- `read_diff` shows the numbered diff of a changed file. The first message holds up to 42,000 characters of patches (`worker.patch_chars`) and lists the rest. Without a path it returns the next unread diffs, many files at a time. `finish` is refused until every diff was read to the end. If a limit stops the review first, the unread files count as skipped and the pull request cannot be approved.
+- The first message holds every diff, up to 800,000 characters (`worker.patch_chars`), and lists the files that did not fit. `read_diff` shows the numbered diff of one file. A file whose diff was not opened to the end counts as skipped, so the pull request cannot be approved.
 - `spawn_agent` asks another profile for help. The helper has its own context and the same tools, except `report`, `finish` and `spawn_agent`. It gets half of the time that is left. The reviewer decides whether to ask, up to six times (`subagents`).
 - Files matching `exclude` are in neither the sandbox nor the snapshot.
 - Quotes are checked against GitHub or the snapshot, never against the sandbox, so nothing that ran there can change them.

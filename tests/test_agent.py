@@ -441,30 +441,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             result = await self.run_agent(script)
         self.assertEqual(result["unread"], ["other.py"])
 
-    async def test_a_review_cannot_finish_before_every_diff_was_read(self):
-        small = [{"filename": f"f{n}.py", "patch": f"@@ -0,0 +1 @@\n+x = {n}"} for n in range(300)]
-        wide = {"filename": "wide.py", "patch": "@@ -0,0 +1,3000 @@\n" + "\n".join(f"+value_{n} = {n}" for n in range(3000))}
-
-        async def script(call):
-            await call("read_diff", path="f7.py")
-            self.assertIn("refused: 300 changed files are unread", await call("finish", review="Looks fine."))
-            pages = []
-            while not pages or pages[-1] != "Every diff has been shown":
-                pages.append(await call("read_diff"))
-                self.assertLess(len(pages[-1]), 32000)
-            seen = "\n".join(pages)
-            self.assertLess(len(pages), 7)
-            self.assertNotIn("=== f7.py\n", seen)
-            for text in ("=== f0.py\n@@ -0,0 +1 @@\n1 +x = 0", "=== f299.py\n", "\n3000 +value_2999 = 2999"):
-                self.assertEqual(seen.count(text), 1, text)
-            self.assertEqual(await call("finish", review="Looks fine."), "accepted")
-
-        config = self.root / "runs.yaml"
-        config.write_text("worker: {patch_chars: 1}")
-        with patch.dict(os.environ, GARMRR_RUN_CONFIG=str(config)), patch(__name__ + ".FILES", [*small, wide]):
-            result = await self.run_agent(script)
-        self.assertEqual(result["unread"], [])
-
     async def test_every_part_of_a_long_line_can_be_read(self):
         code = "".join(f"f{n}();" for n in range(9000))
         for limit in (None, 32000, 1000):

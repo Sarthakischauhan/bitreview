@@ -13,15 +13,15 @@ MOST_LABELS = 3
 
 
 class Finish:
-    def __init__(self, cite, labels=(), findings=(), unread=tuple):
-        self.cite, self.unread = cite, unread
+    def __init__(self, cite, labels=(), findings=()):
+        self.cite = cite
         self.names = {item["name"].casefold(): item["name"] for item in labels}
         self.open = {f["id"]: f for f in findings}
         self.review, self.labels, self.settled = None, [], []
 
     async def finish(self, review=None, background=None, labels=None, close=None):
         wrong = []
-        for part in (self.write(review, background), self.label(labels), *map(self.settle, close or ()), self.cover()):
+        for part in (self.write(review, background), self.label(labels), *map(self.settle, close or ())):
             try:
                 await part
             except (ValueError, TypeError, AttributeError) as error:
@@ -35,11 +35,6 @@ class Finish:
         if background:
             text += "\n\n" + fold("Background", prose(background, BACKGROUND))
         self.review = text
-
-    async def cover(self):
-        if left := len(self.unread()):
-            raise ValueError(f"{left} changed files are unread. Call read_diff without a path until none are left, report what "
-                             "you find, then finish again")
 
     async def label(self, names):
         if names is None:

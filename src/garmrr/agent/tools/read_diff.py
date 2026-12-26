@@ -25,8 +25,6 @@ class ReadDiff:
         return [path for path, rows in self.hidden.items() if rows]
 
     async def read_diff(self, path=None, start=1):
-        if path is None:
-            return self.following()
         if path not in self.rows:
             return f"error: {path} is not a changed file"
         if type(start) is not int or not 1 <= start <= len(self.rows[path]):
@@ -41,25 +39,10 @@ class ReadDiff:
             self.hidden.get(path, set()).discard(n)
         return "\n".join(shown)
 
-    def following(self):
-        shown, size = [], 0
-        for path in self.unread:
-            name = f"=== {path}"
-            for n in sorted(self.hidden[path]):
-                rows = [row for row in (name, self.rows[path][n]) if row]
-                size += sum(len(row) + 1 for row in rows)
-                if shown and size > self.room:
-                    return "\n".join([*shown, f"[{len(self.unread)} files left. Call read_diff without a path again]"])
-                shown += rows
-                name = None
-                self.hidden[path].discard(n)
-        return "\n".join(shown) or "Every diff has been shown"
-
     def tool(self):
         return Tool(self.read_diff, name="read_diff", parallel=True, description=(
-            "Read diffs with the line numbers that report needs. Without a path you get the next ones that nobody has read, many "
-            "files at a time. Files in patches are already shown."
-        ), parameters={"type": "object", "properties": {
-            "path": {"type": "string", "description": "One changed file, to read it first or again"},
+            "Read the diff of one changed file, with the line numbers that report needs. Files in patches are already shown."
+        ), parameters={"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "Path of a changed file"},
             "start": {"type": "integer", "minimum": 1, "description": "First row to show, for a long diff. Default 1"},
         }})

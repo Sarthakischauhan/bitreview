@@ -96,8 +96,7 @@ async def review(model, pr, files, codebase, seconds=None, found=None):
     name, _ = choose("review", model, lead)
     reporter = Reporter(anchors, codebase.cite, prover, pr.get("prior", []), pr.get("min_severity"),
                         found and (lambda finding: found(dict(finding, model=name))))
-    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or (),
-                    lambda: diff.unread)
+    ending = Finish(codebase.cite, pr.get("available_labels") or (), pr.get("open_findings") or ())
     bash = Bash(codebase.shell, budget.sandbox.command_seconds, calls, budget.repository_bytes) if codebase.shell else None
     explore = [*codebase.tools, *([bash.tool()] if bash else [])]
     tools = [*(tool for tool in explore if lead.allows(tool.name)),
