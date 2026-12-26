@@ -3,9 +3,12 @@ import io
 import os
 import tarfile
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
-from garmrr.adapters.sandbox.docker import docker_shell
+from garmrr.adapters.sandbox.docker import archive, docker_shell
+from garmrr.agent.tools.files import RepoTools
 from garmrr.settings import SandboxLimits
 
 
@@ -43,6 +46,20 @@ class DockerTests(unittest.IsolatedAsyncioTestCase):
                 async with docker_shell(snapshot(), SandboxLimits()):
                     self.fail()
             self.assertEqual(cli.await_args.args[:2], ("rm", "-f"))
+
+    async def test_the_history_counts_towards_the_upload_limit(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for revision in ("base", "head"):
+                (root / revision).mkdir()
+                (root / revision / "a.py").write_text("x = 1\n")
+            (root / "history.json").write_text("[]" + " " * 98)
+            repo = RepoTools(root / "head", root / "base", history=root / "history.json")
+            with patch("garmrr.adapters.sandbox.docker.UPLOAD", 112):
+                with tarfile.open(fileobj=io.BytesIO(archive(repo))) as bundle:
+                    self.assertEqual(bundle.getnames(), ["base/a.py", "head/a.py", "history.json"])
+            with patch("garmrr.adapters.sandbox.docker.UPLOAD", 111), self.assertRaisesRegex(ValueError, "budget exceeded"):
+                archive(repo)
 
     async def test_cancel(self):
         with patch("garmrr.adapters.sandbox.docker.docker", new_callable=AsyncMock) as cli:

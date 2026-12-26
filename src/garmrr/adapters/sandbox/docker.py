@@ -11,6 +11,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from garmrr.adapters.sandbox.shell import bounded
 from garmrr.settings import Settings, policy
 
+UPLOAD = 100_000_000  # Bytes that garmrr copies into a container.
+
 
 async def docker(*args, data=None):
     process = await asyncio.create_subprocess_exec(
@@ -65,18 +67,18 @@ async def docker_shell(data, budget):
 
 
 def archive(repository):
+    entries = [(repository.locate(revision, name)[1], f"{revision}/{name}")
+               for revision in ("base", "head") for name in repository.files(revision)]
+    if repository.history and repository.history.is_file():
+        entries.append((repository.history, "history.json"))
     stream = io.BytesIO()
     total = 0
     with tarfile.open(fileobj=stream, mode="w:gz") as bundle:
-        for revision in ("base", "head"):
-            for name in repository.files(revision):
-                _, path = repository.locate(revision, name)
-                total += path.stat().st_size
-                if total > 100_000_000:
-                    raise ValueError("sandbox upload budget exceeded")
-                bundle.add(path, arcname=revision + "/" + name, recursive=False)
-        if repository.history and repository.history.is_file():
-            bundle.add(repository.history, arcname="history.json")
+        for path, name in entries:
+            total += path.stat().st_size
+            if total > UPLOAD:
+                raise ValueError("sandbox upload budget exceeded")
+            bundle.add(path, arcname=name, recursive=False)
     return stream.getvalue()
 
 
