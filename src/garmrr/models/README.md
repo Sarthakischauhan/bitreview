@@ -15,4 +15,4 @@ Data and rules that work without the outside world: no network, files, database 
 | `verdict.py` | Whether a pull request looks safe to merge |
 | `presentation.py` | All wording and emoji that people see |
 | `markdown.py`, `text.py` | Make what the model wrote safe to post, and mask credentials |
-| `usage.py` | How much of what a model read came from its prompt cache |
+| `usage.py` | Tokens in and out of a review, how much came from the prompt cache, and the cost |

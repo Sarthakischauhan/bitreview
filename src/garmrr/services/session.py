@@ -6,7 +6,7 @@ from fnmatch import fnmatchcase
 
 from garmrr import agent
 from garmrr.adapters.tracing import annotate, span
-from garmrr.models.usage import input_use
+from garmrr.models.usage import input_use, spent
 from garmrr.services.codebase import open_codebase
 from garmrr.settings import Settings, policy
 
@@ -23,6 +23,7 @@ class Result:
     settled: list = field(default_factory=list)
     warnings: set = field(default_factory=set)
     helpers: list = field(default_factory=list)
+    spent: dict | None = None
     reviewed: int = 0
     unread: int = 0
 
@@ -63,7 +64,8 @@ async def review(pr, files, record, sandbox, started, found=None):
     report = await review_files(pr, files, sandbox, seconds, found=found)
     record["session"] = {k: report.get(k) for k in ("rejected", "coverage", "session", "stopped", "unread")}
     session, stopped = report.get("session") or {}, report.get("stopped")
-    for who in (dict(session, profile="reviewer"), *(session.get("helpers") or ())):
+    sessions = [dict(session, profile="reviewer"), *(session.get("helpers") or ())]
+    for who in sessions:
         usage = who.get("usage") or {}
         print("usage", who["profile"], "input", usage.get("prompt_tokens"), "cached", usage.get("cache_read_tokens"),
               "output", usage.get("completion_tokens"), flush=True)
@@ -75,4 +77,4 @@ async def review(pr, files, record, sandbox, started, found=None):
         answer=report.get("answer"),
         comments=[dict(c, model=session.get("model")) for c in report["comments"]], model=session.get("model"),
         labels=report.get("labels") or [], settled=report.get("settled") or [], warnings=warnings - {None},
-        helpers=[who["profile"] for who in session.get("helpers") or ()], reviewed=len(files) - unread, unread=unread)
+        helpers=[who["profile"] for who in sessions[1:]], spent=spent(sessions), reviewed=len(files) - unread, unread=unread)

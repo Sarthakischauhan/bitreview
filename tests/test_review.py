@@ -55,6 +55,18 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("before finishing", body)
         self.assertIn("- Stopped at tools, showing what was found so far", body)
 
+    def test_the_overview_says_what_the_review_used(self):
+        usage = dict(prompt_tokens=100_000, completion_tokens=5_000, total_tokens=105_000)
+        helper = dict(profile="scout", model="openai:gpt-5.4-mini", usage=dict(usage, cache_read_tokens=100_000))
+
+        async def review(pr, sent, sandbox=None, seconds=None, found=None):
+            return dict(summary="Adds a.", comments=[], session=dict(model="grok:grok-4.7", usage=usage, helpers=[helper]))
+
+        shown, folded = overview(self.simulate("abc", True, review=review)).split("<details>")
+        self.assertIn("\n- Used 200,000 input (50% cached) and 10,000 output tokens, about $0.26\n", folded)
+        self.assertNotIn("tokens", shown)
+        self.assertNotIn("tokens", overview(self.simulate("abc", True)))
+
     def test_uncapped_publication(self):
         posts = self.simulate("abc", True, found=17)
         self.assertEqual(len(json.loads(posts[1].content)["comments"]), 17)
