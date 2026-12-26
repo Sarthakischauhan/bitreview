@@ -4,12 +4,32 @@ from garmrr.models.text import inert, redact, sanitize
 
 SIDES = {"head": "RIGHT", "base": "LEFT"}
 LIMITS = {"title": 200, "explanation": 1000, "fix": 600}
+MOST = 20
 
 
 def summarize(summary):
     if not isinstance(summary, str) or not summary.strip():
         return "Summary unavailable."
     return inert(" ".join(redact(summary).split())[:400])
+
+
+def ranges(numbers):
+    found = []
+    for n in sorted(numbers):
+        if found and n == found[-1][1] + 1:
+            found[-1][1] = n
+        else:
+            found.append([n, n])
+    shown = [str(a) if a == b else f"{a}-{b}" for a, b in found]
+    return ", ".join(shown[:MOST]) + (", and more" if len(shown) > MOST else "")
+
+
+def allowed(path, anchors):
+    sides = {name: [n for p, n, s in anchors if p == path and s == side] for name, side in SIDES.items()}
+    if lines := [f"with side {name}: {ranges(numbers)}" for name, numbers in sides.items() if numbers]:
+        return f"Changed lines here {'; '.join(lines)}"
+    files = sorted({p for p, _, _ in anchors})
+    return f"This file did not change. Changed files: {', '.join(files[:MOST])}" + (", and more" if len(files) > MOST else "")
 
 
 def comment(finding, anchors, proof=None):
@@ -21,7 +41,8 @@ def comment(finding, anchors, proof=None):
             raise ValueError(f"{path} has no changed lines, so describe the fix and omit suggestion")
         line, side, finding = None, "RIGHT", dict(finding, start_line=None)
     elif type(line) is not int or (path, line, side) not in anchors:
-        raise ValueError(f"{path}:{line} is not a changed line. Use an added line, or a removed line with side base")
+        raise ValueError(f"{path}:{line} is not a changed line. {allowed(path, anchors)}. If the bug shows elsewhere, use the "
+                         "changed line that causes it")
     if finding["severity"] not in ("high", "medium"):
         raise ValueError("severity must be high or medium")
     text = {}
