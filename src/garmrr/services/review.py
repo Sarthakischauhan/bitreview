@@ -116,7 +116,7 @@ async def run(target, config, record, since, full):
         sha, since, results.reviewed, warnings=sorted(results.warnings), skipped=skipped, excluded=excluded,
         images=sum(f["patch"].startswith(UNOPENED) for f in chosen),
         patches_only=chosen and not whole_code, patchy=patchy, known=before is not None,
-        helped=presentation.asked(results.helpers, comments))
+        helped=presentation.asked(results.helpers, comments), spent=results.spent)
     body = presentation.overview(
         target.marker + verdict.COMPLETE * complete, decision, rank(comments + (before or [])),
         results.review, notes, results.model, results.reviewed, before is not None, Settings.load().edge,

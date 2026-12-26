@@ -40,14 +40,16 @@ class Subagents(SubagentAddon):
                 return "error: no helpers left for this review. Finish it yourself"
             if self.left is not None:
                 self.left -= 1
+            model = policy().allowed(who.model)
             started, trace = time.monotonic(), Trace(who.name)
             try:
                 result = await self.spawn(harness, f"{task}\n\nChanged files:\n{self.files}", label=who.name, config=ChildConfig(
-                    model_id=policy().allowed(who.model), system_prompt=who.introduce(HELPER),
+                    model_id=model, system_prompt=who.introduce(HELPER),
                     tool_names=None if who.tools is None else (*who.tools, "read_diff"),
                     addon_factory=lambda _: [trace, CompactionAddon(), Journal(Settings.load().session_dir)]))
             finally:
-                self.sessions.append(dict(profile=who.name, usage=trace.used, elapsed=round(time.monotonic() - started, 3)))
+                self.sessions.append(dict(profile=who.name, model=model or harness.model_id, usage=trace.used,
+                                          elapsed=round(time.monotonic() - started, 3)))
             if not result.output_text:
                 return "error: the helper said nothing"
             self.answers[who.name].append(result.output_text)

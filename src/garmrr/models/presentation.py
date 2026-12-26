@@ -3,6 +3,8 @@
 import re
 from html import escape
 
+from core_ai.models.pricing import format_cost
+
 from garmrr.models.markdown import fold, prose
 from garmrr.models.text import guard, redact
 
@@ -200,9 +202,15 @@ def asked(profiles, findings):
     return f"The reviewer asked {', '.join(said)}" if said else None
 
 
-def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known, helped=None):
+def used(spent):
+    cached = f" ({spent['cache_hit_rate']:.0%} cached)" if spent["cached_input_tokens"] else ""
+    cost = "" if spent["cost"] is None else f", about {format_cost(spent['cost'])}"
+    return f"Used {spent['input_tokens']:,} input{cached} and {spent['output_tokens']:,} output tokens{cost}"
+
+
+def notes(sha, since, reviewed, warnings, skipped, excluded, images, patches_only, patchy, known, helped=None, spent=None):
     covers = f"Covers `{sha[:7]}`: {count(reviewed, 'file')}" + (f" changed since `{since[:7]}`" if since else "")
-    return [covers, *([helped] if helped else []), *warnings, *(text for applies, text in (
+    return [covers, *([used(spent)] if spent else []), *([helped] if helped else []), *warnings, *(text for applies, text in (
         (images, f"Did not open {count(images, 'image')}"),
         (skipped, f"Skipped {count(skipped, 'file')}"),
         (excluded, f"Left out {count(excluded, 'file')} that `.garmrr.json` excludes"),

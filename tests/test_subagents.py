@@ -87,6 +87,7 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(self.said(1)), ["Nobody.", "wrong"])
         self.assertEqual((report["review"], report["unread"]), ("Sets x to 2.", []))
         self.assertEqual({h["profile"]: h["usage"]["total_tokens"] for h in report["session"]["helpers"]}, {"scout": 22, "skeptic": 11})
+        self.assertEqual({h["model"] for h in report["session"]["helpers"]}, {"fake:lead"})
         self.assertRegex(self.log.getvalue(), r"session \w+ scout tool read_diff success")
         self.assertEqual(self.log.getvalue().count("tool read_diff"), 1)
         self.assertEqual(len(list((self.root / "sessions").glob("*.jsonl"))), 3)
@@ -105,9 +106,10 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["rejected"], [])
 
     async def test_an_allowed_model_is_used(self):
-        await self.review("profile_models: ['fake:huge']", reviewer=[[("spawn_agent", dict(profile="scout", task="x"))], "Done."],
-                          scout=["ok"], profiles=dict(scout=dict(model="fake:huge")))
+        report = await self.review("profile_models: ['fake:huge']", reviewer=[[("spawn_agent", dict(profile="scout", task="x"))], "Done."],
+                                   scout=["ok"], profiles=dict(scout=dict(model="fake:huge")))
         self.assertTrue(next(s for s in self.models.seen if s["name"] == "scout")["model"].endswith("huge"))
+        self.assertEqual(report["session"]["helpers"][0]["model"], "fake:huge")
 
     async def test_a_stuck_helper_leaves_time_to_finish(self):
         report = await self.review(seconds=4, scout=["hang"], reviewer=[
