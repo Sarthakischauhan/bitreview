@@ -100,7 +100,7 @@ The reviewer sees the description of each profile and decides whether it needs h
 
 - A profile adds to the rules of a review and cannot remove them. What counts as a bug, the evidence and the verdict stay the same.
 - The base branch decides, so a pull request that edits a profile is still reviewed by the old one.
-- A file with a mistake is left out. The details say why, and that review does not approve.
+- A file with a mistake is left out. So is a second file with the same name (`sql.yaml` and `sql.yml`) and any after the first 20. The details say why, and that review does not approve.
 - A Symphony agent profile works here if its `tools` have the names above. Symphony does not know `description` and `effort` yet.
 
 ## Verdicts and labels

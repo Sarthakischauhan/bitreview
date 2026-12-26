@@ -8,8 +8,6 @@ from urllib.parse import quote
 from garmrr.models.config import validate
 from garmrr.models.profile import FOLDER
 
-MOST_PROFILES = 20
-
 
 def load_config(api, root, sha):
     response = api.get(root + "/contents/.garmrr.json", params={"ref": sha})
@@ -34,15 +32,14 @@ def read(api, root, sha, path):
     return base64.b64decode(item["content"]).decode(errors="replace")
 
 
-def profiles(api, root, sha):
-    """The text of each agent profile at this commit, by name."""
+def profile_paths(api, root, sha):
+    """The path of each agent profile at this commit."""
     response = api.get(f"{root}/contents/{FOLDER}", params={"ref": sha})
     if response.status_code == 404:
-        return {}
+        return []
     listed = response.raise_for_status().json()
     paths = [PurePosixPath(item["path"]) for item in listed if item.get("type") == "file"] if isinstance(listed, list) else []
-    paths = [path for path in paths if path.suffix in (".yaml", ".yml")][:MOST_PROFILES]
-    return {path.stem: text for path in paths if (text := read(api, root, sha, str(path))) is not None}
+    return sorted(path for path in paths if path.suffix in (".yaml", ".yml"))
 
 
 def guidance(api, root, sha, paths):

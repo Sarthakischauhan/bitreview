@@ -56,7 +56,7 @@ def parse(name, text):
     # A profile written for Symphony has no description, and its first line usually says as much.
     description = words["description"] or words["instructions"].split("\n", 1)[0]
     effort, tools = data.get("effort"), data.get("tools")
-    if effort is not None and effort not in EFFORTS:
+    if effort is not None and not (isinstance(effort, str) and effort in EFFORTS):
         raise ValueError("effort must be minimal, low, medium, high or xhigh")
     if tools is not None and not (isinstance(tools, list) and all(isinstance(tool, str) for tool in tools)):
         raise ValueError("tools must be a list of names")

@@ -1,5 +1,6 @@
 """Process-local runtime settings, independent of repository-controlled policy."""
 
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -121,7 +122,14 @@ class RunPolicy(StrictConfig):
 
 @lru_cache(maxsize=8)
 def read_policy(path):
-    return RunPolicy.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # Reviews no longer run in batches, but a policy written for them still has to load.
+    worker = data.get("worker") if isinstance(data, dict) else None
+    for section, key in ((data, "request_chars"), (worker, "batches"), (worker, "context_files")):
+        if isinstance(section, dict) and key in section:
+            del section[key]
+            logging.getLogger(__name__).warning("%s no longer does anything. Remove it from %s", key, path)
+    return RunPolicy.model_validate(data)
 
 
 def policy():
