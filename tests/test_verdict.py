@@ -606,6 +606,9 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(ending.labels, [])
         self.assertEqual(asyncio.run(ending.finish(review="x", labels=["bug", "BUG"])), "accepted")
         self.assertEqual(ending.labels, ["Bug"])
+        for labels, left in ((None, ["Bug"]), ([], [])):  # Left out keeps the choice, an empty list takes it back.
+            self.assertEqual(asyncio.run(ending.finish(review="x", labels=labels)), "accepted")
+            self.assertEqual(ending.labels, left)
 
     def test_settings(self):
         validate(dict(ALL, labels=["bug"]))

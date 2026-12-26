@@ -39,7 +39,7 @@ class Finish:
         self.review = text
 
     async def label(self, names):
-        if not names:
+        if names is None:
             return
         if not isinstance(names, list) or len(names) > MOST_LABELS or not all(isinstance(n, str) for n in names):
             raise ValueError(f"labels must be a list of at most {MOST_LABELS} names")
