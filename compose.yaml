@@ -30,7 +30,7 @@ services:
         condition: service_healthy
     volumes:
       - data:/data
-      - ${GARMRR_RUN_CONFIG:-./src/garmrr/runs.yaml}:/etc/garmrr-runs.yaml:ro
+      - ${GARMRR_RUN_CONFIG:-./src/garmrr/agent/runs.yaml}:/etc/garmrr-runs.yaml:ro
       - ./app.pem:/run/app.pem:ro
     environment:
       COORDINATOR_URL: http://edge:8787

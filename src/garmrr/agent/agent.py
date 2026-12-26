@@ -8,24 +8,24 @@ from time import monotonic
 import core_ai
 from core_harness import CompactionAddon, CoreHarness, HarnessConfig, HarnessLimitExceeded
 
-from garmrr.adapters.tracing import SHARED_CHARS, annotate, span
 from garmrr.agent.addons.journal import Journal
 from garmrr.agent.addons.refusals import Refusals
 from garmrr.agent.addons.subagents import Subagents
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.addons.watchdog import Watchdog
+from garmrr.agent.models.comment import rank, summarize
+from garmrr.agent.models.diff import fitting, review_input
+from garmrr.agent.models.text import out_of_quota
+from garmrr.agent.models.usage import input_use
 from garmrr.agent.profiles import BUNDLED, LEAD
 from garmrr.agent.prompts import ANSWER, REVIEW, SETTLE
+from garmrr.agent.settings import Settings, policy
 from garmrr.agent.tools.bash import Bash
 from garmrr.agent.tools.finish import REVIEW as LONGEST
 from garmrr.agent.tools.finish import Finish, room
 from garmrr.agent.tools.read_diff import ReadDiff
 from garmrr.agent.tools.report import Prover, Reporter
-from garmrr.models.comment import rank, summarize
-from garmrr.models.diff import fitting, review_input
-from garmrr.models.text import out_of_quota
-from garmrr.models.usage import input_use
-from garmrr.settings import Settings, policy
+from garmrr.agent.tracing import SHARED_CHARS, annotate, span
 
 
 class OutOfQuota(RuntimeError):

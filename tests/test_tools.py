@@ -12,11 +12,11 @@ from unittest.mock import MagicMock, patch
 import httpx
 
 from evals.replay import write_tree
-from garmrr.adapters.github import snapshot
-from garmrr.adapters.github.pull_request import PullRequest
 from garmrr.agent.tools.files import RepoTools, resolve
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request, session
+from garmrr.server.adapters.github import snapshot
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import pull_request, session
 
 BASE = {
     "pricing.py": "def discount(total):\n    if total > 100:\n        return total * 0.1\n    return 0.0\n",
@@ -219,7 +219,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(self.prepare(base="0" * 40))
         with httpx.Client(base_url="https://api.example.org", transport=httpx.MockTransport(self.serve)) as api:
             self.assertIsNone(snapshot.prepare(api, "../r", "a" * 40, "b" * 40, [], [], self.root))
-        with patch("garmrr.adapters.github.archive.MAX_FILES", 0):
+        with patch("garmrr.server.adapters.github.archive.MAX_FILES", 0):
             self.assertIsNone(self.prepare(head="d" * 40))
         self.assertEqual(list((self.root / "o__r").glob(".tmp-*")), [])
 
@@ -264,8 +264,8 @@ class WorkerTests(unittest.TestCase):
         with (
             httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(handle)) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=flag),
-            patch("garmrr.services.review.prepare", return_value=snap) as prepare,
-            patch("garmrr.services.session.review_files", return_value={"summary": "S", "comments": []}) as review,
+            patch("garmrr.server.services.review.prepare", return_value=snap) as prepare,
+            patch("garmrr.server.services.session.review_files", return_value={"summary": "S", "comments": []}) as review,
         ):
             asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(db), pr, True))
         return prepare, review.call_args.args[0]
@@ -283,8 +283,8 @@ class WorkerTests(unittest.TestCase):
     def test_review_is_traced_and_passes_the_sandbox(self):
         sandbox, pr = object(), {"title": "t", "review_id": "r1"}
         with patch("garmrr.agent.review", return_value={"summary": "S"}) as run, \
-                patch("garmrr.services.session.open_codebase", MagicMock()) as opened, \
-                patch("garmrr.services.session.span") as span:
+                patch("garmrr.agent.session.open_codebase", MagicMock()) as opened, \
+                patch("garmrr.agent.session.span") as span:
             asyncio.run(session.review_files(pr, [], sandbox, None))
         opened.assert_called_once_with(pr, [], sandbox)
         self.assertEqual(run.call_args.args[1:], (pr, [], opened.return_value.__aenter__.return_value, None, None))

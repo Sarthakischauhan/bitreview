@@ -2,9 +2,9 @@ import re
 import unittest
 from pathlib import Path
 
-from garmrr.models import presentation
-from garmrr.models.commands import TRICKS, commands
-from garmrr.models.comment import heading, rank
+from garmrr.agent.models.comment import heading, rank
+from garmrr.server.models import presentation
+from garmrr.server.models.commands import TRICKS, commands
 
 BODY = "**Fails when `a|b` is empty**\n\nIt breaks.\n\nCheck it."
 BUG = dict(path="a|b.py", line=3, side="RIGHT", severity="high", proven=True, tested=True, body=BODY, profile=None)

@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from garmrr.adapters.coordinator import Lease, active, guard
-from garmrr.services import jobs
+from garmrr.server.adapters.coordinator import Lease, active, guard
+from garmrr.server.services import jobs
 
 
 class LeaseTests(unittest.IsolatedAsyncioTestCase):
@@ -45,7 +45,7 @@ class LeaseTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as root, \
                 patch.dict(os.environ, STATE_DB=root + "/db", COORDINATOR_URL="https://c.invalid", QUEUE_SECRET="q"), \
                 patch.object(httpx.AsyncClient, "post", post), \
-                patch("garmrr.adapters.coordinator.asyncio.sleep", lambda _: sleep(0.001)):
+                patch("garmrr.server.adapters.coordinator.asyncio.sleep", lambda _: sleep(0.001)):
             await lease.send("claim")
             vars(lease).update(state)
             await jobs.execute((1, "o/r", 2, "review"), lease, handle)

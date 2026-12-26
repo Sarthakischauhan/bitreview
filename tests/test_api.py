@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, patch
 import yaml
 from fastapi.testclient import TestClient
 
-from garmrr.api.jobs import route
-from garmrr.app import create_app
-from garmrr.services import jobs
+from garmrr.server.api.jobs import route
+from garmrr.server.app import create_app
+from garmrr.server.services import jobs
 
 
 def render_env():
@@ -23,7 +23,7 @@ def render_env():
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.enterContext(patch("garmrr.services.sandbox.reap", new_callable=AsyncMock))
+        self.enterContext(patch("garmrr.server.services.sandbox.reap", new_callable=AsyncMock))
 
     def test_private_routes_and_readiness(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
@@ -43,7 +43,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         data = json.dumps(message).encode()
         sig = hmac.digest(env["QUEUE_SECRET"].encode(), data, "sha256").hex()
         with patch.dict(os.environ, env), \
-                patch("garmrr.services.sandbox.reap", new_callable=AsyncMock), \
+                patch("garmrr.server.services.sandbox.reap", new_callable=AsyncMock), \
                 patch.object(jobs, "dispatch", side_effect=["pending","done"]) as start, TestClient(create_app()) as client:
             for code in (202, 200):
                 res = client.post("/jobs", content=data, headers={"X-Garmrr-Signature":"sha256="+sig})

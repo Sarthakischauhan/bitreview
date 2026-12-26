@@ -30,9 +30,10 @@ def columns(rows):
 
 def compare(a, b, examples=5):
     lines = []
-    for key in ("suite", "model", "mode", "prompt", "commit", "limits", "prices"):
-        if a["pins"].get(key) != b["pins"].get(key):
-            left, right = (json.dumps(r["pins"].get(key))[:60] for r in (a, b))
+    pins = [{**(r["pins"].get("harness") or {}), **r["pins"]} for r in (a, b)]
+    for key in ("agent", "symphony-core", "symphony-harness", "suite", "model", "mode", "prompt", "commit", "limits", "prices"):
+        if pins[0].get(key) != pins[1].get(key):
+            left, right = (json.dumps(p.get(key))[:60] for p in pins)
             lines.append(f"{key}: {left} -> {right}")
     if a["pins"]["suite"] != b["pins"]["suite"]:
         lines.append("warning: the reports replay different cases; compare only shared ids")

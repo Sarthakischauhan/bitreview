@@ -5,8 +5,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from garmrr.adapters import coordinator as lease
-from garmrr.services import jobs
+from garmrr.server.adapters import coordinator as lease
+from garmrr.server.services import jobs
 
 
 class JobRunner(unittest.IsolatedAsyncioTestCase):

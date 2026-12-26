@@ -42,15 +42,9 @@ That reviews the pull request in one process, with no server or queue, and print
 
 | Path | What it holds |
 | --- | --- |
-| `src/garmrr/app.py` | Starts the server: settings check, routes, health and Sprite cleanup |
-| `src/garmrr/settings.py` | Every setting from the environment and `runs.yaml` |
-| [`src/garmrr/api/`](src/garmrr/api/README.md) | The one route, `/jobs` |
+| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: everything a review needs, without GitHub. Has its own version |
+| [`src/garmrr/server/`](src/garmrr/server/README.md) | The GitHub App around it: jobs, pull requests, Sprites, storage and wording |
 | [`src/garmrr/cli/`](src/garmrr/cli/README.md) | The `garmrr` command |
-| [`src/garmrr/services/`](src/garmrr/services/README.md) | What garmrr does: decide on a review, run it, post it, answer replies |
-| [`src/garmrr/agent/`](src/garmrr/agent/README.md) | The agent: prompts, profiles, skills, tools, addons and the file that runs them |
-| [`src/garmrr/adapters/`](src/garmrr/adapters/README.md) | Outside systems: GitHub, sandboxes, Cloudflare, Langfuse |
-| [`src/garmrr/repositories/`](src/garmrr/repositories/README.md) | Everything stored in SQLite |
-| [`src/garmrr/models/`](src/garmrr/models/README.md) | Data and rules with no I/O, and all wording |
 | `edge/` | `worker.mjs` receives webhooks and drives the Queue. `owner.mjs` leases pull requests, `health.mjs` checks garmrr and sends alerts, `chips.mjs` draws model names |
 | `evals/` | Labeled cases, recorded sessions and the offline runner. Not shipped in the package |
 | `tests/`, `deploy/`, `site/` | Tests, deployment helpers and the website |

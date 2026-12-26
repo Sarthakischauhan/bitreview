@@ -21,9 +21,19 @@ Other options: `--case ID` (repeatable), `--split dev|heldout|all`, `--model`, `
 
 ## What a run does
 
-For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, then calls `garmrr.agent.review`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
+For each case the runner rebuilds what the worker would send: it generates GitHub-style patches, reads `.garmrr.json` and guidance files from the base tree, then calls `garmrr.agent.review_files`. In `--mode tools` it also writes `<SNAPSHOT_ROOT>/<id>/base`, `<id>/head` and `<id>/history.json` into a temporary folder and passes their relative paths as `pr["snapshot"]`. Defects, later fixes and human comments never reach the reviewer. A case that fails is recorded with its error and the run continues.
 
-Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/agent/prompts/__init__.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
+Each report holds pins (suite hash, case ids, dataset versions, split, model, mode, cassette mode, prompt version, agent and Symphony versions, git commit, limits and prices) and, per case, findings, files sent, skipped and excluded, session stages, tool calls, tokens, cost, elapsed time, errors and grades. The prompt version hashes every string constant in `src/garmrr/agent/prompts/__init__.py`. The suite hash covers the selected case files byte for byte. Replays return instantly, so their latency is the recorded model time.
+
+## Compare two agents
+
+Every report names the agent that made it, such as `1.0.0+3fa9c1d2`: the version in `src/garmrr/agent/version.py` and a hash of the agent's files. `evals.compare` prints both when they differ.
+
+1. Check out the older commit in a second folder (`git worktree add ../garmrr-old <commit>`).
+2. Run the same cases, model and mode in both folders, each with its own `--out` and `--cassettes`.
+3. Compare the two reports with `python -m evals.compare old.json new.json`.
+
+Recording calls the model for every case, so agree on the cost first. One run per case is noisy: do not read much into a difference of one or two.
 
 ## Case format
 

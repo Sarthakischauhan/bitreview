@@ -1,4 +1,4 @@
-"""Operator commands for the garmrr package."""
+"""The garmrr command. What needs the server is imported by its own subcommand, so the agent runs without it."""
 
 import argparse
 import asyncio
@@ -11,10 +11,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from garmrr.adapters import tracing
-from garmrr.cli import checks, local
-from garmrr.repositories.database import connect
-from garmrr.repositories.reviews import Reviews
+from garmrr.agent import tracing
+from garmrr.cli import local
 
 ENV = """BOT_LOGIN=garmrr[bot]
 APP_ID=
@@ -37,6 +35,8 @@ def init(args):
 
 def doctor(args):
     """check local settings and the app key without calling anyone"""
+    from garmrr.cli import checks
+
     checks.doctor()
 
 
@@ -49,6 +49,8 @@ def trace_check(args):
 
 def sandbox_check(args):
     """try clone, network block and checkpoint restore on a real Fly Sprite"""
+    from garmrr.cli import checks
+
     if not os.getenv("SPRITES_TOKEN"):
         raise SystemExit("Set SPRITES_TOKEN in .env")
     asyncio.run(checks.sandbox_check(args.repo))
@@ -56,17 +58,21 @@ def sandbox_check(args):
 
 def send(args):
     """send the event GitHub would send for a pull request to a local edge"""
+    from garmrr.cli import pull_request
+
     if not os.getenv("WEBHOOK_SECRET"):
         raise SystemExit("Set WEBHOOK_SECRET in .env")
-    print("Queued", local.send(args.link, args.url), "- follow it with: docker compose logs -f garmrr")
+    print("Queued", pull_request.send(args.link, args.url), "- follow it with: docker compose logs -f garmrr")
 
 
 def review(args):
     """review a pull request, or a local diff, in this process"""
     if args.local:
-        print(json.dumps(asyncio.run(local.review_diff(args.base)), indent=2))
+        print(json.dumps(asyncio.run(local.review(args.base)), indent=2))
         return
-    report = asyncio.run(local.review(args.link, args.publish, args.sandbox, args.model))
+    from garmrr.cli import pull_request
+
+    report = asyncio.run(pull_request.review(args.link, args.publish, args.sandbox, args.model))
     if report is None:
         raise SystemExit("Nothing to review. It is a draft, paused, from outside the team or already reviewed")
     print("Review", report["status"], "with", len(report.get("comments", ())), "findings")
@@ -74,6 +80,9 @@ def review(args):
 
 def replay(args):
     """print a stored report, including refused findings"""
+    from garmrr.server.repositories.database import connect
+    from garmrr.server.repositories.reviews import Reviews
+
     with connect() as db:
         report = Reviews(db).report(args.review_id)
     if not report:
@@ -92,7 +101,7 @@ def serve(args):
     """start garmrr, configured by environment variables alone"""
     import uvicorn
 
-    uvicorn.run("garmrr.app:create_app", factory=True, host=os.getenv("HOST", "127.0.0.1"),
+    uvicorn.run("garmrr.server.app:create_app", factory=True, host=os.getenv("HOST", "127.0.0.1"),
                 port=int(os.getenv("PORT", "8080")), access_log=False)
 
 

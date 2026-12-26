@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import httpx
 
-from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.agent.models.profile import Profile, parse
 from garmrr.agent.profiles import BUNDLED, LEAD
-from garmrr.models.profile import Profile, parse
-from garmrr.services import profiles
-from garmrr.settings import RunPolicy
+from garmrr.agent.settings import RunPolicy
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.services import profiles
 from tests.fixtures import encode
 
 

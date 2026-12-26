@@ -12,10 +12,10 @@ import httpx
 from dotenv import load_dotenv
 
 from evals import ROOT
-from garmrr.adapters.github.auth import app_token, client, installation_client, pages
-from garmrr.adapters.github.pull_request import PullRequest, mine
-from garmrr.models.commands import review_markers
-from garmrr.models.presentation import plain
+from garmrr.server.adapters.github.auth import app_token, client, installation_client, pages
+from garmrr.server.adapters.github.pull_request import PullRequest, mine
+from garmrr.server.models.commands import review_markers
+from garmrr.server.models.presentation import plain
 
 DATASET = "garmrr-labels"
 EDITS = """query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {

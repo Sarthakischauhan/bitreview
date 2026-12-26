@@ -10,11 +10,11 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github import auth
-from garmrr.adapters.github.pull_request import PullRequest
-from garmrr.models import presentation
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request, session
+from garmrr.server.adapters.github import auth
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.models import presentation
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import pull_request, session
 
 BOT, OWNER = {"login": "app[bot]"}, {"login": "dev"}
 PULL = "/repos/o/r/pulls/1"
@@ -172,7 +172,7 @@ class RestartTests(unittest.TestCase):
             return nullcontext()
 
         self.github.files = [{"filename": f"{n}.py", "patch": PATCH + "z" * 30000} for n in range(3)]
-        with patch("garmrr.services.review.Sandbox", sandbox):
+        with patch("garmrr.server.services.review.Sandbox", sandbox):
             self.event(EXECUTION_BACKEND="sprites", REPO_TOOLS="true")
         self.assertEqual(self.reviewed, [["0.py", "1.py", "2.py"]])
         (repository, base, head, _, paths, *_), = made

@@ -7,7 +7,7 @@ from core_harness import ChildConfig, CompactionAddon, SubagentAddon, Tool
 from garmrr.agent.addons.journal import Journal
 from garmrr.agent.addons.trace import Trace
 from garmrr.agent.prompts import HELPER
-from garmrr.settings import Settings, policy
+from garmrr.agent.settings import Settings, policy
 
 OWN = ("spawn_agent", "report", "finish")
 

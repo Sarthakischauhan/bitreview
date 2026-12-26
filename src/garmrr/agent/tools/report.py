@@ -5,10 +5,10 @@ import re
 
 from core_harness import Tool
 
+from garmrr.agent.models import evidence
+from garmrr.agent.models.comment import LIMITS, comment, heading
+from garmrr.agent.models.proof import SHOWN, Fix, Proof, describe, exit_code, script, verdict
 from garmrr.agent.profiles import LEAD
-from garmrr.models import evidence
-from garmrr.models.comment import LIMITS, comment, heading
-from garmrr.models.proof import SHOWN, Fix, Proof, describe, exit_code, script, verdict
 
 OPTIONAL = {"side", "start_line", "suggestion", "test", "driven_by"}
 

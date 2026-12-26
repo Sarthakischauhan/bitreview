@@ -9,8 +9,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from garmrr.adapters.github import auth as app
-from garmrr.app import create_app
+from garmrr.server.adapters.github import auth as app
+from garmrr.server.app import create_app
 
 ROOT = Path(__file__).parents[1]
 

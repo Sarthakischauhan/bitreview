@@ -20,13 +20,14 @@ from urllib.parse import unquote
 
 from evals import ROOT, grade
 from evals.cassettes import cassettes
-from garmrr.adapters.github.content import guidance, load_config
 from garmrr.agent import prompts
+from garmrr.agent.models.comment import rank
 from garmrr.agent.profiles import BUNDLED
-from garmrr.models.comment import rank
-from garmrr.models.config import GUIDANCE
-from garmrr.services.session import file_rules, review_files, select
-from garmrr.settings import Settings, policy
+from garmrr.agent.session import file_rules, review_files, select
+from garmrr.agent.settings import Settings, policy
+from garmrr.agent.version import harness
+from garmrr.server.adapters.github.content import guidance, load_config
+from garmrr.server.models.config import GUIDANCE
 
 SOURCES = {"handmade", "cr-bench", "swe-prbench", "symphony", "garmrr"}
 KEPT = ("path", "line", "side", "start_line", "body", "proven")
@@ -226,6 +227,7 @@ def pins(args, cases, digest):
         "mode": args.mode,
         "cassette_mode": args.cassette_mode,
         "prompt": prompt_version(),
+        "harness": harness(),
         "commit": commit(),
         "limits": limits(),
         "prices": {"input": args.price_in, "output": args.price_out},

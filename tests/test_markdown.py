@@ -1,7 +1,7 @@
 import unittest
 
-from garmrr.models.markdown import prose
-from garmrr.models.text import inert
+from garmrr.agent.models.markdown import prose
+from garmrr.agent.models.text import inert
 
 
 class MarkdownTests(unittest.TestCase):

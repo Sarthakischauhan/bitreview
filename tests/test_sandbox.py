@@ -16,9 +16,10 @@ from unittest.mock import AsyncMock, patch
 from sprites import NetworkError, NetworkPolicy
 from sprites.exceptions import ExecError
 
-from garmrr.adapters.sandbox import sprites
-from garmrr.services import codebase, sandbox
-from garmrr.services.session import review_files
+from garmrr.agent import codebase
+from garmrr.agent.session import review_files
+from garmrr.server.adapters.sandbox import sprites
+from garmrr.server.services import sandbox
 from tests.fixtures import played
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from garmrr.agent import agent
-from garmrr.settings import Settings, policy
+from garmrr.agent.settings import Settings, policy
 
 
 class Cassettes:

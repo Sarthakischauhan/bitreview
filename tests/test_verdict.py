@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github.pull_request import PullRequest
+from garmrr.agent.models.diff import EMPTY, review_input
 from garmrr.agent.tools.finish import Finish
-from garmrr.models import presentation, verdict
-from garmrr.models.config import validate
-from garmrr.models.diff import EMPTY, review_input
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import overview, pull_request, review, session
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.models import presentation, verdict
+from garmrr.server.models.config import validate
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import overview, pull_request, review, session
 
 PULL = "/repos/o/r/pulls/1"
 BOT = {"login": "app[bot]"}
@@ -140,7 +140,7 @@ class VerdictTests(unittest.TestCase):
 
         with httpx.Client(base_url="https://e.org", transport=httpx.MockTransport(github)) as api, \
                 patch.dict(os.environ, BOT_LOGIN="app[bot]", REPO_TOOLS=str(tools).lower(), EXECUTION_BACKEND="snapshot"), \
-                patch("garmrr.services.review.prepare", return_value={"head": "h"}), \
+                patch("garmrr.server.services.review.prepare", return_value={"head": "h"}), \
                 patch.object(session, "review_files", review):
             asyncio.run(pull_request.process(PullRequest(api, "o/r", 1), Reviews(self.db), github.pr(), True))
         return github.states()

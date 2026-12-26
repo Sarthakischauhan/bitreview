@@ -7,11 +7,11 @@ from unittest.mock import patch
 
 import httpx
 
-from garmrr.adapters.github.pull_request import PullRequest
-from garmrr.models import presentation
-from garmrr.repositories.reviews import Reviews
-from garmrr.services import pull_request
-from garmrr.settings import policy
+from garmrr.agent.settings import policy
+from garmrr.server.adapters.github.pull_request import PullRequest
+from garmrr.server.models import presentation
+from garmrr.server.repositories.reviews import Reviews
+from garmrr.server.services import pull_request
 from tests.fixtures import encode, files, finding, pr
 
 POSTED = ["/repos/o/r/issues/1/comments", "/repos/o/r/pulls/1/reviews", "/repos/o/r/issues/comments/7"]
@@ -107,7 +107,7 @@ class ReviewTests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.session.review_files",
+                "garmrr.server.services.session.review_files",
                 side_effect=review,
                 return_value={"summary": "Change", "comments": comments or [dict(finding, line=i + 1) for i in range(found)]},
             ) as self.review,
@@ -163,7 +163,7 @@ class ReviewTests(unittest.TestCase):
             ) as api,
             patch.dict(os.environ, BOT_LOGIN="app[bot]"),
             patch(
-                "garmrr.services.session.review_files",
+                "garmrr.server.services.session.review_files",
                 return_value={"summary": "Change", "comments": [finding]},
             ) as self.review,
         ):
@@ -255,8 +255,8 @@ class ReviewTests(unittest.TestCase):
         limited = policy().model_copy(deep=True)
         limited.worker.review_seconds = 60
         for passed, seconds in ((10, 50), (70, None)):
-            with patch("garmrr.services.session.policy", return_value=limited), \
-                    patch("garmrr.services.review.time") as start, patch("garmrr.services.session.time") as now:
+            with patch("garmrr.server.services.session.policy", return_value=limited), \
+                    patch("garmrr.server.services.review.time") as start, patch("garmrr.server.services.session.time") as now:
                 start.monotonic.return_value, now.monotonic.return_value = 0, passed
                 posts = self.bot(self.state())
             if seconds:
@@ -312,10 +312,10 @@ class ReviewTests(unittest.TestCase):
             return httpx.Response(200, json=dict(pr, number=7))
 
         with (
-            patch("garmrr.adapters.github.auth.app_token", return_value="jwt"),
-            patch("garmrr.services.pull_request.process") as process,
-            patch("garmrr.services.threads.answer") as answer,
-            patch("garmrr.services.overview.recount") as self.recount,
+            patch("garmrr.server.adapters.github.auth.app_token", return_value="jwt"),
+            patch("garmrr.server.services.pull_request.process") as process,
+            patch("garmrr.server.services.threads.answer") as answer,
+            patch("garmrr.server.services.overview.recount") as self.recount,
             patch.dict(os.environ, INSTALLATION_ID=allow, PUBLISH="true"),
         ):
             asyncio.run(pull_request.handle(sqlite3.connect(":memory:"), job, httpx.MockTransport(respond)))
@@ -340,9 +340,9 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((process.called, answer.called, self.recount.call_count), (False, False, 1))
 
     def test_a_failed_recount_is_retried_but_never_undoes_an_answer(self):
-        with patch("garmrr.adapters.github.auth.app_token", return_value="jwt"), \
-                patch("garmrr.services.overview.recount", side_effect=RuntimeError), \
-                patch("garmrr.services.threads.answer") as answer, \
+        with patch("garmrr.server.adapters.github.auth.app_token", return_value="jwt"), \
+                patch("garmrr.server.services.overview.recount", side_effect=RuntimeError), \
+                patch("garmrr.server.services.threads.answer") as answer, \
                 patch.object(PullRequest, "diff_comments", return_value=[]), \
                 patch.dict(os.environ, INSTALLATION_ID="1", PUBLISH="true"):
             api = httpx.MockTransport(lambda _: httpx.Response(200, json=dict(pr, token="t1")))

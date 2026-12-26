@@ -17,8 +17,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from garmrr.app import create_app
-from garmrr.models import presentation, verdict
+from garmrr.server.app import create_app
+from garmrr.server.models import presentation, verdict
 from tests.fixtures import played
 
 QUEUE_SECRET = "e2e-queue-secret-at-least-32-characters-long"
@@ -506,7 +506,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
         }
         self.env_patch = patch.dict(os.environ, self.env, clear=True)
         self.env_patch.start()
-        self.reap_patch = patch("garmrr.services.sandbox.reap", new_callable=AsyncMock)
+        self.reap_patch = patch("garmrr.server.services.sandbox.reap", new_callable=AsyncMock)
         self.reap_patch.start()
         self.client_cm = TestClient(create_app())
         self.client = self.client_cm.__enter__()
@@ -670,7 +670,7 @@ class InstantE2ERegressionTests(unittest.TestCase):
                 "body": "Can items ever be empty?",
             },
         }
-        with patch("garmrr.services.threads.agent.answer", side_effect=fake_answer):
+        with patch("garmrr.server.services.threads.agent.answer", side_effect=fake_answer):
             self.deliver_until_done("pull_request_review_comment", chat_payload, "deliv-chat-1")
             self.platform.add_diff_reply(root_finding["id"], "alice", "Where is that caller?", assoc="OWNER")
             chat_payload["comment"]["body"] = "Where is that caller?"
