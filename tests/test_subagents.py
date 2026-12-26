@@ -99,7 +99,7 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
             reviewer=[[("report", dict(bug, title="Early", driven_by="scout"))],
                       [("spawn_agent", dict(profile="scout", task="a")), ("spawn_agent", dict(profile="skeptic", task="b"))],
                       [("report", dict(bug, title=title, driven_by=who)) for title, who in titles.items()], "Done."],
-            scout=["Wrong at `cart.py@head:1`: x = 2"], skeptic=["Looks wrong"])
+            scout=["Wrong in cart.py."], skeptic=["`old/cart.py`, big-cart.py and cart.pyi look wrong"])
         self.assertEqual({c["body"].split("**")[1]: c["profile"] for c in report["comments"]},
                          {"Early": None, "Raised": "scout", "Vague": None, "Unknown": None, "Own": None})
         self.assertEqual(report["rejected"], [])
