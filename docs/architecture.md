@@ -75,7 +75,7 @@ Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and the HTTPS `LANGFUSE_BASE_UR
 - **Content:** input and output stay empty unless you set `LANGFUSE_CAPTURE_CONTENT=true`. That sends prompts, code, the model's thinking, tool calls, findings and exception text, with recognizable credentials masked. Without it, session and user are hashes and the repository tag is left out.
 - **Thinking:** a turn's `thinking_tokens` are part of its output tokens, not extra. The text appears only when the provider sends it.
 - **Long tool results:** one over 1,000 characters is sent once, in the input of the next turn, unless that turn could get too large to keep whole.
-- **Cache:** each model turn, each session and the whole review (`garmrr.review`) carry `cache_hit_rate` in their metadata, the share of input tokens that came from the prompt cache. Sessions and the review also have `input_tokens` and `cached_input_tokens`. The review includes its helpers.
+- **Cache:** each model turn, the reviewer's session and the whole review (`garmrr.review`) carry `cache_hit_rate` in their metadata, the share of input tokens that came from the prompt cache. The session and the review also have `input_tokens` and `cached_input_tokens`. Helpers have no session of their own, so their turns count towards the review.
 - **Timing:** observations are sent as they finish, so a stuck review shows its progress. On SIGTERM garmrr cancels running reviews and sends their traces. A process that is killed outright loses the unfinished ones.
 
 The server log also gets one line per turn and tool call, without content.
