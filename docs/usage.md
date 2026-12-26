@@ -132,9 +132,9 @@ After an incomplete review, `/garmrr full` checks everything again.
 ## What a review looks like
 
 - **One overview comment**, edited by every review: the verdict, a short text and every open finding. Commit, coverage and model are folded under **About this review**. GitHub does not notify anyone about edits.
-- **One comment per finding** on the changed line, with its severity and the model that found it. **Reproduced** means a test passed on the old code and failed on the new.
+- **One comment per finding**, posted while the review is still running, as soon as garmrr has checked its evidence and run its test. The overview lists the new ones so far, and the verdict follows at the end. It sits on the changed line, with its severity and the model that found it. **Reproduced** means a test passed on the old code and failed on the new.
 - **A suggestion you can commit** when the fix fits in up to 20 added lines. If the bug was reproduced, the test is run again with the fix. **Fix tested** means it passed, and a suggestion that fails is not posted.
-- **A new review** only for new findings, an approval or a block.
+- **A new review** only for an approval, a block or a finding that GitHub refused during the review.
 
 ## Learning
 

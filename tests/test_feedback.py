@@ -85,7 +85,7 @@ class LearningTests(unittest.TestCase):
     def test_dry_run_prints_what_it_would_post(self):
         finding = dict(path="a.py", line=1, side="RIGHT", severity="high", proven=False, body="Null deref")
 
-        async def agent_review(model, pr, files, codebase, seconds):
+        async def agent_review(model, pr, files, codebase, *_):
             return {"summary": "Change", "comments": [finding]}
 
         posts, out = [], io.StringIO()
@@ -98,7 +98,7 @@ class LearningTests(unittest.TestCase):
     def run_process(self, broken=False):
         posts, sent = [], []
 
-        async def agent_review(model, pr, files, codebase, seconds):
+        async def agent_review(model, pr, files, codebase, *_):
             sent.append(pr)
             return {"summary": "Change", "comments": []}
 

@@ -185,6 +185,10 @@ class PullRequest:
     def unreact(self, comment, reaction):
         self.api.delete(f"{self.reactions_path(comment)}/{reaction['id']}").raise_for_status()
 
+    def finding(self, sha, comment):
+        """Post one comment on the diff, outside a review."""
+        return self.api.post(self.path + "/comments", json=dict(comment, commit_id=sha)).raise_for_status().json()
+
     def reply(self, comment_id, body):
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
 
@@ -208,7 +212,7 @@ class PullRequest:
         GitHub refuses some approvals, such as on the app's own pull request. The findings still matter.
         """
         for comment in (c for c in review["comments"] if c.get("subject_type") == "file"):
-            self.api.post(self.path + "/comments", json=dict(comment, commit_id=review["commit_id"])).raise_for_status()
+            self.finding(review["commit_id"], comment)
         review = dict(review, comments=[c for c in review["comments"] if c.get("subject_type") != "file"])
         event = review["event"]
         if event == "COMMENT":
