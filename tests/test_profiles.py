@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
@@ -13,6 +14,13 @@ from tests.fixtures import encode
 
 
 class ProfileTests(unittest.TestCase):
+    def test_product_context_is_available_to_the_lead_and_helper(self):
+        path = "docs/product.md"
+        self.assertIn(path, BUNDLED["product"].instructions)
+        guidance = json.loads(Path(".garmrr.json").read_text())["guidance"]
+        self.assertEqual(guidance[0], path)
+        self.assertTrue(Path(path).read_text().strip())
+
     def test_fields(self):
         full = parse("payments", "name: payments\ndescription: Knows billing\ninstructions: Follow the money.\n"
                                  "model: openai:gpt-5.4\neffort: high\ntools: [bash]\n")
