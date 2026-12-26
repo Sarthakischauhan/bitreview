@@ -33,7 +33,6 @@ RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $threa
 
 
 def mine(items):
-    """The comments or reviews that garmrr wrote itself."""
     return [item for item in items if (item.get("user") or {}).get("login") == os.environ["BOT_LOGIN"]]
 
 
@@ -44,13 +43,11 @@ class PullRequest:
         self.path = f"{self.root}/pulls/{number}"
         self.issue = f"{self.root}/issues/{number}"
 
-    # Reading
 
     def fetch(self):
         return self.api.get(self.path).raise_for_status().json()
 
     def text(self, sha, path):
-        """A text file as it is at this commit, or None."""
         return read(self.api, self.root, sha, path)
 
     def profile_paths(self, sha):
@@ -73,15 +70,10 @@ class PullRequest:
         return pages(self.api, self.reactions_path(comment))
 
     def reactions_path(self, comment):
-        kind = "pulls" if "path" in comment else "issues"  # Only comments on the diff have a path.
+        kind = "pulls" if "path" in comment else "issues"
         return f"{self.root}/{kind}/comments/{comment['id']}/reactions"
 
     def files(self, base, head):
-        """Changed files with their patches. Where GitHub sends none, the patch says in words what happened, if that is safe.
-
-        A rename and an edited binary look the same in GitHub's list, so for a rename the content must match
-        the commit the pull request started from. The base branch may have moved on since.
-        """
         files = list(pages(self.api, self.path + "/files"))
         for file in files:
             if said := notice(file):
@@ -105,7 +97,6 @@ class PullRequest:
         return self.api.get(f"{self.root}/compare/{base}...{head}").raise_for_status().json()
 
     def changed_since(self, since, sha):
-        """Names of the files that commits after since touched, or None if GitHub cannot say reliably."""
         try:
             compare = self.compare(since, sha)
         except httpx.HTTPError:
@@ -114,18 +105,15 @@ class PullRequest:
         return names if compare.get("status") == "ahead" and len(names) < 300 else None
 
     def files_since(self, since, sha):
-        """The files that commits after since changed, with patches, or None if GitHub cannot say reliably."""
         try:
             compare = self.compare(since, sha)
         except httpx.HTTPError:
             return None
         files = compare.get("files", [])
-        # After a force push the comparison starts elsewhere, and large files have no patch.
         known = compare.get("status") in ("ahead", "identical") and len(files) < 300
         return files if known and all(f.get("patch") or not f.get("changes") for f in files) else None
 
     def commit_of(self, sha, path, line):
-        """The commit that last changed a line, or None if GitHub cannot say."""
         owner, name = self.repo.split("/")
         try:
             data = self.graphql(BLAME, dict(owner=owner, name=name, sha=sha, path=path))
@@ -142,7 +130,6 @@ class PullRequest:
         return answer["data"]
 
     def threads(self):
-        """Review threads with their first comment, latest replies and thumbs down. Only GraphQL knows what is resolved."""
         owner, name = self.repo.split("/")
         after = None
         while True:
@@ -158,7 +145,6 @@ class PullRequest:
         return response.is_success and response.json().get("permission") in ("admin", "write")
 
     def available_labels(self, allowed, current):
-        """The repository's labels that garmrr may still add. allowed is true for any, or a list of names."""
         if not allowed:
             return []
         try:
@@ -170,7 +156,6 @@ class PullRequest:
         return [dict(name=label["name"], description=(label.get("description") or "")[:200]) for label in found
                 if label["name"] not in skip and (allowed is True or label["name"] in allowed)]
 
-    # Writing
 
     def comment(self, body):
         return self.api.post(self.issue + "/comments", json={"body": body}).raise_for_status().json()
@@ -179,7 +164,6 @@ class PullRequest:
         self.api.patch(f"{self.root}/issues/comments/{comment_id}", json={"body": body}).raise_for_status()
 
     def react(self, comment, content):
-        """GitHub keeps one reaction of each kind per account, so doing this twice changes nothing."""
         self.api.post(self.reactions_path(comment), json={"content": content}).raise_for_status()
 
     def unreact(self, comment, reaction):
@@ -189,7 +173,6 @@ class PullRequest:
         self.api.post(f"{self.path}/comments/{comment_id}/replies", json={"body": body}).raise_for_status()
 
     def resolve(self, thread):
-        """Return whether GitHub resolved the thread. It refuses apps without Contents write, and the review still counts."""
         try:
             self.graphql(RESOLVE, {"thread": thread})
             return True
@@ -198,15 +181,6 @@ class PullRequest:
             return False
 
     def review(self, review, old):
-        """Post new findings and the approval or block, and return the event GitHub accepted.
-
-        A review without findings, approval or block would say nothing, so it is left out.
-        Comments on a whole file have their own endpoint. They go first, so a retry after a crash sees them.
-        GitHub keeps an approval or block until the same author replaces or dismisses it. A comment does not
-        replace it, so then the old ones are withdrawn first.
-
-        GitHub refuses some approvals, such as on the app's own pull request. The findings still matter.
-        """
         for comment in (c for c in review["comments"] if c.get("subject_type") == "file"):
             self.api.post(self.path + "/comments", json=dict(comment, commit_id=review["commit_id"])).raise_for_status()
         review = dict(review, comments=[c for c in review["comments"] if c.get("subject_type") != "file"])
@@ -223,10 +197,6 @@ class PullRequest:
         return event
 
     def withdraw(self, reviews, message):
-        """Dismiss garmrr's own earlier approvals and blocks.
-
-        A block that stays is only a nuisance. An approval that stays is not safe, so fail and let the job retry.
-        """
         for review in reviews:
             try:
                 self.api.put(f"{self.path}/reviews/{review['id']}/dismissals", json={"message": message}).raise_for_status()
@@ -236,7 +206,6 @@ class PullRequest:
                     raise
 
     def add_labels(self, names):
-        """Return the labels that were added. A review that is already posted must not fail over them."""
         if not names:
             return []
         try:

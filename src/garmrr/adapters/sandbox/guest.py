@@ -13,7 +13,6 @@ DEPTH = 50
 
 
 def clone(url, base, head, exclude, paths):
-    """Fetch exactly two commits. No hooks, filters, submodules or LFS downloads run."""
     repo, auth = HOME / "repo.git", HOME / "git-auth"
     env = dict(os.environ, GIT_DIR=str(repo), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(auth),
                GIT_TERMINAL_PROMPT="0", GIT_LFS_SKIP_SMUDGE="1", LC_ALL="C")
@@ -40,12 +39,10 @@ def clone(url, base, head, exclude, paths):
                 if any(fnmatchcase(path.relative_to(tree).as_posix(), p) for p in exclude):
                     path.unlink()
     (ROOT / "history.json").write_text(json.dumps(history(git, repo, head, exclude, paths)))
-    # Excluded files stay in the object store, so drop it once both trees exist.
     shutil.rmtree(repo)
 
 
 def history(git, repo, head, exclude, paths):
-    # The oldest fetched commits look as if they created every file.
     shallow = repo / "shallow"
     cut = set(shallow.read_text().split()) if shallow.exists() else set()
     entries = []

@@ -19,13 +19,11 @@ from urllib.parse import urlsplit
 from garmrr.models.text import redact
 
 CONTENT_CHARS = 200_000
-SHARED_CHARS = CONTENT_CHARS // 4  # Encoded text up to this size fits in a turn, next to the prompt and the other messages.
-# Trace name, session, user and tags. Langfuse needs them on every span, and a trace that lost its root still has them.
+SHARED_CHARS = CONTENT_CHARS // 4
 identity = ContextVar("identity", default=None)
 
 
 def connection():
-    """The Langfuse exporter, or None when no keys are set."""
     public = os.getenv("LANGFUSE_PUBLIC_KEY")
     private = os.getenv("LANGFUSE_SECRET_KEY")
     if not (public and private):
@@ -66,14 +64,12 @@ def tracer():
 
 
 def shutdown():
-    """Send what is still queued. OpenTelemetry's own exit hook does not run when a signal ends the process."""
     if provider.cache_info().currsize and (current := provider()):
         current.shutdown()
     provider.cache_clear()
 
 
 def check():
-    """Send one empty trace and wait for the answer. Normal exports fail quietly in the background."""
     exporter = connection()
     if exporter is None:
         return False
@@ -90,7 +86,6 @@ def captures():
 
 
 def clean(value):
-    """Mask credentials before encoding, because JSON escapes would hide some of them."""
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
@@ -109,12 +104,10 @@ def encode(value):
 
 
 def private(value):
-    """A name as it is, or a stable stand-in that still groups traces when content is off."""
     return value if captures() else "anon-" + hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
 def identify(name, session=None, user=None, tags=()):
-    """The fields every span of a trace carries. A run that belongs to no pull request is a debug run."""
     if session is None:
         session, user, tags = "debug-" + uuid.uuid4().hex[:12], "local", ["debug"]
     else:
@@ -124,14 +117,12 @@ def identify(name, session=None, user=None, tags=()):
 
 
 def pull_request(pull, pr, publish):
-    """Who and what a pull request's traces belong to. The user is its author."""
     tags = ["published" if publish else "dry_run", *(["repo:" + pull.repo] if captures() else [])]
     return dict(session=f"{pull.repo}#{pull.number}", user=(pr.get("user") or {}).get("login"), tags=tags)
 
 
 def annotate(observation, *, input=None, output=None, level=None, message=None, model=None, parameters=None, usage=None,
              first_token=None):
-    """Add Langfuse fields. message must be a fixed label or a type name, never free text."""
     if observation is None:
         return
     if level == "ERROR":
@@ -150,7 +141,6 @@ def annotate(observation, *, input=None, output=None, level=None, message=None, 
 
 
 def failed(observation, exc):
-    """Mark an observation that ended with an exception or was cancelled."""
     annotate(observation, level="ERROR", message=type(exc).__name__)
     text = {"exception.message": str(exc), "exception.stacktrace": "".join(traceback.format_exception(exc))}
     observation.record_exception(exc, {k: redact(v) if captures() else "" for k, v in text.items()})
@@ -161,17 +151,15 @@ def labels(name, kind, attributes):
 
 
 def start(name, kind, **attributes):
-    """Start a child of the current span. The caller ends it. Returns None when tracing is off."""
     try:
         client = tracer()
     except Exception:
-        return None  # span() has already warned.
+        return None
     return client and client.start_span(name, attributes=labels(name, kind, attributes))
 
 
 @contextmanager
 def span(name, kind="span", session=None, user=None, tags=(), **attributes):
-    """Pass session, user and tags to the first span of a trace. The spans inside it inherit them."""
     try:
         client = tracer()
     except Exception:

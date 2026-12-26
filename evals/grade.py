@@ -12,7 +12,6 @@ VERDICTS = ("correct", "incorrect")
 
 
 def adjudications(path):
-    """Load [{"case","path","line","verdict"}] keyed by case, path and line."""
     if not path or not Path(path).exists():
         return {}
     table = {}
@@ -24,8 +23,6 @@ def adjudications(path):
 
 
 def hits(finding, defect):
-    """Same path and the finding's line range is within WINDOW lines of a defect line."""
-    # Defect lines are numbered in head unless the case marks a removed line.
     if finding["path"] != defect["path"] or finding.get("side", "RIGHT") != defect.get("side", "RIGHT"):
         return False
     end = finding["line"]
@@ -35,7 +32,6 @@ def hits(finding, defect):
 
 
 def grade(result, verdicts=None):
-    """Classify each finding as matched, duplicate, correct, incorrect or unadjudicated."""
     verdicts = verdicts or {}
     found = []
     graded = []

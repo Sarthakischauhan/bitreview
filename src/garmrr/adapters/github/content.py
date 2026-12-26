@@ -20,7 +20,6 @@ def load_config(api, root, sha):
 
 
 def read(api, root, sha, path):
-    """A text file as it is at this commit, or None."""
     if any(part in {"", ".", ".."} for part in path.split("/")):
         return None
     response = api.get(root + "/contents/" + quote(path, safe="/"), params={"ref": sha})
@@ -33,7 +32,6 @@ def read(api, root, sha, path):
 
 
 def profile_paths(api, root, sha):
-    """The path of each agent profile at this commit."""
     response = api.get(f"{root}/contents/{FOLDER}", params={"ref": sha})
     if response.status_code == 404:
         return []

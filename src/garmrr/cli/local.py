@@ -21,7 +21,6 @@ LINK = re.compile(r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)([1-9]
 
 
 def find(link):
-    """Return (installation, repository, number) for a pull request link or owner/name#7."""
     match = LINK.fullmatch(link)
     if not match:
         raise SystemExit("Use a link such as https://github.com/owner/name/pull/7")
@@ -32,7 +31,6 @@ def find(link):
 
 
 def head(installation, repo, number):
-    """The commit to review. Stops here if the pull request is closed, before any model call."""
     with installation_client(installation) as api:
         pr = PullRequest(api, repo, number).fetch()
     if pr["state"] != "open":
@@ -41,7 +39,6 @@ def head(installation, repo, number):
 
 
 async def review(link, publish=False, sandbox=None, model=None):
-    """Run one review here with no server, queue or webhook. Return its report, or None if there was no review."""
     installation, repo, number = find(link)
     head(installation, repo, number)
     os.environ.update(INSTALLATION_ID=str(installation), PUBLISH=str(publish).lower(), REPO_TOOLS="true")
@@ -51,7 +48,6 @@ async def review(link, publish=False, sandbox=None, model=None):
         os.environ.update(REVIEW_MODEL=model, REVIEW_MODEL_REVIEW=model)
     if os.getenv("EXECUTION_BACKEND") == "sprites" and not os.getenv("SPRITES_TOKEN"):
         raise SystemExit("Set SPRITES_TOKEN to use Fly Sprites")
-    # Start with no history, so the same commit can be tried again.
     with tempfile.TemporaryDirectory(prefix="garmrr-") as folder:
         os.environ.update(STATE_DB=folder + "/reviews.db", SNAPSHOT_ROOT=folder + "/snapshots")
         with connect() as db:
@@ -61,7 +57,6 @@ async def review(link, publish=False, sandbox=None, model=None):
 
 
 def send(link, url):
-    """Sign the event GitHub would send for this pull request and post it to a local edge."""
     installation, repo, number = find(link)
     delivery = "local-" + uuid.uuid4().hex
     status = send_event(url, {
@@ -76,8 +71,6 @@ def send(link, url):
 
 
 async def review_diff(base):
-    """Review tracked changes since base from their patches alone. Nothing is posted."""
-
     def git(*args):
         return subprocess.check_output(["git", *args])
 

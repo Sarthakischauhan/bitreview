@@ -13,7 +13,6 @@ from garmrr.settings import Settings, policy
 
 
 def check_settings():
-    """Refuse to start with settings that would fail, or cost money, on the first pull request."""
     policy()
     settings = Settings.load()
     sprites = settings.backend == "sprites"

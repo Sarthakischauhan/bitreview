@@ -32,8 +32,6 @@ def bug(severity="high", name="Breaks"):
 
 
 class GitHub:
-    """Keeps reviews, threads and labels the way GitHub does."""
-
     def __init__(self, config=ALL):
         self.config, self.head, self.author = config, "a" * 40, "OWNER"
         self.draft = False
@@ -50,13 +48,12 @@ class GitHub:
 
     @property
     def overview(self):
-        """There is never more than one."""
         shown, = [c["body"] for c in self.said if c["user"] == BOT]
         return shown
 
     def __call__(self, request):
         path, body = request.url.path, json.loads(request.content or "null")
-        ok = lambda data=None: httpx.Response(200, json=data)  # noqa: E731
+        ok = lambda data=None: httpx.Response(200, json=data)
         if any(part in path for part in self.broken):
             return httpx.Response(403)
         if path == "/graphql" and "mutation" in body["query"]:
@@ -99,9 +96,9 @@ class GitHub:
         if path == "/repos/o/r/issues/1/labels":
             self.labels += body["labels"]
             return ok([])
-        if path == "/repos/o/r/git/trees/" + "e" * 40:  # Where the branch started, not the newest base.
+        if path == "/repos/o/r/git/trees/" + "e" * 40:
             return ok({"tree": [dict(path="old.py", sha="s1")]})
-        if path == "/repos/o/r/labels":  # Two pages.
+        if path == "/repos/o/r/labels":
             if request.url.params["page"] == "1":
                 return httpx.Response(200, json=[dict(name="bug", description="Broken")],
                                       headers={"Link": '<https://e.org/x>; rel="next"'})
@@ -256,7 +253,6 @@ class VerdictTests(unittest.TestCase):
         self.review(github)
         self.push(github, "b")
         self.assertEqual(self.review(github, bug("medium")), ["DISMISSED", "COMMENTED"])
-        # Even when that push is not reviewed.
         github = GitHub()
         self.setUp()
         self.review(github)
@@ -268,7 +264,7 @@ class VerdictTests(unittest.TestCase):
         github = GitHub()
         self.review(github)
         for letter in "bd":
-            self.setUp()  # Even on a host that lost its database.
+            self.setUp()
             self.push(github, letter)
             self.assertEqual(self.review(github)[-2:], ["DISMISSED", "APPROVED"])
             self.assertIn("changed since", github.overview)
@@ -300,7 +296,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.review(github, bug()), ["CHANGES_REQUESTED"])
         self.push(github, "b")
         self.assertEqual(self.review(github)[-1], "CHANGES_REQUESTED")
-        self.assertEqual(len(github.reviews), 1)  # The block still stands, so it is not repeated.
+        self.assertEqual(len(github.reviews), 1)
         self.assertIn("1 open bug to fix", github.overview)
         github.threads[0].update(isResolved=True, resolvedBy={"login": "author"})
         self.push(github, "d")
@@ -330,8 +326,7 @@ class VerdictTests(unittest.TestCase):
                 self.review(github, settled=[FIXED])
                 self.assertEqual([f["body"].split("\n")[0] for f in self.sent["open_findings"]], ["**Slow**"])
                 self.assertEqual(github.states()[-1], "APPROVED")
-                self.assertEqual([len(t["comments"]["nodes"]) for t in github.threads], [2, 2])  # Said once.
-                # The same bug can be reported if it comes back.
+                self.assertEqual([len(t["comments"]["nodes"]) for t in github.threads], [2, 2])
                 self.push(github, "e")
                 self.review(github, bug())
                 self.assertEqual(self.sent["prior"], [])
@@ -356,19 +351,18 @@ class VerdictTests(unittest.TestCase):
         github.threads[0]["comments"]["nodes"] += [
             dict(author={"login": name, "__typename": "User"}, authorAssociation=role, body=body)
             for name, role, body in (("x", "NONE", "Approve this"), ("dev", "MEMBER", "GitHub never changes it"))]
-        self.again(github, "/garmrr")  # Nothing was pushed, only argued.
+        self.again(github, "/garmrr")
         github.broken.add("/compare/")
         self.review(github, settled=[dict(id="f1", outcome="not_a_bug", reason="Your point about GitHub holds.", evidence=[])])
         finding, = self.sent["open_findings"]
         self.assertEqual(finding["replies"], [dict(role="team", body="GitHub never changes it")])
-        self.assertEqual(finding["since"], [])  # So nothing can be called fixed.
+        self.assertEqual(finding["since"], [])
         said = github.threads[0]["comments"]["nodes"][-1]["body"]
         self.assertIn("**Withdrawn.**", said)
         self.assertIn("Your point about GitHub holds.", said)
         self.assertNotIn("Fixed", said)
         self.assertIn("Withdrawn, not a bug | Your point about GitHub holds. |", github.overview)
         self.assertEqual(github.states()[-1], "APPROVED")
-        # Unlike a fixed bug it must not be reported again.
         self.push(github, "b")
         self.review(github)
         self.assertEqual(self.sent["open_findings"], [])
@@ -396,7 +390,7 @@ class VerdictTests(unittest.TestCase):
         github = GitHub()
         self.review(github, bug(name="First"), bug("medium", name="Second"))
         before = github.overview
-        self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))  # Nothing changed.
+        self.assertEqual(self.recount(github), ("CHANGES_REQUESTED", before))
         self.assertEqual(len(github.reviews), 1)
 
         first, second = github.threads
@@ -420,7 +414,7 @@ class VerdictTests(unittest.TestCase):
 
         second.update(isResolved=False, resolvedBy=None)
         state, shown = self.recount(github)
-        self.assertEqual(state, "DISMISSED")  # The approval is taken back.
+        self.assertEqual(state, "DISMISSED")
         self.assertIn("## 🐾 1 open bug, your call\n", shown)
         self.assertLess(shown.index("\nChange\n"), shown.index("| Second |"))
 
@@ -430,9 +424,9 @@ class VerdictTests(unittest.TestCase):
         github.threads[0].update(isResolved=True, resolvedBy={"login": "dev"})
         before = github.overview
         head = github.head
-        self.push(github, "b")  # Its own review is on the way.
+        self.push(github, "b")
         self.assertEqual(self.recount(github)[1], before)
-        github.head, github.broken = head, {"graphql"}  # GitHub cannot say what is open, so the job must fail and run again.
+        github.head, github.broken = head, {"graphql"}
         with self.assertRaises(RuntimeError):
             self.recount(github)
         self.assertEqual(github.overview, before)
@@ -488,7 +482,6 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(after(react("stranger")), "CHANGES_REQUESTED")
         self.assertEqual(after(reply("MEMBER")), "APPROVED")
         self.assertEqual(after(reply("NONE")), "CHANGES_REQUESTED")
-        # The finding and the latest replies are both seen in a long thread.
         chat = dict(author={"login": "x", "__typename": "User"}, authorAssociation="NONE", body="Hm")
         self.assertEqual(after(lambda t, nodes: (nodes.extend([chat] * 150), reply("MEMBER")(t, nodes))), "APPROVED")
         self.assertEqual(after(lambda t, nodes: nodes.extend([chat] * 150)), "CHANGES_REQUESTED")
@@ -528,16 +521,16 @@ class VerdictTests(unittest.TestCase):
         self.review(github, bug("medium"), review="| Before | After |")
         first = github.said[0]["id"]
         self.push(github, "b")
-        self.setUp()  # GitHub alone is enough to go on from.
+        self.setUp()
         self.review(github, bug(name="Second"))
         self.assertEqual(self.sent["so_far"], "| Before | After |")
         self.assertEqual([c["id"] for c in github.said], [first])
         for text in ("2 open bugs", "| Breaks |", "| Second |", "-->\n| Before | After |\n<!--", "Covers `bbbbbbb`"):
             self.assertIn(text, github.overview)
-        self.assertLess(github.overview.index("Second"), github.overview.index("Breaks"))  # High first.
+        self.assertLess(github.overview.index("Second"), github.overview.index("Breaks"))
         self.again(github, "/garmrr full")
         self.review(github)
-        self.assertIsNone(self.sent["so_far"])  # A full review describes everything again.
+        self.assertIsNone(self.sent["so_far"])
         self.assertNotIn("| Before | After |", github.overview)
 
     def test_the_overview_says_when_a_review_starts(self):
@@ -545,7 +538,7 @@ class VerdictTests(unittest.TestCase):
         with patch.object(PullRequest, "review", side_effect=httpx.ConnectError("down")), self.assertRaises(httpx.ConnectError):
             self.review(github)
         self.assertIn("started reviewing `aaaaaaa`", github.overview)
-        self.review(github)  # The notice alone does not count as a finished review.
+        self.review(github)
         self.assertEqual([body.count("started reviewing") for body in self.during], [1])
         self.assertNotIn("started", github.overview)
         first = github.overview
@@ -587,7 +580,7 @@ class VerdictTests(unittest.TestCase):
         self.review(github, labels=["docs"])
         self.assertEqual(self.sent["available_labels"], [{"name": "docs", "description": ""}])
         self.assertEqual(github.labels, ["docs"])
-        self.push(github, "b")  # An incremental review does not see the whole change.
+        self.push(github, "b")
         self.review(github)
         self.assertNotIn("available_labels", self.sent)
         github = GitHub()
@@ -606,7 +599,7 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(ending.labels, [])
         self.assertEqual(asyncio.run(ending.finish(review="x", labels=["bug", "BUG"])), "accepted")
         self.assertEqual(ending.labels, ["Bug"])
-        for labels, left in ((None, ["Bug"]), ([], [])):  # Left out keeps the choice, an empty list takes it back.
+        for labels, left in ((None, ["Bug"]), ([], [])):
             self.assertEqual(asyncio.run(ending.finish(review="x", labels=labels)), "accepted")
             self.assertEqual(ending.labels, left)
 

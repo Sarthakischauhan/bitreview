@@ -21,8 +21,6 @@ PATCH = "@@ -1 +1 @@\n-x\n+y"
 
 
 class GitHub:
-    """Remembers what garmrr posts, unlike the host it runs on."""
-
     def __init__(self):
         self.head, self.reviews, self.comments, self.inline, self.compared = "a" * 40, [], [], [], []
         self.files = [{"filename": n, "patch": PATCH} for n in ("a.py", "b.py")]
@@ -68,7 +66,6 @@ class RestartTests(unittest.TestCase):
         self.github, self.reviewed = GitHub(), []
 
     def event(self, **env):
-        """Handle one webhook on a host with an empty database."""
         async def review(pr, files, sandbox=None, seconds=None):
             self.reviewed.append([f["filename"] for f in files])
             return {"summary": "Change", "comments": [

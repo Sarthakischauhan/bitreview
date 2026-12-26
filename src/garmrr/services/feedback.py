@@ -15,7 +15,6 @@ ACCEPT = {"+1", "heart", "hooray"}
 
 
 def learn(pull, store):
-    """Record how the team judged garmrr's findings. Return the ones already posted and recently rejected ones."""
     comments, ours, verdicts = [], {}, {}
     try:
         comments = pull.diff_comments()
@@ -44,14 +43,12 @@ def learn(pull, store):
 
 
 def findings(comments):
-    """garmrr's findings, without the fixed ones. A bug that comes back has to be reported again."""
     ours = mine(comments)
     fixed = {c.get("in_reply_to_id") for c in ours if FIXED in (c.get("body") or "")}
     return [c for c in ours if not c.get("in_reply_to_id") and c["id"] not in fixed]
 
 
 def judged(reactions):
-    """The verdict of everyone but garmrr. One rejection outweighs any praise."""
     reactions = list(reactions)
     own = mine(reactions)
     given = {r.get("content") for r in reactions if r not in own}
@@ -59,16 +56,10 @@ def judged(reactions):
 
 
 def claim(body):
-    """What a finding says, without its suggested code."""
     return re.sub(r"```suggestion\n.*?```", "", plain(body), flags=re.S).strip()[:400]
 
 
 def still_open(pull, pr):
-    """Earlier findings nobody has dealt with, or None if GitHub could not say.
-
-    Anyone can react on a public repository and authors can resolve threads on their own pull request,
-    so only people who can write to the repository count.
-    """
     author = (pr.get("user") or {}).get("login") if pr.get("author_association") in TRUSTED else None
     writes = cache(pull.can_write)
 
@@ -89,7 +80,6 @@ def still_open(pull, pr):
         firsts = ((thread, next(iter(thread["finding"]["nodes"]), None)) for thread in pull.threads())
         return [dict(posted(thread["path"], thread["line"], first["body"]), thread=thread["id"], comment=first["databaseId"],
                      commit=(first["originalCommit"] or {}).get("oid"), replies=said(thread, first),
-                     # The hunk ends with the line that the finding is about.
                      code=squash((first.get("diffHunk") or "").rpartition("\n")[2][1:])) for thread, first in firsts
                 if first and wrote(first) and not handled(thread, first)]
     except (GitHubError, ValueError, KeyError, TypeError) as error:
@@ -98,12 +88,10 @@ def still_open(pull, pr):
 
 
 def said(thread, first):
-    """What garmrr and the team wrote below a finding, newest last."""
     return [dict(role="reviewer" if wrote(r) else "team", body=plain(r["body"])[:2000]) for r in thread["replies"]["nodes"]
             if r["body"] != first["body"] and (wrote(r) or r["authorAssociation"] in TRUSTED)][-6:]
 
 
 def wrote(comment):
-    """GraphQL names a bot without the [bot] suffix that REST uses."""
     author = comment.get("author") or {}
     return author.get("__typename") == "Bot" and bool(mine([{"user": {"login": f"{author.get('login')}[bot]"}}]))

@@ -5,7 +5,6 @@ KEYS = {"rules", "exclude", "automatic", "path_rules", "guidance", "min_severity
 
 
 def validate(config):
-    """Check one repository's .garmrr.json."""
     if not isinstance(config, dict) or set(config) - KEYS:
         raise ValueError("Unknown policy")
     for name in ("rules", "exclude", "guidance"):

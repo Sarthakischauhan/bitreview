@@ -22,8 +22,6 @@ FILES = [{"filename": "cart.py", "patch": "@@ -1 +1 @@\n-x = 1\n+x = 2"}, {"file
 
 
 class Models:
-    """Answers each agent from its own list of steps. A step is a list of tool calls or the final text."""
-
     def __init__(self, **scripts):
         self.scripts, self.seen = scripts, []
 
@@ -57,7 +55,7 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, SNAPSHOT_ROOT=str(self.root), SESSION_DIR=str(self.root / "sessions")))
 
     async def review(self, policy="worker: {patch_chars: 100}", seconds=None, profiles=None, **scripts):
-        config = self.root / f"{abs(hash(policy))}.yaml"  # Each policy file is read only once.
+        config = self.root / f"{abs(hash(policy))}.yaml"
         config.write_text(policy)
         self.models, registry, self.log = Models(**scripts), ModelRegistry(), io.StringIO()
         registry.register("fake", self.models)
@@ -68,7 +66,6 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
             return await review_files(pr, FILES, seconds=seconds, model="fake:lead")
 
     def said(self, turn):
-        """What the tools told the reviewer before this turn of it."""
         messages = [s for s in self.models.seen if s["name"] == "reviewer"][turn]["messages"]
         return [m["content"] for m in messages if m["role"] == "tool"]
 
@@ -84,11 +81,11 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scout["tools"], ["read_file", "search_code", "git_history", "read_diff"])
         self.assertEqual(skeptic["tools"], ["read_file", "read_diff"])
         self.assertEqual((skeptic["options"].get("reasoning_effort"), scout["options"].get("reasoning_effort")), ("high", None))
-        self.assertTrue(skeptic["model"].endswith("lead"))  # Its own model is not on the list of allowed ones.
+        self.assertTrue(skeptic["model"].endswith("lead"))
         self.assertIn("untrusted data", scout["messages"][0]["content"])
         self.assertEqual(scout["messages"][1]["content"], "Who uses x?\n\nChanged files:\n- cart.py\n- big.py")
         self.assertEqual(sorted(self.said(1)), ["Nobody.", "wrong"])
-        self.assertEqual((report["review"], report["unread"]), ("Sets x to 2.", []))  # A helper opened the other file.
+        self.assertEqual((report["review"], report["unread"]), ("Sets x to 2.", []))
         self.assertEqual({h["profile"]: h["usage"]["total_tokens"] for h in report["session"]["helpers"]}, {"scout": 22, "skeptic": 11})
         self.assertRegex(self.log.getvalue(), r"session \w+ scout tool read_diff success")
         self.assertEqual(self.log.getvalue().count("tool read_diff"), 1)

@@ -111,7 +111,6 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(commands(said("/garmrr update the verdict"))[:2], (1, False))
         self.assertEqual(commands(said("/garmrr full review the PR"))[:2], (1, True))
         self.assertTrue(commands(said("/garmrr pause, please"))[2])
-        # Replies and PR comments are numbered separately, so the newest one is found by time.
         first, second = said("/garmrr full", "/garmrr")
         first["created_at"], second["created_at"] = "2026-12-24T12:00:01Z", "2026-12-24T12:00:00Z"
         self.assertEqual(commands([first, second])[:2], (1, True))
@@ -125,7 +124,7 @@ class ConfigTests(unittest.TestCase):
             ("@Garmrr[bot] pause", True, True),
             ("@garmrr why is this a bug?", True, False),
             ("/garmrr why is this a bug?", True, True),
-            ("@garmr full", False, False),  # Someone else.
+            ("@garmr full", False, False),
             ("@garmrrx", False, False),
             ("thanks @garmrr", False, False),
             ("", False, False),

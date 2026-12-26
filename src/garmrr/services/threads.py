@@ -11,7 +11,7 @@ from garmrr.models.commands import DISMISS, TRUSTED, is_command
 from garmrr.models.text import reason
 from garmrr.settings import Settings
 
-MOST = 3  # Replies answered for one event.
+MOST = 3
 
 
 async def answer(pull, store, pr, publish, comments):
@@ -32,12 +32,11 @@ async def answer(pull, store, pr, publish, comments):
                 print(pull.path, "answered", last["id"], "live" if publish else "dry run", flush=True)
         except OutOfQuota:
             raise
-        except Exception as error:  # One broken thread does not stop the others.
+        except Exception as error:
             print(pull.path, "thread", finding["id"], reason(error), flush=True)
 
 
 def unanswered(comments):
-    """Threads on garmrr's findings where a team member had the last word and seems to expect an answer."""
     threads = {}
     for c in sorted(comments, key=lambda c: c["id"]):
         threads.setdefault(c.get("in_reply_to_id") or c["id"], []).append(c)
@@ -59,7 +58,6 @@ def unanswered(comments):
 
 
 def question(pull, pr, thread):
-    """Everything the agent needs to answer the last reply."""
     finding = thread[0]
     return dict(
         question=thread[-1]["body"][:2000],
@@ -73,10 +71,9 @@ def question(pull, pr, thread):
 
 
 def current_code(pull, sha, comment):
-    """The commented part of the file as it is now. The comment itself only carries the diff from back then."""
     try:
         text = read(pull.api, pull.root, sha, comment["path"])
-    except GitHubError as error:  # The diff alone can still answer most questions.
+    except GitHubError as error:
         print(pull.path, "current code unavailable", type(error).__name__, flush=True)
         return None
     if text is None:

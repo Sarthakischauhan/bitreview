@@ -14,8 +14,6 @@ SO_FAR = "showing what was found so far"
 
 @dataclass
 class Result:
-    """What the session found."""
-
     review: str | None = None
     comments: list = field(default_factory=list)
     model: str | None = None
@@ -27,7 +25,6 @@ class Result:
 
 
 def file_rules(config, files):
-    """The rules of a repository that apply to these files."""
     names = [file["filename"] for file in files]
     return config.get("rules", []) + [
         rule
@@ -38,14 +35,12 @@ def file_rules(config, files):
 
 
 def select(files, config):
-    """Returns the files to review, how many have no patch to show and how many are excluded."""
     wanted = [f for f in files if not any(fnmatchcase(f["filename"], p) for p in config.get("exclude", []))]
     chosen = [{"filename": f["filename"], "patch": f["patch"]} for f in wanted if f.get("patch")]
     return chosen, len(wanted) - len(chosen), len(files) - len(wanted)
 
 
 async def review_files(pr, files, sandbox=None, seconds=None, model=None):
-    """Open the code and let the agent review these files. The server, the command line and the evals all start here."""
     with span("garmrr.review", review_id=pr.get("review_id", "")) as observation:
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
         async with open_codebase(pr, files, sandbox) as codebase:
@@ -55,10 +50,6 @@ async def review_files(pr, files, sandbox=None, seconds=None, model=None):
 
 
 async def review(pr, files, record, sandbox, started):
-    """Run the session in the time that is left and keep its details in the record of this run.
-
-    started is when this pull request began, so setup counts towards its time limit.
-    """
     seconds = policy().worker.review_seconds
     if seconds is not None:
         seconds -= time.monotonic() - started

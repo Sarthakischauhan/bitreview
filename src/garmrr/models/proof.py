@@ -13,7 +13,7 @@ SHOWN = 3000
 
 @dataclass
 class Proof:
-    text: str  # Markdown for the comment.
+    text: str
     command: str
     path: str | None
     content: str | None
@@ -21,8 +21,6 @@ class Proof:
 
 @dataclass
 class Fix:
-    """Replace lines first to last of a file in the pull request."""
-
     path: str
     first: int
     last: int
@@ -34,12 +32,10 @@ def unpack(content):
 
 
 def script(revision, command, path, content, fix=None):
-    """Every run gets a fresh copy, so one attempt cannot leave files behind for the next."""
     steps = [f"rm -rf ../proof && cp -a ../{revision} ../proof && cd ../proof"]
     if fix:
         name = shlex.quote("./" + fix.path)
         lines = fix.content + "\n" * bool(fix.content)
-        # Overwriting in place keeps the file's mode, so scripts stay executable.
         steps.append(f"{{ head -n {fix.first - 1} {name} && {unpack(lines)} && tail -n +{fix.last + 1} {name}; }} "
                      f"> ../fixed && cat ../fixed > {name}")
     if path:
@@ -54,7 +50,6 @@ def exit_code(output):
 
 
 def verdict(head, base):
-    """Return (proven, reason) from two exit codes per revision."""
     if head[0] != head[1] or base[0] != base[1]:
         return False, "flaky: repeated runs gave different results"
     broken = {None: "no exit code", 124: "timed out", 137: "was killed", 125: "could not be set up",
@@ -71,7 +66,6 @@ def verdict(head, base):
 
 
 def describe(command, content):
-    """Markdown for the comment. Fenced text cannot mention, link or render HTML."""
     lines = redact(command if content is None else f"{content.rstrip()}\n\n$ {command}")
     note = "This passes on the base branch and fails on this pull request."
     if "```" not in lines and "~~~" not in lines and len(lines) <= 3000:

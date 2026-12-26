@@ -15,8 +15,6 @@ SANDBOX_LOST = "Sandbox unavailable for part of this review, findings may be mis
 
 
 class PatchCodebase:
-    """Only the diff. Evidence must be visible in it."""
-
     mode, tools, shell = "diff", (), None
 
     def __init__(self, patches, warning=None):
@@ -27,8 +25,6 @@ class PatchCodebase:
 
 
 class Codebase:
-    """Pinned head and base revisions. With a shell the agent needs no other way to read them."""
-
     def __init__(self, text, tools=(), shell=None, lost=lambda: False):
         self.text, self.shell, self.lost = text, shell, lost
         self.tools, self.mode = ((), "shell") if shell else (tools, "tools")

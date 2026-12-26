@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 class Sprite:
     def __init__(self, box, deadline):
         self.box, self.deadline = box, deadline
-        self.lost = False  # The last call did not reach the Sprite. A later one still may.
+        self.lost = False
 
     async def run(self, *args, timeout=30, cwd=None):
         from sprites import ExecError
@@ -33,7 +33,6 @@ class Sprite:
         return (result.stdout or b"").decode("utf-8", "replace")
 
     async def succeeds(self, *args):
-        """Probe a Sprite that may be restarting. Any failure just means not yet."""
         try:
             await self.box.run(*args, timeout=10, capture_output=True, check=True)
             return True
@@ -44,7 +43,6 @@ class Sprite:
         await (self.box.filesystem("/") / path).write_bytes(data)
 
     async def allow_network(self, *hosts):
-        """Allow only these hosts, or nothing. Empty rules would allow everything."""
         from sprites import NetworkPolicy, PolicyRule
 
         rules = NetworkPolicy(rules=[PolicyRule(domain=h, action="allow") for h in hosts]
@@ -63,7 +61,6 @@ class Sprite:
         return found[0]
 
     async def restore(self, checkpoint, timeout):
-        """Fly accepts this and restores in the background. The caller must wait for it."""
         raise_errors(await self.box.restore_checkpoint(checkpoint, timeout=timeout))
 
 
@@ -74,10 +71,8 @@ def raise_errors(messages):
 
 @asynccontextmanager
 async def create_sprite(seconds):
-    """A Sprite with no network that is deleted on exit or after this many seconds."""
     from sprites import AsyncSpritesClient
 
-    # The name carries the deadline so that reap() can find Sprites whose owner died.
     name = f"garmrr-{int(time.time() + seconds + 0.999)}-{uuid.uuid4().hex[:20]}"
     async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:
         print("creating sprite", name, flush=True)
@@ -129,7 +124,6 @@ async def sweep(client):
 
 
 async def reap():
-    """Delete Sprites past their deadline, including ones left by a crashed host."""
     from sprites import AsyncSpritesClient
 
     async with AsyncSpritesClient(token=os.environ["SPRITES_TOKEN"]) as client:

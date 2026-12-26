@@ -26,17 +26,15 @@ from garmrr.settings import Settings
 
 @dataclass(frozen=True)
 class Target:
-    """One pull request at one commit, and the command that asked for this review, or 0."""
-
     pull: PullRequest
     store: Reviews
     pr: dict[str, Any]
     publish: bool
     token: Callable
     request: int
-    reviews: list  # garmrr's own earlier reviews
-    overview: dict | None  # the comment that is kept up to date
-    focus: str = ""  # what the command asked to look at
+    reviews: list
+    overview: dict | None
+    focus: str = ""
 
     @property
     def sha(self):
@@ -48,7 +46,6 @@ class Target:
 
     @property
     def scope(self):
-        """Dry runs and live runs keep separate histories."""
         return f"{self.publish}:{self.pull.path}"
 
     @property
@@ -65,7 +62,6 @@ class Target:
 
     @property
     def shown(self):
-        """The overview as readers see it now."""
         return (self.overview or {}).get("body") or ""
 
 
@@ -123,26 +119,23 @@ async def run(target, config, record, since, full):
 
 
 def explained(pull, sha, finding):
-    """A closed finding with the change that fixed it and the commit that made that change."""
     fix = shown_fix(finding["since"] or [], finding, finding["evidence"]) if finding["outcome"] == "fixed" else None
     return dict(finding, fix=fix, fixed_by=fix and fix["line"] and pull.commit_of(sha, fix["path"], fix["line"]))
 
 
 async def announce(target):
-    """Say that a review has started, in the comment that will hold its result. Return that comment."""
     await coordinator.guard()
     body = presentation.started(target.sha, target.shown)
     try:
         if not target.overview:
             return target.pull.comment(body)
         target.pull.edit_comment(target.overview["id"], body)
-    except GitHubError as error:  # Only a courtesy, so the review goes on.
+    except GitHubError as error:
         print(target.pull.path, "start not announced", type(error).__name__, flush=True)
     return target.overview
 
 
 def incremental(target, files, since, full):
-    """Only the files changed since the last review and the commit it covered, or everything and None."""
     since = target.store.last_sha(target.scope) or since
     if full or not since:
         return files, None
@@ -151,19 +144,17 @@ def incremental(target, files, since, full):
 
 
 def agent_input(target, config, review_id, files, since):
-    """The pull request plus what the repository and its team have told garmrr."""
     pull = target.pull
     pr = dict(target.pr, review_id=review_id, min_severity=config.get("min_severity", "medium"),
               exclude=config.get("exclude", []), open_findings=[], focus=target.focus,
               rules=session.file_rules(config, files), so_far=presentation.about(target.shown) if since else None)
-    if not since:  # Choosing labels takes the whole pull request.
+    if not since:
         pr["available_labels"] = pull.available_labels(config.get("labels"), pr.get("labels") or ())
     if files:
         pr["guidance"] = guidance(pull.api, pull.root, target.base, config.get("guidance", GUIDANCE))
         pr["profiles"], pr["notes"] = profiles.load(pull, target.base)
         prior, pr["rejected"] = learn(pull, target.store)
         pr["prior"] = prior[-50:]
-        # A finding on this very commit cannot have been fixed yet, but a reply may show that it was wrong.
         earlier = [f for f in still_open(pull, pr) or () if f["commit"] and (f["commit"] != target.sha or f["replies"])]
         since = {commit: pull.files_since(commit, target.sha) for commit in {f["commit"] for f in earlier} - {target.sha}}
         since[target.sha] = []
@@ -172,10 +163,6 @@ def agent_input(target, config, review_id, files, since):
 
 
 def open_source(target, pr, files):
-    """Where the agent reads the whole code. Returns the sandbox to enter, if any, and whether there is any code.
-
-    The Sprite is deleted before anything is posted.
-    """
     settings = Settings.load()
     if not settings.repo_tools or not files:
         return nullcontext(), False
@@ -196,7 +183,6 @@ def unseen(pull, comments):
 
 
 def severities(before, comments):
-    """Open and new findings together, or None when the open ones are unknown and no new one decides it."""
     new = [c["severity"] for c in comments]
     if before is None:
         return ["high"] if "high" in new else None
@@ -204,17 +190,15 @@ def severities(before, comments):
 
 
 async def post(target, comments, settled, event, body, labels):
-    """Return the event and labels that GitHub accepted."""
     pull = target.pull
     await coordinator.guard()
-    for finding in settled:  # The reply is what counts later, so a retry after a crash between the two does both again.
+    for finding in settled:
         resolved = pull.resolve(finding["thread"])
         pull.reply(finding["comment"], presentation.settled(target.sha, finding, resolved, target.pr["html_url"]))
     review = dict(commit_id=target.sha, event=event, comments=[presentation.inline(c, Settings.load().edge) for c in comments])
     if event == "REQUEST_CHANGES":
         review["body"] = presentation.BLOCKED
     event = pull.review(review, [r for r in target.reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")])
-    # Last, because its marker says that this commit is done. A retry before that repeats no finding.
     if target.overview:
         pull.edit_comment(target.overview["id"], body)
     else:
@@ -223,7 +207,6 @@ async def post(target, comments, settled, event, body, labels):
 
 
 def show(comments, body, outcome):
-    """Print what a dry run would have posted. A hosted run has no other place to read it."""
     for c in comments:
         finding = {k: c.get(k) for k in ("path", "line", "severity", "proven", "tested", "body")}
         print("dry run finding", json.dumps(finding, ensure_ascii=False), flush=True)

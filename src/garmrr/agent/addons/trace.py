@@ -14,7 +14,7 @@ from garmrr.adapters.tracing import SHARED_CHARS, annotate, start
 
 ENDED = {"run_failed", "run_cancelled", "run_limit_exceeded"}
 HIDDEN = {"provider_state", "tool_call_metadata"}
-RESULT_CHARS = 1000  # Longer tool results, mostly code, are recorded once, in the input of the next turn if they fit there.
+RESULT_CHARS = 1000
 
 
 class Trace(Addon):
@@ -38,7 +38,7 @@ class Trace(Addon):
 
     def attach(self, harness):
         self.id, self.effort = harness.session_id[:8], harness.reasoning_effort
-        self.model = harness.model_id.partition(":")[2]  # Langfuse prices models by their bare name.
+        self.model = harness.model_id.partition(":")[2]
         self.agent_id = harness.agent_id
         harness.sink.subscribe(self.event)
 
@@ -46,10 +46,10 @@ class Trace(Addon):
         self.messages = messages
 
     async def on_compact(self, **_):
-        self.seen = 0  # The history was rewritten, so show the model's whole input again.
+        self.seen = 0
 
     def event(self, name, payload):
-        if payload.get("agent_id") != self.agent_id:  # A helper shares the sink of the reviewer and has its own Trace.
+        if payload.get("agent_id") != self.agent_id:
             return
         if handler := getattr(self, "on_" + name, None):
             handler(payload)
@@ -57,15 +57,13 @@ class Trace(Addon):
             self.abort(payload.get("limit") or payload.get("error_type") or name)
 
     def say(self, text):
-        """Progress for the server log. Never include prompts, code or tool arguments."""
         print(f"session {self.id}{f' {self.profile}' if self.profile else ''} {text}", file=sys.stderr, flush=True)
 
     def on_turn_started(self, payload):
         self.reset()
         self.started = time.monotonic()
-        # Each turn repeats the whole conversation, so record only what is new to the model.
         new = [m.model_dump(mode="json", exclude_none=True, exclude=HIDDEN) for m in self.messages[self.seen:]]
-        self.seen = len(self.messages) + 1  # Skip this turn's own reply, which is its output.
+        self.seen = len(self.messages) + 1
         self.turn = start("garmrr.turn", "generation", turn=payload["turn"], messages_in_context=len(self.messages),
                           **self.who)
         annotate(self.turn, input=new, model=self.model,
@@ -120,10 +118,9 @@ class Trace(Addon):
                  "output": self.usage["completion_tokens"]}
         output = {"text": self.text, "tool_calls": list(self.calls.values())}
         if self.thinking:
-            output["thinking"] = self.thinking  # Last, so that a cut for length takes this first.
+            output["thinking"] = self.thinking
         annotate(self.turn, output=output, usage={k: v for k, v in usage.items() if v}, first_token=self.first_token, **outcome)
         if self.usage["reasoning_tokens"]:
-            # Already counted in output. As its own usage type it would need its own price in Langfuse.
             self.turn.set_attribute("thinking_tokens", self.usage["reasoning_tokens"])
         self.turn.end()
         self.turn = None
@@ -135,7 +132,6 @@ class Trace(Addon):
 
     def on_tool_execution_completed(self, payload):
         status, result = payload["status"], payload["result"]
-        # A refused report is a normal reply to the model, but many in a row mean it is stuck.
         refused = status == "success" and result.startswith("refused:")
         self.say(f"tool {payload['tool_name']} {'refused' if refused else status} in {payload['duration_ms']}ms")
         tool = self.tools.pop(payload["tool_call_id"], None)
@@ -143,7 +139,7 @@ class Trace(Addon):
             annotate(tool, level="ERROR", message=status)
         elif refused:
             annotate(tool, level="WARNING", message="refused")
-        self.results += len(json.dumps(result, ensure_ascii=False))  # The size it has in the turn.
+        self.results += len(json.dumps(result, ensure_ascii=False))
         if len(result) > RESULT_CHARS and self.results <= SHARED_CHARS:
             result = f"{len(result)} characters, in the input of the next turn"
         annotate(tool, output=result)

@@ -23,8 +23,6 @@ from tests.fixtures import played
 
 
 class Machine:
-    """Runs guest commands for real. Restores finish a moment after they return, as on Fly."""
-
     def __init__(self, disk):
         self.disk, self.saved, self.log = Path(disk) / "live", {}, []
         self.policy = NetworkPolicy()
@@ -137,7 +135,6 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             disk = self.sprites[0].disk
             self.assertEqual((disk / "review/head/a.py").read_text(), "head\n")
             self.assertEqual((disk / "review/base/a.py").read_text(), "base\n")
-            # GitHub archives drop export-ignore files and we used to drop modes.
             self.assertTrue(os.access(disk / "review/head/tests/run.sh", os.X_OK))
             self.assertFalse(list(disk.glob("review/*/private/key.txt")))
             self.assertFalse((disk / "repo.git").exists() or (disk / "git-auth").exists())
@@ -157,7 +154,6 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             ("network", "*"), ("checkpoint", False))]
         self.assertEqual(order, sorted(order))
         self.assertGreater(next(i for i, e in enumerate(log) if e[:2] == ("run", "bash")), order[-1])
-        # Exec arguments travel in the URL, so the token must only ever be sent as a file.
         self.assertNotIn("ghs_secret", str(log))
         self.assertEqual(self.tokens, ["minted", "revoked"])
 
@@ -203,7 +199,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         async with self.review() as space:
             await space.open()
             await space.bash("echo forged > a.py")
-            self.sprites[0].restore_checkpoint = AsyncMock(return_value=[])  # Accepted, but never happens.
+            self.sprites[0].restore_checkpoint = AsyncMock(return_value=[])
             with patch.object(sandbox, "RESTORE_SECONDS", 0.5), self.assertRaises(TimeoutError):
                 await space.bash("cat a.py", fresh=True)
             self.assertTrue(space.lost)
@@ -226,14 +222,14 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             self.sprites[0].run = run
             self.assertIn("head", await space.bash("cat a.py", fresh=True))
             self.assertFalse(space.lost)
-            await drop("true")  # The last call of a batch. The next batch looks again.
+            await drop("true")
             with self.assertRaises(RuntimeError):
                 await space.open()
             self.sprites[0].run = run
             self.assertIs(await space.open(), space)
             self.assertFalse(space.lost)
             await drop("true")
-            self.sprites[0].run, space.sprite.deadline = AsyncMock(), 0  # Still answers, but its time is up.
+            self.sprites[0].run, space.sprite.deadline = AsyncMock(), 0
             with self.assertRaises(RuntimeError):
                 await space.open()
             self.sprites[0].run.assert_not_called()
@@ -262,7 +258,6 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             space.sprite, space.checkpoint = sprites.Sprite(machine, time.monotonic() + deadline), "v1"
 
             async def live(model, system, data, tools, limits, **runtime):
-                # Symphony turns tool exceptions into model-visible errors.
                 with self.assertRaises(Exception):
                     await tools[0].func(command="cat a.py")
                 return dict(output_text="s")

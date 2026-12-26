@@ -16,8 +16,6 @@ export class ReviewOwner {
       const live = current && current.until > now;
       if (action === "claim") {
         if (live) return {state:"pending"};
-        // finish and release zero the lease. Any other expiry means the run died
-        // without reporting, so charge that delivery an attempt exactly once.
         if (current?.until) {
           await charge(current.delivery);
           await tx.put("lease", {...current, until:0});
@@ -27,7 +25,6 @@ export class ReviewOwner {
         await tx.put("lease", next);
         return {state:"claimed", generation:next.generation};
       }
-      // An expired lease nobody reclaimed still belongs to its owner.
       if (!current?.until || current.owner !== owner || current.delivery !== delivery ||
           current.generation !== generation) return {state:"lost"};
       if (action === "renew") {
@@ -38,7 +35,6 @@ export class ReviewOwner {
         await tx.put(key, now);
         await tx.delete("failed:" + delivery);
       } else {
-        // Without quota another attempt can only fail, so it uses up all three.
         await charge(delivery, reason);
       }
       await tx.put("lease", {...current, until:0});

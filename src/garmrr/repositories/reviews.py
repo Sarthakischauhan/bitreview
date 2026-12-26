@@ -21,7 +21,6 @@ class Reviews:
             self.db.executemany("INSERT OR IGNORE INTO done VALUES (?)", [(k,) for k in keys])
 
     def complete(self, keys, scope, sha):
-        """Record a finished review and the commit that the next incremental review starts from."""
         with self.db:
             self.db.executemany("INSERT OR IGNORE INTO done VALUES (?)", [(k,) for k in keys])
             self.db.execute("INSERT OR REPLACE INTO reviewed VALUES (?,?)", (scope, sha))
@@ -45,7 +44,6 @@ class Reviews:
             self.db.execute("INSERT OR IGNORE INTO answered VALUES (?)", (comment_id,))
 
     def save_feedback(self, repo, rows):
-        """rows are (comment id, path, body, verdict)."""
         with self.db:
             self.db.executemany(
                 "INSERT INTO feedback VALUES (?,?,?,?,?) ON CONFLICT(comment_id) DO UPDATE SET verdict=excluded.verdict",
@@ -62,7 +60,6 @@ class Reviews:
 
     @contextmanager
     def run(self, path, sha):
-        """Keep a report of one review run, including runs that fail."""
         key = uuid.uuid4().hex
         data = {"id": key, "session": None, "status": "interrupted", "published": 0}
         with self.db:

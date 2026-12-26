@@ -23,18 +23,16 @@ class Profile:
     description: str
     model: str | None = None
     effort: str | None = None
-    tools: tuple[str, ...] | None = None  # None means every tool that this kind of agent has.
+    tools: tuple[str, ...] | None = None
 
     def allows(self, tool):
         return self.tools is None or tool in self.tools
 
     def introduce(self, rules):
-        """A system prompt. The rules come last, because a repository can write the profile but not the rules."""
         return f"{self.instructions}\n\n# The job\n\n{rules}"
 
 
 def parse(name, text):
-    """Read one profile. ValueError says what is wrong with it."""
     try:
         data = yaml.safe_load(text)
     except (yaml.YAMLError, RecursionError):
@@ -53,7 +51,6 @@ def parse(name, text):
     words = {key: value.strip() for key, value in words.items()}
     if not 0 < len(words["instructions"]) <= INSTRUCTIONS:
         raise ValueError(f"instructions must be 1 to {INSTRUCTIONS} characters")
-    # A profile written for Symphony has no description, and its first line usually says as much.
     description = words["description"] or words["instructions"].split("\n", 1)[0]
     effort, tools = data.get("effort"), data.get("tools")
     if effort is not None and not (isinstance(effort, str) and effort in EFFORTS):

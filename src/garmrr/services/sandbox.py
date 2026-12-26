@@ -21,13 +21,11 @@ from garmrr.settings import policy
 HOME = "/home/sprite/garmrr"
 CLONE_SECONDS = 300
 RESTORE_SECONDS = 90
-ARGUMENT = 7000  # Fly rejects a command argument over 8 KB. Longer input goes in a file.
+ARGUMENT = 7000
 log = logging.getLogger(__name__)
 
 
 class Sandbox:
-    """The Sprite starts on first use, serves the whole review and is deleted on exit."""
-
     def __init__(self, repository, base, head, exclude=(), paths=(), token=nullcontext, read=None):
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or ".." in repository:
             raise ValueError("Invalid repository")
@@ -40,11 +38,10 @@ class Sandbox:
         self.stack = AsyncExitStack()
         self.lock = asyncio.Lock()
         self.sprite = self.checkpoint = None
-        self.dirty = False  # PR code ran since the last restore.
+        self.dirty = False
         self.failed = False
 
     async def text(self, path, revision):
-        """The lines of a file as GitHub has them. Nothing that ran in the Sprite can change these."""
         key = path, revision
         if key not in self.texts:
             hidden = any(fnmatchcase(path, p) for p in self.source["exclude"])
@@ -65,7 +62,7 @@ class Sandbox:
     async def open(self):
         async with self.lock:
             if self.sprite and self.sprite.lost and not self.failed:
-                with suppress(Exception):  # Clears the mark if it works.
+                with suppress(Exception):
                     await self.sprite.run("true", timeout=10)
             if self.lost:
                 raise RuntimeError("Sandbox is no longer available")
@@ -83,11 +80,9 @@ class Sandbox:
         await sprite.write(HOME + "/guest.py", files("garmrr.adapters.sandbox").joinpath("guest.py").read_bytes())
         await sprite.write(HOME + "/request", json.dumps(self.source).encode())
         await sprite.allow_network("github.com")
-        # The token is revoked when this block ends, before any PR code can run.
         with self.token() as token:
             if token:
                 basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-                # Sent as a file. The SDK puts exec arguments and env in the request URL.
                 await sprite.write(HOME + "/git-auth", (
                     f'[http "https://github.com/"]\n\textraheader = Authorization: Basic {basic}\n').encode())
             await sprite.run("python3", "-I", HOME + "/guest.py", timeout=CLONE_SECONDS)
@@ -95,7 +90,6 @@ class Sandbox:
         self.checkpoint = await sprite.checkpoint()
 
     async def bash(self, command, fresh=False):
-        """Run a command in the checkout. fresh first undoes everything that earlier commands did."""
         async with self.lock:
             if fresh and self.dirty:
                 await self.undo()
@@ -107,7 +101,6 @@ class Sandbox:
             return await self.sprite.run(*bounded(command, seconds), timeout=seconds + 4, cwd=HOME + "/review/head")
 
     async def undo(self):
-        """Restores finish in the background, so wait until a file written just before is gone."""
         started = time.monotonic()
         try:
             await self.sprite.write(HOME + "/stale", b"")
@@ -126,7 +119,6 @@ class Sandbox:
 
 
 async def cleanup():
-    """Delete Sprites that outlived a crashed process. Runs for as long as garmrr does."""
     while True:
         try:
             await reap()

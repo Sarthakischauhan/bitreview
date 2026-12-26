@@ -6,12 +6,14 @@ garmrr is a Python package with a small Cloudflare Worker in front. You need Pyt
 
 ```sh
 uv sync --locked --all-extras
+.venv/bin/python -m tests.instant
 .venv/bin/python -m unittest -q
 node --test edge/worker.test.mjs
-uvx ruff check
+uvx ruff@0.14.9 check
+uv build
 ```
 
-Tests use fake GitHub and model responses, so they need no keys. Before you change a prompt or a tool, read [evals/README.md](evals/README.md).
+Tests use fake GitHub and model responses, so they need no keys. `tests.instant` runs the fast full-stack E2E, regression, boundary and Worker suite in one command. Before you change a prompt or a tool, read [evals/README.md](evals/README.md).
 
 ## Test each part
 
@@ -35,14 +37,6 @@ That reviews the pull request in one process, with no server or queue, and print
 | Edge, queue, garmrr and Sprites together | `docker compose up -d --build --wait edge garmrr`, then `garmrr send <PR link>` |
 
 `send` signs the event GitHub would send, so it needs no tunnel and no change to the app. A commit that was already reviewed is skipped.
-
-## Instant E2E and regression check
-
-Run the full-stack end-to-end, regression, architecture boundary, and Cloudflare Worker checks in one command (no API keys or network required):
-
-```sh
-.venv/bin/python -m tests.instant
-```
 
 ## Layout
 

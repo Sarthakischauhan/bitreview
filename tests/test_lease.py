@@ -23,7 +23,6 @@ class LeaseTests(unittest.IsolatedAsyncioTestCase):
             active.reset(token)
 
     async def run_with_renewals(self, outcomes=(), **state):
-        """Review with a coordinator that answers renewals with outcomes, then succeeds. state overrides the lease."""
         calls, outcomes, sleep = [], list(outcomes), asyncio.sleep
         renewed = asyncio.Event()
 

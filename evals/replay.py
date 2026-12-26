@@ -55,7 +55,6 @@ def check(case):
 
 
 def load(folder, ids=(), split="all"):
-    """Return the selected cases and the sha256 of their files."""
     digest = hashlib.sha256()
     cases = []
     for path in sorted(Path(folder).glob("*.json")):
@@ -78,7 +77,6 @@ def trees(case):
 
 
 def patch(old, new):
-    """GitHub-style unified patch: 3 lines of context, hunk headers, no file headers."""
     lines = difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=3)
     return "\n".join(list(lines)[2:])
 
@@ -94,8 +92,6 @@ def changed_files(base, head):
 
 
 class Contents:
-    """Serve a tree through the GitHub contents API calls made by garmrr.adapters.github.content."""
-
     def __init__(self, tree):
         self.tree = tree
 
@@ -113,7 +109,6 @@ class Contents:
 
 
 def write_tree(folder, files):
-    """Write {relative path: text} below folder and return it."""
     folder.mkdir(parents=True, exist_ok=True)
     for path, text in files.items():
         target = folder / path
@@ -123,7 +118,6 @@ def write_tree(folder, files):
 
 
 def snapshot(case, root):
-    """Write base and head trees and history under root/<id> and return the refs."""
     folder = root / case["id"]
     for name, tree in zip(("base", "head"), trees(case)):
         write_tree(folder / name, tree)
@@ -196,13 +190,11 @@ async def review_case(case, args, root):
     )
     result["elapsed"] = round(elapsed, 3)
     result["model_elapsed"] = round(sum(r.get("elapsed") or 0 for r in log), 3)
-    # Replays return instantly, so their latency is the recorded model time.
     result["latency"] = result["model_elapsed"] if args.cassette_mode == "replay" else result["elapsed"]
     return result
 
 
 def prompt_version(module=prompts):
-    """sha256 of every upper-case module-level string constant of the agent prompts, and of the bundled profiles."""
     constants = {k: v for k, v in vars(module).items() if k.isupper() and isinstance(v, str)}
     return hashlib.sha256(json.dumps([constants, repr(BUNDLED)], sort_keys=True).encode()).hexdigest()[:16]
 

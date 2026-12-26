@@ -14,7 +14,6 @@ class Redact(unittest.TestCase):
             self.assertEqual(redact(text), text)
 
     def test_credentials_are_masked(self):
-        # Assembled at runtime so secret scanners do not flag this file.
         for value in ("sk-" + "proj-a1B2c3D4e5F6g7H8i9J0", "gh" + "s_" + "a1B2" * 9, "AKIA" + "A1B2C3D4E5F6G7H8",
                       "-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"):
             self.assertEqual(redact(f"Uses {value} here"), "Uses REDACTED here")
@@ -35,7 +34,6 @@ class Redact(unittest.TestCase):
 
 class Inert(unittest.TestCase):
     def test_ordinary_text_is_unchanged(self):
-        # Changing it would repost findings that are already on open PRs.
         for text in ("Reads config[0] & returns `a_b`", "One.\n\n- two\n- `three", r"C:\temp and a|b"):
             self.assertEqual(inert(text), text)
 
