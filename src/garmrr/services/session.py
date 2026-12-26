@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 
 from garmrr import agent
 from garmrr.adapters.tracing import annotate, span
+from garmrr.models.usage import input_use
 from garmrr.services.codebase import open_codebase
 from garmrr.settings import Settings, policy
 
@@ -45,7 +46,9 @@ async def review_files(pr, files, sandbox=None, seconds=None, model=None, found=
         annotate(observation, input={"title": pr.get("title"), "files": [f["filename"] for f in files]})
         async with open_codebase(pr, files, sandbox) as codebase:
             report = await agent.review(model or Settings.load().model, pr, files, codebase, seconds, found)
-        annotate(observation, output=report)
+        session = report.get("session") or {}
+        used = [who.get("usage") or {} for who in (session, *(session.get("helpers") or ()))]
+        annotate(observation, output=report, metadata=input_use(*used))
         return report
 
 
@@ -60,7 +63,8 @@ async def review(pr, files, record, sandbox, started, found=None):
     session, stopped = report.get("session") or {}, report.get("stopped")
     for who in (dict(session, profile="reviewer"), *(session.get("helpers") or ())):
         usage = who.get("usage") or {}
-        print("usage", who["profile"], "input", usage.get("prompt_tokens"), "output", usage.get("completion_tokens"), flush=True)
+        print("usage", who["profile"], "input", usage.get("prompt_tokens"), "cached", usage.get("cache_read_tokens"),
+              "output", usage.get("completion_tokens"), flush=True)
     warnings = {*pr.get("notes", ()), (report.get("coverage") or {}).get("warning"),
                 stopped and f"Stopped at {stopped}, {SO_FAR}"}
     unread = len(report.get("unread") or ())

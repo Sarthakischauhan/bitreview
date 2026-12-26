@@ -11,9 +11,11 @@ from datetime import UTC, datetime
 from core_harness import Addon
 
 from garmrr.adapters.tracing import SHARED_CHARS, annotate, start
+from garmrr.models.usage import input_use
 
 ENDED = {"run_failed", "run_cancelled", "run_limit_exceeded"}
 HIDDEN = {"provider_state", "tool_call_metadata"}
+COUNTED = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens", "cache_read_tokens", "cache_write_tokens")
 RESULT_CHARS = 1000
 
 
@@ -22,6 +24,7 @@ class Trace(Addon):
 
     def __init__(self, profile=None):
         self.profile = profile
+        self.used = dict.fromkeys(COUNTED, 0)
         self.messages, self.seen = [], 0
         self.turn, self.tools = None, {}
         self.reset()
@@ -33,8 +36,7 @@ class Trace(Addon):
     def reset(self):
         self.text, self.thinking, self.calls, self.results = "", "", {}, 0
         self.first_token = None
-        self.usage = dict.fromkeys(
-            ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens"), 0)
+        self.usage = dict.fromkeys(COUNTED, 0)
 
     def attach(self, harness):
         self.id, self.effort = harness.session_id[:8], harness.reasoning_effort
@@ -93,10 +95,12 @@ class Trace(Addon):
     def on_usage(self, payload):
         for name in self.usage:
             self.usage[name] += payload.get(name) or 0
+            self.used[name] += payload.get(name) or 0
 
     def on_model_retry_scheduled(self, payload):
         self.say(f"model retry {payload.get('attempt')}: {payload.get('reason')}")
         if payload.get("resets_stream"):
+            self.used = {name: number - self.usage[name] for name, number in self.used.items()}
             self.reset()
 
     def on_response_interrupted(self, payload):
@@ -104,7 +108,8 @@ class Trace(Addon):
 
     def on_turn_completed(self, payload):
         self.say(f"turn {payload['turn']} took {time.monotonic() - self.started:.1f}s, "
-                 f"{self.usage['prompt_tokens']} tokens in, {self.usage['completion_tokens']} out "
+                 f"{self.usage['prompt_tokens']} tokens in ({input_use(self.usage).get('cache_hit_rate', 0):.0%} cached), "
+                 f"{self.usage['completion_tokens']} out "
                  f"({self.usage['reasoning_tokens']} thinking), "
                  f"calls: {', '.join(c.get('name') or '?' for c in self.calls.values()) or 'none'}")
         self.end_turn()
@@ -119,9 +124,11 @@ class Trace(Addon):
         output = {"text": self.text, "tool_calls": list(self.calls.values())}
         if self.thinking:
             output["thinking"] = self.thinking
-        annotate(self.turn, output=output, usage={k: v for k, v in usage.items() if v}, first_token=self.first_token, **outcome)
+        metadata = {k: v for k, v in input_use(self.usage).items() if k == "cache_hit_rate"}
         if self.usage["reasoning_tokens"]:
-            self.turn.set_attribute("thinking_tokens", self.usage["reasoning_tokens"])
+            metadata["thinking_tokens"] = self.usage["reasoning_tokens"]
+        annotate(self.turn, output=output, usage={k: v for k, v in usage.items() if v}, first_token=self.first_token,
+                 metadata=metadata, **outcome)
         self.turn.end()
         self.turn = None
 

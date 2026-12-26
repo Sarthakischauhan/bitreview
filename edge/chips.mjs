@@ -1,4 +1,5 @@
 // Draws the model name of a finding in the pixel font of assets/chips. GitHub comments cannot load a font, only images.
+// Logos from @lobehub/icons-static-svg (MIT), on a 24 by 24 grid.
 
 // Five rows for each letter.
 const FONT = {

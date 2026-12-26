@@ -23,6 +23,7 @@ from garmrr.agent.tools.report import Prover, Reporter
 from garmrr.models.comment import rank, summarize
 from garmrr.models.diff import fitting, review_input
 from garmrr.models.text import out_of_quota
+from garmrr.models.usage import input_use
 from garmrr.settings import Settings, policy
 
 
@@ -41,7 +42,7 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
     model, effort = choose(stage, model, profile)
     if profile:
         prompt = profile.introduce(prompt)
-    started = monotonic()
+    started, trace = monotonic(), Trace()
     with span("garmrr.session", "agent", stage=stage, model=model, effort=effort or "default") as session:
         text = json.dumps(data, ensure_ascii=False)
         if len(json.dumps(text)) > SHARED_CHARS:
@@ -53,7 +54,7 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
                 reasoning_effort=effort,
                 system_prompt=prompt,
                 tools=list(tools),
-                addons=[Trace(), Refusals(), CompactionAddon(), Watchdog(config.model_call_seconds),
+                addons=[trace, Refusals(), CompactionAddon(), Watchdog(config.model_call_seconds),
                         Journal(settings.session_dir), *addons],
                 config=HarnessConfig(**(config.limits(stage) if limits is None else limits)),
                 session_id=uuid.uuid4().hex,
@@ -63,20 +64,20 @@ async def run(model, prompt, data, tools=(), limits=None, stage="review", outcom
             except HarnessLimitExceeded as reached:
                 if not outcome:
                     raise
-                record = dict(output_text="", tool_calls=[], usage={}, stopped=reached.limit)
+                record = dict(output_text="", tool_calls=[], usage=trace.used, stopped=reached.limit)
             except Exception as error:
                 if out_of_quota(str(error)):
                     raise OutOfQuota(str(error)) from error
                 raise
             else:
-                record = dict(output_text=result.output_text, usage=result.usage.model_dump(),
+                record = dict(output_text=result.output_text, usage=trace.used | result.usage.model_dump(),
                               tool_calls=[dict(name=c.name, arguments=c.arguments) for c in result.tool_calls],
                               session_id=harness.session_id, elapsed=round(monotonic() - started, 3))
         if outcome:
             record["outcome"] = outcome()
         stopped = record.get("stopped")
         annotate(session, output={k: record.get(k) for k in ("output_text", "outcome", "stopped")},
-                 level="WARNING" if stopped else None, message=stopped)
+                 level="WARNING" if stopped else None, message=stopped, metadata=input_use(record["usage"]))
     return dict(record, model=model)
 
 

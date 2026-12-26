@@ -40,13 +40,14 @@ class Subagents(SubagentAddon):
                 return "error: no helpers left for this review. Finish it yourself"
             if self.left is not None:
                 self.left -= 1
-            started = time.monotonic()
-            result = await self.spawn(harness, f"{task}\n\nChanged files:\n{self.files}", label=who.name, config=ChildConfig(
-                model_id=policy().allowed(who.model), system_prompt=who.introduce(HELPER),
-                tool_names=None if who.tools is None else (*who.tools, "read_diff"),
-                addon_factory=lambda _: [Trace(who.name), CompactionAddon(), Journal(Settings.load().session_dir)]))
-            self.sessions.append(dict(profile=who.name, usage=result.usage.model_dump(),
-                                      elapsed=round(time.monotonic() - started, 3)))
+            started, trace = time.monotonic(), Trace(who.name)
+            try:
+                result = await self.spawn(harness, f"{task}\n\nChanged files:\n{self.files}", label=who.name, config=ChildConfig(
+                    model_id=policy().allowed(who.model), system_prompt=who.introduce(HELPER),
+                    tool_names=None if who.tools is None else (*who.tools, "read_diff"),
+                    addon_factory=lambda _: [trace, CompactionAddon(), Journal(Settings.load().session_dir)]))
+            finally:
+                self.sessions.append(dict(profile=who.name, usage=trace.used, elapsed=round(time.monotonic() - started, 3)))
             return result.output_text or "error: the helper said nothing"
 
         roster = "\n".join(f"- {profile.name}: {profile.description}" for profile in self.profiles.values())

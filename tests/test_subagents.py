@@ -101,6 +101,7 @@ class SubagentTests(unittest.IsolatedAsyncioTestCase):
             [("spawn_agent", dict(profile="scout", task="x"))], [("finish", dict(review="Sets x."))], "Changes x."])
         self.assertIn("max_runtime_seconds", self.said(1)[0])
         self.assertEqual((report["stopped"], report["review"]), (None, "Sets x."))
+        self.assertEqual([h["profile"] for h in report["session"]["helpers"]], ["scout"])
 
     async def test_the_number_of_helpers_is_limited(self):
         ask = [("spawn_agent", dict(profile="scout", task="x"))]
