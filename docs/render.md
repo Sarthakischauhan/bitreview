@@ -75,7 +75,7 @@ Expect `/readyz` `200`, unsigned `/jobs` `401` and the remaining POSTs `404`.
 
 ## 3. Finish Worker configuration
 
-Use the Render origin for `BACKEND_URL` without `/jobs`:
+Use the Render origin for `BACKEND_URL` without `/jobs`, the GitHub App's existing webhook secret for `WEBHOOK_SECRET`, and ensure `QUEUE_SECRET` matches the value configured on Render:
 
 ```sh
 npx wrangler@4 secret put BACKEND_URL --config edge/wrangler.jsonc
